@@ -743,7 +743,7 @@ abilities:
   hotbarItem: iron_sword
   displayItem: water_bucket
   metadata:
-    # 3 let go at once, 7 after 1.2 seconds of holding.
+    # 3 let go at once (one fish), 7 after 1.8 seconds of holding (five fish).
     minDamage: 3.0
     maxDamage: 7.0
 - id: submerge

@@ -296,6 +296,9 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
         return abilityId == id
     }
 
+    /** Whether [item] is this ability's tool, whatever else is going on (a Smash form, a crystal's own tools). */
+    protected fun holdsAbility(item: ItemStack?): Boolean = getAbilityId(item) == id
+
     protected fun isCorrectActionForUsage(eventAction: Action): Boolean {
         when (abilityData.usage) {
             AbilityUsage.LEFT_CLICK -> {

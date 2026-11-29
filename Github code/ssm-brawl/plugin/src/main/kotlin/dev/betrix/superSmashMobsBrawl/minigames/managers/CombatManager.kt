@@ -67,6 +67,8 @@ class DefaultCombatManager(private val minigame: BrawlMinigame) :
                 }
 
                 if (dev.betrix.superSmashMobsBrawl.items.ItemService.kind(player.inventory.itemInMainHand) != null) return@event
+                // (A Dolphin that is under, in its Submerge, cannot hit with a fist.)
+                if (dev.betrix.superSmashMobsBrawl.abilities.DolphinStates.isUnder(player.uniqueId, org.bukkit.Bukkit.getCurrentTick())) return@event
                 val playerKit = kitService.getKitForPlayer(player) ?: return@event
 
                 val playerMeleeReach = playerKit.getMeleeReach()
@@ -272,6 +274,9 @@ class DefaultCombatManager(private val minigame: BrawlMinigame) :
                 // Cancel vanilla damage and route through SmashDamageEvent using kit melee
                 // damage
                 isCancelled = true
+
+                // (A Dolphin that is under, in its Submerge, cannot hit with a fist.)
+                if (dev.betrix.superSmashMobsBrawl.abilities.DolphinStates.isUnder(damagerPlayer.uniqueId, org.bukkit.Bukkit.getCurrentTick())) return@event
 
                 // Enforce 1.8-style hit cooldown on victim (10 ticks)
                 if (victimPlayer.noDamageTicks > 0) {

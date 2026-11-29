@@ -107,8 +107,8 @@ object AbilityHints {
             "coral_crunch" to AbilityHint(4.0, 18.0, aimUp = 3f, damage = 4.0, knockback = 1.5, speed = 1.15),
             // (A wave runs along the ground: somebody in the air over it is missed.)
             // (Held for as long as the distance asks for, which BotBrain works out by WavePlay; the range here is what a hold may be.)
-            "rippling_tsunami" to AbilityHint(2.0, 12.0, holdTicks = 4..24, damage = 5.0, knockback = 1.5, speed = 0.9, grounded = true),
-            "submerge" to AbilityHint(4.0, 10.0, recovery = true, damage = 4.0, knockback = 1.4, moves = 9.0),
+            "rippling_tsunami" to AbilityHint(2.0, 12.0, holdTicks = 4..36, damage = 5.0, knockback = 1.5, speed = 1.1, grounded = true),
+            "submerge" to AbilityHint(3.0, 12.0, recovery = true, damage = 4.0, knockback = 1.5, moves = 6.0),
             // Phantom
             "ravenous_membrane" to AbilityHint(3.0,20.0, damage = 5.0, speed = 1.5),
             "phantom_flight" to AbilityHint(5.0,16.0,recovery=true, damage = 0.0),

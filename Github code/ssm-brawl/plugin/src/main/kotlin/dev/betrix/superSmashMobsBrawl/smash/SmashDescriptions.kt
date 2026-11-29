@@ -21,7 +21,7 @@ object SmashDescriptions {
         "dolphin" to listOf(
             "Throw three corals in a spread, each with 20% more damage. Ten throws with no recharge delay.",
             "Send a full wave without charging it: twice as wide, half again as far and 20% more damage. Twelve waves with no recharge delay.",
-            "Submerge with no recharge delay. You burst out 50% faster for 8 damage and launch enemies upward. Ten dives.",
+            "Submerge with no recharge delay. You glide 50% faster and leap out for 8 damage across a wider area. Ten dives.",
             "Throw a kelp that grows into a huge whirlpool, pulling every enemy toward its center before flinging them all outward."),
         "phantom" to listOf(
             "Twelve membrane volleys that split into seven fragments and deal 20% more damage.",

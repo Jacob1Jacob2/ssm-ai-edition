@@ -1,6 +1,7 @@
 package dev.betrix.superSmashMobsBrawl.kits
 
 import dev.betrix.superSmashMobsBrawl.abilities.DolphinRules
+import dev.betrix.superSmashMobsBrawl.abilities.DolphinStates
 import dev.betrix.superSmashMobsBrawl.abilities.SweepRules
 import dev.betrix.superSmashMobsBrawl.bots.AbilityHints
 import dev.betrix.superSmashMobsBrawl.bots.BotSlang
@@ -21,6 +22,7 @@ import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.InputStreamReader
+import java.util.UUID
 
 /** The Dolphin: the kit as its card gives it, and what was made up to go with it. */
 class DolphinTest : StringSpec({
@@ -65,10 +67,10 @@ class DolphinTest : StringSpec({
         flat(lang.getString("abilities.rippling_tsunami.description")) shouldBe
             "Hold block to charge a wave, release to send it forward for 3-7 damage, launching enemies up. It sweeps up enemy projectiles and adds half their damage."
         lang.getString("abilities.submerge.name") shouldBe "Submerge"
-        // Written to go with the other two: about as long, and it says the number.
+        // Written to go with the other two: not much longer, and it says its numbers.
         val mine = flat(lang.getString("abilities.submerge.description"))!!
-        (mine.length in 110..170) shouldBe true
-        mine.contains("4 damage") shouldBe true
+        (mine.length in 110..200) shouldBe true
+        listOf("2.5 seconds", "4 damage", "50% more knockback").all { mine.contains(it) } shouldBe true
         // In the bots' chat a kit is called by the last word of its name.
         BotSlang.kit("Dolphin") shouldBe "dolphin"
     }
@@ -94,18 +96,25 @@ class DolphinTest : StringSpec({
         // Its pop reaches less far than its pull: whoever it throws, it first drew in.
         (DolphinRules.CORAL_POP < DolphinRules.CORAL_PULL) shouldBe true
     }
-    "Rippling Tsunami does 3 to 7 by how long it was held" {
+    "Rippling Tsunami carries one fish let go at once and five fully charged, and does 3 to 7 by its fish" {
+        // Half again as long to charge as the 24 ticks it took at first.
+        DolphinRules.WAVE_FULL shouldBe 36
         DolphinRules.waveCharge(0) shouldBe 0.0
-        DolphinRules.waveCharge(12) shouldBe 0.5
-        DolphinRules.waveCharge(24) shouldBe 1.0
+        DolphinRules.waveCharge(18) shouldBe 0.5
+        DolphinRules.waveCharge(36) shouldBe 1.0
         DolphinRules.waveCharge(200) shouldBe 1.0
-        DolphinRules.waveDamage(0.0) shouldBe 3.0
-        DolphinRules.waveDamage(0.5) shouldBe 5.0
-        DolphinRules.waveDamage(1.0) shouldBe 7.0
+        // One fish at first, another for every quarter charged, the fifth only when it is full.
+        listOf(1, 8, 9, 18, 27, 35, 36, 80).map { DolphinRules.waveFish(DolphinRules.waveCharge(it)) } shouldBe listOf(1, 1, 2, 3, 4, 4, 5, 5)
+        (1..5).map { DolphinRules.waveDamage(it) } shouldBe listOf(3.0, 4.0, 5.0, 6.0, 7.0)
+        DolphinRules.waveDamage(9) shouldBe 7.0
         DolphinRules.waveReach(0.0) shouldBe 8.0
         DolphinRules.waveReach(1.0) shouldBe 16.0
-        // Narrow enough that a step to the side (two and a half blocks) is a step out of it.
-        (DolphinRules.WAVE_HALF + 0.45 + 0.5 <= 2.5) shouldBe true
+        // Wider with every fish: a little over a block with one, four blocks with five.
+        DolphinRules.waveHalf(1) shouldBe (0.6 plusOrMinus 1e-9)
+        DolphinRules.waveHalf(5) shouldBe (2.0 plusOrMinus 1e-9)
+        // The wave a second of holding gives (three fish) is still narrow enough that a step to the
+        // side (two and a half blocks) is a step out of it.
+        (DolphinRules.waveHalf(3) + 0.45 + 0.5 <= 2.5) shouldBe true
     }
     "what it launches goes up harder the more it hurt and the lighter they are, within bounds" {
         (DolphinRules.lift(7.0, 1.0) > DolphinRules.lift(3.0, 1.0)) shouldBe true
@@ -118,7 +127,7 @@ class DolphinTest : StringSpec({
         SweepRules.bonus(3.0, 1.0) shouldBe 3.5
         SweepRules.bonus(6.5, 8.0) shouldBe SweepRules.MOST
         SweepRules.bonus(0.0, -4.0) shouldBe 0.0
-        SweepRules.MOST shouldBe DolphinRules.waveDamage(1.0)
+        SweepRules.MOST shouldBe DolphinRules.waveDamage(DolphinRules.WAVE_FISH_MOST)
         // What something in the air is worth is read from the ability it belongs to.
         SweepRules.abilityOf("whirlpool_axe") shouldBe "whirlpool_axe"
         SweepRules.abilityOf("abilities.egg_blaster.name") shouldBe "egg_blaster"
@@ -150,68 +159,71 @@ class DolphinTest : StringSpec({
         CoralPlay.setsOff(1.2, 0.4) shouldBe true
         (CoralPlay.NEAR <= DolphinRules.CORAL_PULL) shouldBe true
     }
-    "a bot under water looks along the arc that comes down on the ground it is making for" {
-        SubmergePlay.SPEED shouldBe DolphinRules.LEAP
-        // Thrown level it sinks: a block and a bit under where it started, eight blocks on.
-        SubmergePlay.heightAt(0.0, 8.0)!! shouldBe (-1.25 plusOrMinus 0.25)
-        // Thrown straight up it gets nowhere across.
-        SubmergePlay.heightAt(90.0, 4.0) shouldBe null
-        // At somebody level with it, eight blocks off: a little up is enough, and it gets there.
-        val level = SubmergePlay.dart(8.0, 0.0)
-        level.reaches shouldBe true
-        (level.pitch in 5.0..20.0) shouldBe true
-        (SubmergePlay.heightAt(level.pitch, 8.0)!! >= SubmergePlay.CLEAR) shouldBe true
-        // Somebody six blocks overhead: steeper, and still made.
-        val above = SubmergePlay.dart(6.0, 6.0)
-        above.reaches shouldBe true
-        (above.pitch > level.pitch) shouldBe true
-        // Somebody below it is looked down at.
-        (SubmergePlay.dart(6.0, -8.0).pitch < 0.0) shouldBe true
-        // Twelve blocks up and fourteen off is beyond it. It still looks the best way there is: the
-        // throw that is highest when it has gone that far (a steeper one never gets that far at all).
-        val far = SubmergePlay.dart(14.0, 12.0)
-        far.reaches shouldBe false
-        (far.pitch in 10.0..35.0) shouldBe true
-        PITCHES@ for (pitch in SubmergePlay.PITCHES) {
-            val height = SubmergePlay.heightAt(pitch, 14.0) ?: continue@PITCHES
-            (height <= SubmergePlay.heightAt(far.pitch, 14.0)!!) shouldBe true
-        }
+    "Submerge lasts two and a half seconds at most, and comes up in a leap of about eight blocks" {
+        DolphinRules.UNDER_MOST shouldBe 50
+        // A dash as it goes under, then the glide.
+        DolphinRules.glideSpeed(0) shouldBe DolphinRules.DASH_SPEED
+        DolphinRules.glideSpeed(DolphinRules.DASH_TICKS) shouldBe DolphinRules.GLIDE_SPEED
+        (DolphinRules.DASH_SPEED > DolphinRules.GLIDE_SPEED) shouldBe true
+        // It falls as the game makes anything fall.
+        DolphinRules.fall(0.0) shouldBe (-0.0784 plusOrMinus 1e-9)
+        DolphinRules.rise() shouldBe (8.2 plusOrMinus 0.3)
+        (DolphinRules.rise(0.42) in 1.2..1.3) shouldBe true
+        // Thrown all but straight up: it comes down about where it came up.
+        (DolphinRules.SURFACE_ALONG <= 0.2) shouldBe true
     }
-    "falling, it throws itself high enough to come down on the ledge, not past it" {
-        // The ledge the first Dolphin bot died beside: two blocks off and level with it. A dart
-        // arrives over it at well over a block a tick; a lob comes down on it at a crawl.
-        val flat = SubmergePlay.dart(2.0, -0.3)
-        val high = SubmergePlay.lob(2.0, -0.3)
-        high.reaches shouldBe true
-        (high.pitch >= 75.0) shouldBe true
-        val down = SubmergePlay.landing(high.pitch, -0.3)!!
-        down.across shouldBe (2.0 plusOrMinus SubmergePlay.ON_IT)
-        (down.speed < 0.05) shouldBe true
-        (SubmergePlay.SPEED * Math.cos(Math.toRadians(flat.pitch)) > 1.4) shouldBe true
-        // Ground four blocks overhead and three off, ground eight blocks below and six off, ground
-        // level and ten off: all made, and landed on slowly.
-        listOf(3.0 to 4.0, 6.0 to -8.0, 10.0 to 0.0).forEach { (across, up) ->
-            val aim = SubmergePlay.lob(across, up)
-            aim.reaches shouldBe true
-            val land = SubmergePlay.landing(aim.pitch, up)!!
-            land.across shouldBe (across plusOrMinus SubmergePlay.ON_IT)
-            (land.speed <= SubmergePlay.SOFT) shouldBe true
-        }
-        // Of the two throws that land on a level spot, it takes the high one: the low one is still going too fast.
-        (SubmergePlay.lob(10.0, 0.0).pitch > 45.0) shouldBe true
-        // Ground straight down and a little to the side is dived at, which is far sooner there than a throw up and over.
-        val dive = SubmergePlay.lob(2.6, -15.0)
-        dive.reaches shouldBe true
-        (dive.pitch < -45.0) shouldBe true
-        (SubmergePlay.landing(dive.pitch, -15.0)!!.ticks < 20) shouldBe true
-        // Further than any throw comes down: the one that comes down nearest, and it knows it is short.
-        val beyond = SubmergePlay.lob(16.0, 0.0)
-        beyond.reaches shouldBe false
-        (beyond.pitch in 25.0..50.0) shouldBe true
-        // Higher than any throw gets: still the best way there is to look.
-        SubmergePlay.lob(3.0, 20.0).reaches shouldBe false
-        // A throw never comes down to a height it never got above.
-        SubmergePlay.landing(10.0, 5.0) shouldBe null
+    "nobody under can be found, and whoever is waterlogged takes half again the knockback until it is taken off" {
+        val id = UUID.randomUUID()
+        DolphinStates.isUnder(id, 100) shouldBe false
+        DolphinStates.dive(id, 155)
+        DolphinStates.isUnder(id, 100) shouldBe true
+        DolphinStates.isUnder(id, 155) shouldBe true
+        // Never taken back (a kit torn down in the middle of it): over by itself.
+        DolphinStates.isUnder(id, 156) shouldBe false
+        DolphinStates.dive(id, 155)
+        DolphinStates.surface(id)
+        DolphinStates.isUnder(id, 100) shouldBe false
+
+        DolphinStates.knockbackTaken(id, 10) shouldBe 1.0
+        DolphinStates.soak(id, 110)
+        DolphinStates.knockbackTaken(id, 50) shouldBe DolphinRules.WATERLOGGED
+        DolphinRules.WATERLOGGED shouldBe 1.5
+        // Dried by an earlier soaking's end: no, they have been soaked again since.
+        DolphinStates.dry(id, 90)
+        DolphinStates.knockbackTaken(id, 50) shouldBe 1.5
+        DolphinStates.dry(id, 110)
+        DolphinStates.knockbackTaken(id, 50) shouldBe 1.0
+        DolphinStates.soak(id, 110)
+        DolphinStates.knockbackTaken(id, 111) shouldBe 1.0
+    }
+    "a bot swimming at somebody comes up under them, and never in its first ticks" {
+        SubmergePlay.QUIET shouldBe DolphinRules.UNDER_QUIET
+        // Right under them, but only just gone under: the kit would not take the press.
+        SubmergePlay.surfacesAt(1.2, 0.8, 3) shouldBe false
+        SubmergePlay.surfacesAt(1.2, 0.8, 10) shouldBe true
+        // Still a way off.
+        SubmergePlay.surfacesAt(6.0, 5.5, 10) shouldBe false
+        // In reach of them and still getting nearer: on it goes. As near as it is going to get: up.
+        SubmergePlay.surfacesAt(2.3, 1.9, 10) shouldBe false
+        SubmergePlay.surfacesAt(2.3, 2.4, 10) shouldBe true
+        (SubmergePlay.NEAR_THEM < DolphinRules.SURFACE_RADIUS) shouldBe true
+    }
+    "falling, a bot comes up as soon as the leap gets it over the edge, and at once if it is already too low" {
+        // Level ground three blocks off, or lower ground further off: the leap makes it.
+        SubmergePlay.leapReaches(3.0, 0.0) shouldBe true
+        SubmergePlay.leapReaches(6.0, -10.0) shouldBe true
+        // An edge six blocks overhead and a block off: up past the wall under it, and over.
+        SubmergePlay.leapReaches(1.0, 6.0) shouldBe true
+        // Higher than the leap goes, or further than it carries.
+        SubmergePlay.leapReaches(1.0, 9.0) shouldBe false
+        SubmergePlay.leapReaches(20.0, 0.0) shouldBe false
+        // Not in its first ticks, whatever is there.
+        SubmergePlay.surfacesHome(3.0, 0.0, 2) shouldBe false
+        SubmergePlay.surfacesHome(3.0, 0.0, 6) shouldBe true
+        // Well above the edge and a long way from it: it swims on, which brings it nearer.
+        SubmergePlay.surfacesHome(15.0, -6.0, 10) shouldBe false
+        // So far below that the leap barely tops the edge: now, before it is lower still.
+        SubmergePlay.surfacesHome(2.0, 7.5, 10) shouldBe true
     }
     "the bots know what each of the three is for" {
         val coral = AbilityHints.of("coral_crunch")
@@ -226,9 +238,12 @@ class DolphinTest : StringSpec({
         // It is held for as long as it takes to reach whoever it is for: a tap at arm's length, all
         // of it at the far end of its range, and always enough to get there with room to spare.
         WavePlay.hold(2.0) shouldBe WavePlay.LEAST
-        WavePlay.hold(5.0) shouldBe WavePlay.LEAST
-        WavePlay.hold(9.0) shouldBe 12
-        WavePlay.hold(wave.maxRange) shouldBe 21
+        // With a little room, long enough for a second fish; with more, a third.
+        WavePlay.hold(5.0) shouldBe 9
+        WavePlay.hold(7.0) shouldBe 18
+        listOf(2.0, 5.0, 7.0).map { DolphinRules.waveFish(DolphinRules.waveCharge(WavePlay.hold(it))) } shouldBe listOf(1, 2, 3)
+        WavePlay.hold(9.0) shouldBe 18
+        WavePlay.hold(wave.maxRange) shouldBe 32
         WavePlay.hold(40.0) shouldBe DolphinRules.WAVE_FULL
         for (far in 2..12) {
             val hold = WavePlay.hold(far.toDouble())
@@ -238,6 +253,7 @@ class DolphinTest : StringSpec({
         // Submerge is the way back to the map, and carries its user: never pressed toward a drop.
         dive.recovery shouldBe true
         (dive.moves > 0) shouldBe true
+        (dive.maxRange <= DolphinRules.UNDER_MOST * DolphinRules.GLIDE_SPEED) shouldBe true
         // Coral first, then the wave under them as they come down.
         // (Whether a bot carries a combo through is a roll of its difficulty, so the kit is asked, not the planner.)
         val combo = KitBehaviors.of("dolphin").combos.single()

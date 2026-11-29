@@ -66,7 +66,9 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
 
     fun getMeleeReach(): Double = kitData.meleeReach
 
-    fun getKnockbackMultiplier(): Double = kitData.knockbackMultiplier * (fuel()?.knockbackScale ?: 1.0)
+    // (Times one and a half for whoever a Dolphin's Submerge has left waterlogged, until they land.)
+    fun getKnockbackMultiplier(): Double = kitData.knockbackMultiplier * (fuel()?.knockbackScale ?: 1.0) *
+        DolphinStates.knockbackTaken(player.uniqueId, org.bukkit.Bukkit.getCurrentTick())
 
     fun isInvincible(): Boolean = invincible
 

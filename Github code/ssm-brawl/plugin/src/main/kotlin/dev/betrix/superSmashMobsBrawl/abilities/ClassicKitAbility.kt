@@ -19,6 +19,8 @@ abstract class ClassicKitAbility(id: String, player: Player) : BrawlAbility(id, 
     protected fun targetable(target: LivingEntity, attacker: Player = player, self: Boolean = false): Boolean {
         val match = minigameService.getMinigameForPlayer(attacker) ?: return false
         if (!target.isValid || target.isDead || target.world != attacker.world) return false
+        // (A Dolphin that is under, in its Submerge, is in the ground: nothing finds it there.)
+        if (target is Player && target != attacker && DolphinStates.isUnder(target.uniqueId, Bukkit.getCurrentTick())) return false
         if (target is Player) return (self || target != attacker) &&
             target.gameMode == GameMode.SURVIVAL && minigameService.getMinigameForPlayer(target) === match &&
             !match.respawnManager.isRespawning(target) &&

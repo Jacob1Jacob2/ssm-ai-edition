@@ -119,6 +119,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private var diveSince = -1L
     private var diveHome = false
     private var diveTo: Location? = null
+    private var divePressTick = -100L
+    private var diveUp = false
     /** A Blink that would have come out over nothing is not lined up again at once. */
     private var blinkRestUntil = 0L
     private var blinkScanTick = -100L
@@ -3164,7 +3166,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         "magma_blast" -> recoilHasFloor(t)
         "blink" -> blinkAim(t) != null
-        // A Submerge goes through whoever it is aimed at and comes down some way beyond them: only with floor there.
+        // A Submerge swims along the floor to whoever it is for: only with floor all the way, and a little beyond.
         "submerge" -> situation().groundAhead >= minOf(dist + SubmergePlay.BEYOND, 14.0)
         else -> true
     }
@@ -3486,10 +3488,10 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * again: so with one in the air the bot presses again as it passes somebody, the way the kit
      * is meant to be played. That is done in passing: the fight goes on.
      *
-     * Its Submerge holds it where it is for eight ticks and then throws it the way it is looking.
-     * While it is under there is nothing to do but look the right way: along the arc that comes
-     * down on the ground it is making for (falling) or on whoever it dived at. Returns true while
-     * it is under.
+     * Its Submerge takes it into the ground and along it the way it is looking, and a second press
+     * brings it up in a leap that throws up whoever is near. So while it is under it steers (at
+     * whoever it dived at, or at the ground it is falling short of) and picks the moment to press
+     * again ([SubmergePlay]). Returns true while it is under.
      */
     private fun tickDolphin(t: Player?, map: GameMapDef): Boolean {
         val kit = KitService.getKitForPlayer(player) ?: return false
@@ -3509,7 +3511,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 dbg("its coral is %.1f blocks from ${nearest.name}: pressed again to set it off".format(mark.distance(at)))
         }
         val dive = kit.getAbility("submerge") as? dev.betrix.superSmashMobsBrawl.abilities.SubmergeAbility
-        if (dive?.submergedNow != true) { diveSince = -1; return false }
+        if (dive?.submergedNow != true) { diveSince = -1; diveUp = false; return false }
         if (diveSince < 0) {
             diveSince = tick
             // Taken to get back over ground, or at somebody?
@@ -3518,36 +3520,62 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 ?: map.spawnPoints.map { Location(here.world, it.x, it.y, it.z) }.minByOrNull { hypot(it.x - here.x, it.z - here.z) })?.clone()
                 else null
             gapJump = null; comboQueue.clear(); shot = null
+            dbg(if (diveHome) "under, to get back: making for %.1f %.1f %.1f".format(diveTo?.x ?: 0.0, diveTo?.y ?: 0.0, diveTo?.z ?: 0.0)
+                else "under, at ${t?.name ?: "nobody"}")
         }
-        // Where it means to come down: the ground it was making for, or on whoever it dived at
-        // (where they will be, as nearly as it can tell, when it gets there).
-        val to = if (diveHome) diveTo else t?.let {
-            val gap = hypot(it.x - here.x, it.z - here.z)
-            it.location.add(trackedVelocity.x * (gap / SubmergePlay.SPEED + 2), 0.0, trackedVelocity.z * (gap / SubmergePlay.SPEED + 2))
-        }
-        if (to != null) {
-            val across = hypot(to.x - here.x, to.z - here.z)
-            // Home: thrown high, to come down on it. At somebody: flat and fast, through them.
-            val aim = if (diveHome) SubmergePlay.lob(across, to.y - here.y) else SubmergePlay.dart(across, to.y - here.y)
-            val (yaw, _) = lookAngles(player.eyeLocation, to)
-            // (Falling, it is aimed as a player aims a recovery: exactly. At somebody, as well as this bot aims anything.)
-            if (diveHome) { nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot((-aim.pitch).toFloat()) }
-            else lookTowards(yaw, (-aim.pitch).toFloat(), d.turnSpeed * 2)
-            if (tick == diveSince) dbg("under: out toward %.1f %.1f %.1f, %.1f blocks off and %.1f up, looking %.0f degrees up%s".format(
-                to.x, to.y, to.z, across, to.y - here.y, aim.pitch, if (aim.reaches) "" else " (short of it)"))
+        val under = dive.underFor
+        val eye = player.eyeLocation
+        val facing = Math.toRadians(here.yaw.toDouble())
+        val wayX = -sin(facing)
+        val wayZ = cos(facing)
+        var up = false
+        var why = ""
+        if (diveHome) {
+            // Falling: it goes on forward for the edge, and comes up when the leap from here gets it there.
+            val to = diveTo
+            if (to != null) {
+                val across = hypot(to.x - here.x, to.z - here.z)
+                val (yaw, _) = lookAngles(eye, to)
+                nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot(0f)
+                up = SubmergePlay.surfacesHome(across, to.y - here.y, under)
+                why = "the edge is %.1f off and %.1f up".format(across, to.y - here.y)
+            } else { up = true; why = "nowhere to make for" }
+        } else if (!hasSolidBelow(here.clone().add(wayX * 1.6, 0.0, wayZ * 1.6), 6)) {
+            // About to swim off the map: it turns for ground it knows, and comes up.
+            (lastSafe?.takeIf { it.world == here.world } ?: diveTo)?.let { back ->
+                val (yaw, _) = lookAngles(eye, back)
+                nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot(0f)
+            }
+            up = true
+            why = "no floor ahead"
+        } else if (t != null) {
+            // At somebody: steered at where they are going, and up when it is under them.
+            val gap = hypot(t.x - here.x, t.z - here.z)
+            val next = hypot(t.x + trackedVelocity.x - here.x - wayX * 0.5, t.z + trackedVelocity.z - here.z - wayZ * 0.5)
+            val (yaw, _) = lookAngles(eye, t.location.add(trackedVelocity.x * 2, 0.0, trackedVelocity.z * 2))
+            lookTowards(yaw, 0f, d.turnSpeed * 2)
+            up = abs(t.y - here.y) <= 3.0 && SubmergePlay.surfacesAt(gap, next, under)
+            why = "${t.name} is %.1f off".format(gap)
+        } else { up = true; why = "nobody to swim at" }
+        diveUp = up && under >= SubmergePlay.QUIET
+        if (diveUp && tick - divePressTick >= CoralPlay.PRESS_EVERY) {
+            divePressTick = tick
+            if (useAbility("submerge", AbilityHints.of("submerge").copy(moves = 0.0), false))
+                dbg("under for $under ticks, $why: pressed again to come up")
         }
         setInputs(0f, 0f, false)
         return true
     }
-
     /**
      * Whether a Smash Crystal's tool is worth a click at this moment. Bots click whatever tool a
      * crystal gave them every half second, which for one that throws its user (a Dolphin's Breach,
-     * ten leaps at one and a half times the speed) is a way off the map: that one is clicked only
+     * ten swims at one and a half times the speed) is a way off the map: that one is clicked only
      * at somebody it can see across floor, or to get back when it is falling.
      */
     private fun crystalClick(key: String): Boolean {
         if (key != "dolphin:2") return true
+        // (Under already, a click brings it up: only when it means to come up.)
+        if ((KitService.getKitForPlayer(player)?.getAbility("submerge") as? dev.betrix.superSmashMobsBrawl.abilities.SubmergeAbility)?.submergedNow == true) return diveUp
         val map = lastMap ?: return false
         if (recovering || (!nms.onGround() && !hasSolidBelow(player.location, depthToVoid(map)))) return true
         val t = target?.takeIf { it.isOnline && it.world == player.world } ?: return false

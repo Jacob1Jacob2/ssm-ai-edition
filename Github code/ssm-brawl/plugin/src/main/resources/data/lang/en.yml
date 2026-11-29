@@ -306,8 +306,9 @@ abilities:
       launching enemies up. It sweeps up enemy projectiles and adds half their damage.
   submerge:
     name: Submerge
-    description: Dive under for a moment, even in mid-air, safe from all damage. Then
-      burst out the way you are looking for 4 damage to enemies in your path.
+    description: 'Dive into the ground and glide where you look, hidden, for up to 2.5 seconds.
+      Click again to leap out, launching enemies up for 4 damage and waterlogging them: 50%
+      more knockback until they land.'
   ravenous_membrane:
     name: Ravenous Membrane
     description: Throw a membrane that splits into five on hit. Fragments bounce twice
