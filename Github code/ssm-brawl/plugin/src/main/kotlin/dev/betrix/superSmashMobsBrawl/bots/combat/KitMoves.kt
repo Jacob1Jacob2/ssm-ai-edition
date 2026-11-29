@@ -228,6 +228,11 @@ object CoralPlay {
  * while: 99 of its 175 deaths were to plain melee). With room, it is held a little longer than the
  * distance asks: every quarter of a charge is another fish, which is a wider wave and one more
  * damage (the first match with fish in it, fifteen of twenty-three waves went out with one).
+ *
+ * Whoever sends a wave rides it, sixteen blocks at the least, the way they were facing as it left
+ * (up as well, if that was more than fifteen degrees up). So it is sent at somebody only with
+ * floor ahead, a bot gets off it (sneaks) before it is carried over an edge, and it is a way back
+ * to the map: [ride] is where to look for that.
  */
 object WavePlay {
     /** How far past them the wave should still be running when it gets to where they are. */
@@ -237,6 +242,50 @@ object WavePlay {
     /** Nearer than this they are on top of whoever charges: a tap. From [ROOM] on there is time for a third fish. */
     const val CLOSE = 4.0
     const val ROOM = 6.5
+    /** Floor it wants ahead of it to go with a wave it sends at somebody; with less, the wave goes alone. */
+    const val FLOOR = 4.0
+    /**
+     * Riding one back to the map: how far short of all its run it is counted on for, and how far
+     * over the edge and in from it the wave is aimed. (Aimed at the edge itself from right under
+     * it, the first one went sixteen blocks straight up the cliff and came down beside it.)
+     */
+    const val SHORT = 2.0
+    const val OVER = 1.0
+    const val INSIDE = 1.0
+    /** Falling faster than this, a Submerge comes first: it stops the fall, and a wave takes a moment to charge. */
+    const val FAST = 0.6
+
+    /** Where to look as the wave leaves, in degrees above level, and whether it gets there. */
+    class Aim(val pitch: Double, val reaches: Boolean)
+
+    /**
+     * Riding a wave back to ground whose edge is [across] blocks off and [up] blocks higher
+     * (negative: lower). Ground no higher than a step is ridden at level: the wave goes level
+     * through the air and settles on ground that comes up under it. Higher ground is aimed at a
+     * block over its edge, and at no less than the fifteen degrees and a bit the wave needs to
+     * leave the level at all.
+     */
+    fun ride(across: Double, up: Double): Aim {
+        val rules = dev.betrix.superSmashMobsBrawl.abilities.DolphinRules
+        val run = rules.waveReach(0.0) - SHORT
+        if (up <= 1.0) return Aim(0.0, across <= run)
+        val steep = Math.toDegrees(kotlin.math.atan2(up + OVER, across + INSIDE))
+        val least = Math.toDegrees(kotlin.math.asin(rules.WAVE_CLIMBS)) + 1.0
+        // Aimed where it has to go, it gets there if that is no further than it runs; aimed higher
+        // than that (to climb at all), if it runs far enough across.
+        return if (steep >= least) Aim(steep, kotlin.math.hypot(across + INSIDE, up + OVER) <= run)
+            else Aim(least, run * cos(Math.toRadians(least)) >= across + 0.5)
+    }
+
+    /**
+     * Falling, with a wave and a Submerge both to hand: the wave first? [falling] is how fast it
+     * is going down (blocks a tick), [reaches] whether a ride gets there ([ride]). The Submerge
+     * first if its leap gets there by itself, or if it is falling fast; the wave first if the ride
+     * gets there, or the ground is no higher than it is (a level ride loses no height, and the
+     * Submerge is still to come).
+     */
+    fun first(across: Double, up: Double, falling: Double, reaches: Boolean): Boolean =
+        falling < FAST && !SubmergePlay.leapReaches(across, up) && (reaches || up <= 1.0)
 
     /** Ticks to hold for somebody [dist] blocks off across the ground. */
     fun hold(dist: Double): Int {

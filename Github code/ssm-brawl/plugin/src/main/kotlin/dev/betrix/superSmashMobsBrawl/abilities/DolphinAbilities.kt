@@ -51,9 +51,15 @@ object DolphinRules {
     /** Ticks of holding for a full wave, and how long one can be held before it goes by itself. */
     const val WAVE_FULL = 36
     const val WAVE_HELD_MOST = 80
-    /** Blocks a tick, and how high it stands. */
-    const val WAVE_SPEED = 1.1
+    /**
+     * Blocks a tick, and how high it stands. (It ran at 1.1 for 8 to 16 blocks, which was over in
+     * well under a second: "it disappears way too quickly". At 0.8 for 16 to 28 it lasts one second
+     * to one and three quarters, and its player rides it.)
+     */
+    const val WAVE_SPEED = 0.8
     const val WAVE_HEIGHT = 2.5
+    /** How far ahead of whoever rides it the wave runs. */
+    const val WAVE_LEAD = 1.3
     /** The fish a full wave carries (one let go at once), and how far apart they swim. */
     const val WAVE_FISH_MOST = 5
     const val FISH_APART = 0.7
@@ -69,8 +75,8 @@ object DolphinRules {
         least + (most - least) * (fish.coerceIn(1, WAVE_FISH_MOST) - 1) / (WAVE_FISH_MOST - 1)
     /** Half its width: wider with every fish, a little over a block with one and four blocks with five. */
     fun waveHalf(fish: Int): Double = 0.6 + FISH_APART / 2 * (fish.coerceAtLeast(1) - 1)
-    /** How far it runs: eight blocks let go at once, sixteen fully charged. */
-    fun waveReach(charge: Double): Double = 8.0 + 8.0 * charge.coerceIn(0.0, 1.0)
+    /** How far it runs, and carries its player: sixteen blocks let go at once, twenty-eight fully charged. */
+    fun waveReach(charge: Double): Double = 16.0 + 12.0 * charge.coerceIn(0.0, 1.0)
 
     // -- Submerge
     /** Ticks it can stay under (two and a half seconds), and how many pass before a second click counts. */
@@ -94,6 +100,9 @@ object DolphinRules {
     const val WATERLOGGED_MOST = 100
     /** How small its player is while under, so that they see the ground from where a swimmer would. */
     const val SMALL = 0.25
+    /** The Smash Crystal's swim, homing in on somebody: how far it can turn in a tick (radians), and what a tick of that costs in fuel. */
+    const val HOME_TURN = 0.2
+    const val HOME_FUEL = 2
 
     /** Blocks a tick across the ground, [age] ticks after going under. */
     fun glideSpeed(age: Int): Double = if (age < DASH_TICKS) DASH_SPEED else GLIDE_SPEED
@@ -152,9 +161,10 @@ abstract class DolphinAbility(id: String, player: Player) : ClassicKitAbility(id
      * added across the ground), harder the more it hurt and the more hurt and the lighter they are,
      * as all knockback is. Returns whether the hit landed.
      */
-    protected fun hitUp(target: LivingEntity, damage: Double, origin: Location, push: Vector? = null, source: String = displayName): Boolean {
+    protected fun hitUp(target: LivingEntity, damage: Double, origin: Location, push: Vector? = null, source: String = displayName, ding: Boolean = false): Boolean {
         val health = target.health
-        if (!hit(target, damage, 0.0, origin, sourceName = source)) return false
+        // ([ding]: the note a projectile's hit is heard by, for whoever threw it.)
+        if (!hit(target, damage, 0.0, origin, hitSound = ding, sourceName = source)) return false
         if (!target.isValid || !targetable(target)) return true
         // (A Skeletal Horse that is braced is moved by nothing.)
         if (target is Player && (kitService.getKitForPlayer(target)?.getAbility("bone_kick") as? BoneKickAbility)?.isBracing == true) return true
@@ -169,6 +179,13 @@ abstract class DolphinAbility(id: String, player: Player) : ClassicKitAbility(id
     protected fun water(at: Location, count: Int, spread: Double) {
         at.world.spawnParticle(Particle.SPLASH, at, count, spread, spread, spread, 0.02)
         at.world.spawnParticle(Particle.BUBBLE_POP, at, count / 2 + 1, spread, spread, spread, 0.01)
+    }
+
+    /** Lets its player go up a whole block without jumping while something carries them along the ground ([key]: whose doing it is). */
+    protected fun steps(key: NamespacedKey, on: Boolean) {
+        val step = player.getAttribute(Attribute.STEP_HEIGHT) ?: return
+        step.removeModifier(key)
+        if (on) step.addTransientModifier(AttributeModifier(key, 0.65, AttributeModifier.Operation.ADD_NUMBER))
     }
 
     /** The way [who] is facing across the ground (whatever they are looking up or down at). */
@@ -351,7 +368,7 @@ class CoralCrunchAbility(player: Player) : DolphinAbility("coral_crunch", player
                 targets(at, pop + 1.0).filter { it.location.add(0.0, it.height / 2, 0.0).distance(at) <= pop + 0.5 }.forEach { target ->
                     val away = target.location.toVector().subtract(at.toVector()).setY(0.0)
                     val body = target.location.add(0.0, target.height / 2, 0.0)
-                    if (hitUp(target, damage, at, if (away.lengthSquared() > 1e-4) away.normalize().multiply(0.15) else null))
+                    if (hitUp(target, damage, at, if (away.lengthSquared() > 1e-4) away.normalize().multiply(0.15) else null, ding = true))
                         crumbs(body, 5, .3, .08)
                 }
                 water(at, 40, pop * .35)
@@ -375,6 +392,10 @@ class CoralCrunchAbility(player: Player) : DolphinAbility("coral_crunch", player
  * The wave is a school of fish on a ripple of sea-green light: one fish let go at once, another
  * for every quarter it is charged, five when it is full. Each fish makes it wider and adds one
  * damage. It takes a second and four fifths to charge all the way.
+ *
+ * Whoever sends it rides it: they are carried along just behind it for as long as it runs, the way
+ * it was sent, which is up as well if it was aimed up. That makes it a way back to the map. Sneaking
+ * lets it go on without them (and sneaking as it leaves sends it off alone).
  */
 class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami", player) {
     private var charging = false
@@ -383,6 +404,42 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
 
     /** The fish of this player's waves that are out at this moment. */
     private val swimming = HashSet<UUID>()
+
+    private companion object {
+        val STEP_KEY = NamespacedKey("ssm", "wave_step")
+    }
+
+    /** The latest wave sent (only that one carries its player), whether it is carrying them now, and which way. */
+    private var rideToken = 0
+    private var riding = false
+    private var rideWay: Vector? = null
+
+    /** Whether its player is being carried by a wave at this moment, and which way. Only read (by bots). */
+    val ridingNow get() = riding
+    fun rideHeading(): Vector? = rideWay?.clone()
+    /**
+     * For the next wave only: it leaves without its player, as it does for one who is sneaking as it
+     * leaves. (What a bot does in place of the sneak key.)
+     */
+    var aloneNext = false
+
+    /** Lets the wave go on without its player: what sneaking does. */
+    fun hopOff() { if (riding) dismount(true) }
+
+    /**
+     * No longer carried. With [brake], most of the speed the wave gave is dropped too: getting off
+     * is to be where one got off, not to go on at the wave's speed over whatever comes next.
+     */
+    private fun dismount(brake: Boolean = false) {
+        val way = rideWay
+        if (brake && riding && way != null) {
+            player.velocity = Vector(way.x * .2, if (player.isOnGround) -0.08 else -0.15, way.z * .2)
+            player.fallDistance = 0f
+        }
+        riding = false
+        rideWay = null
+        steps(STEP_KEY, false)
+    }
 
     /** Whether a wave is being charged at this moment. Only read. */
     val chargingNow get() = charging
@@ -394,6 +451,7 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
         // (The fish themselves went with everything else this ability owns.)
         dev.betrix.superSmashMobsBrawl.smash.SmashVisuals.ids.removeAll(swimming)
         swimming.clear()
+        dismount()
         charging = false
     }
 
@@ -440,8 +498,8 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
         }
     }
 
-    /** The Smash Crystal's wave: a full one, wider and further, with nothing to charge. */
-    fun tidal(multiplier: Double) = wave(1.0, multiplier, 2.0, 1.5, "Tidal Wave")
+    /** The Smash Crystal's wave: a full one, twice as wide, with nothing to charge. */
+    fun tidal(multiplier: Double) = wave(1.0, multiplier, 2.0, 1.0, "Tidal Wave")
 
     /**
      * Sends the wave the way its player is facing. Aimed level or down it runs along the ground,
@@ -466,7 +524,18 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
         val reach = DolphinRules.waveReach(charge) * far * boost
         val damage = DolphinRules.waveDamage(fish, metadata.double("minDamage") ?: 3.0, metadata.double("maxDamage") ?: 7.0) * multiplier
         val step = heading.clone().multiply(DolphinRules.WAVE_SPEED)
-        val front = Location(world, from.x, (if (climbing) null else settle(from)) ?: from.y, from.z)
+        val lead = heading.clone().multiply(DolphinRules.WAVE_LEAD)
+        // It starts just ahead of whoever sent it, and they go with it: unless they are sneaking as it leaves.
+        val front = Location(world, from.x, (if (climbing) null else settle(from)) ?: from.y, from.z).add(lead)
+        val token = ++rideToken
+        val alone = player.isSneaking || aloneNext
+        aloneNext = false
+        if (!alone) {
+            riding = true
+            rideWay = heading.clone()
+            steps(STEP_KEY, true)
+        } else dismount()
+        fun carried() = riding && rideToken == token
         val school = school(front, heading, (fish * wide).roundToInt())
         val match = game
         val sweep = Sweeps.Wave(player) { other -> other != player && match != null &&
@@ -484,6 +553,9 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
                 half * 2, damage, reach, if (climbing) ", aimed up" else ""))
         val struck = HashSet<UUID>()
         var gone = 0.0
+        // (For a wave that is carrying its player: where they were a tick ago, and for how many ticks they have not moved.)
+        var last: Location? = null
+        var stuck = 0
         world.playSound(from, Sound.ITEM_BUCKET_EMPTY_FISH, 1.4f, .8f)
         world.playSound(from, Sound.ENTITY_DOLPHIN_SPLASH, 1.2f, .8f)
         loop(finish = {
@@ -493,21 +565,48 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
                 if (one.isValid) water(one.location.add(0.0, .2, 0.0), 10, .25)
                 release(one)
             }
+            if (rideToken == token) dismount()
         }) { age ->
             if (gone >= reach) return@loop false
-            // A wall in its way at head height breaks it; anything lower it runs up and over.
+            // (Not in its first ticks: a tap of the sneak key as it leaves is not yet a wish to get off.)
+            if (carried() && age >= 3 && player.isSneaking) dismount(true)
+            // A wall in its way at head height breaks it; anything lower it runs up and over. One that
+            // is carrying its player ends when they can go no further instead: it is wherever they
+            // are, and sent up a cliff face it broke on the cliff before it had lifted them at all.
             val chest = front.clone().add(over.clone().multiply(1.4))
-            if (world.rayTraceBlocks(chest, heading, DolphinRules.WAVE_SPEED + .3, FluidCollisionMode.NEVER, true) != null) {
+            val blocked = if (carried()) {
+                val feet = player.location
+                val was = last
+                stuck = if (age >= 2 && was != null && was.world == feet.world && was.distanceSquared(feet) < 0.01) stuck + 1 else 0
+                last = feet
+                stuck >= 4
+            } else world.rayTraceBlocks(chest, heading, DolphinRules.WAVE_SPEED + .3, FluidCollisionMode.NEVER, true) != null
+            if (blocked) {
                 water(chest, 50, half * .6)
                 world.playSound(front, Sound.ENTITY_GENERIC_SPLASH, 1.2f, .6f)
                 return@loop false
             }
-            front.add(step)
             gone += DolphinRules.WAVE_SPEED
-            if (!climbing) {
-                val ground = settle(front)
-                // On the ground it stays on it; with none under it, it goes on through the air (down, if it was aimed down).
-                if (ground != null) front.y = ground else front.y += min(look.y, 0.0) * DolphinRules.WAVE_SPEED
+            if (carried()) {
+                // Its player is pushed along at its speed, and the wave is wherever that has got them to,
+                // its lead ahead. Along the ground they stay on it; in the air they go the way it was
+                // sent (level, or down if it was aimed down), and settle onto ground that comes up under them.
+                val feet = player.location
+                val grounded = player.isOnGround
+                val under = if (climbing || grounded) null else settle(feet)
+                val vy = if (climbing) step.y else if (grounded) -0.08 else if (under != null) -0.3 else min(look.y, 0.0) * DolphinRules.WAVE_SPEED
+                player.velocity = Vector(step.x, vy, step.z)
+                player.fallDistance = 0f
+                front.x = feet.x + lead.x
+                front.z = feet.z + lead.z
+                front.y = if (climbing) feet.y + lead.y else settle(Location(world, front.x, feet.y, front.z)) ?: feet.y
+            } else {
+                front.add(step)
+                if (!climbing) {
+                    val ground = settle(front)
+                    // On the ground it stays on it; with none under it, it goes on through the air (down, if it was aimed down).
+                    if (ground != null) front.y = ground else front.y += min(look.y, 0.0) * DolphinRules.WAVE_SPEED
+                }
             }
             // (For bots to see it coming by, as a player does: nothing here reads it back.)
             Flights.note(player, id, front, step, half)
@@ -527,7 +626,7 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
                 val up = rel.dot(over)
                 if (up + body.height / 2 < -.5 || up - body.height / 2 > height) return@forEach
                 struck += target.uniqueId
-                hitUp(target, damage + sweep.bonus, front.clone().subtract(heading), flat.clone().multiply(.3), source)
+                hitUp(target, damage + sweep.bonus, front.clone().subtract(heading), flat.clone().multiply(.3), source, ding = true)
             }
             swim(school, front, heading, side, over, half, age)
             draw(front, heading, side, over, half, age, !climbing)
@@ -612,8 +711,8 @@ class RipplingTsunamiAbility(player: Player) : DolphinAbility("rippling_tsunami"
 /**
  * Submerge, the Dolphin's way about the map and back to it: it dives into the ground and swims
  * along it, the way its player is looking, for up to two and a half seconds. All that anybody sees
- * of it is the water it throws up. Nothing hurts it while it is under and it cannot hit with a
- * fist; its pickaxe shines for as long as it lasts. A second click (or the drop key) brings it up
+ * of it is the water it throws up. Nothing hurts it while it is under, and it can still hit with
+ * a fist; its pickaxe shines for as long as it lasts. A second click (or the drop key) brings it up
  * early. Coming up it leaps high, and whoever is near is thrown up too and left waterlogged, which
  * is half again the knockback, until they land.
  *
@@ -636,6 +735,15 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
     private var fell = 0.0
     /** What the glint on each tool in the hotbar was before this ability turned it on. */
     private val shine = HashMap<Int, Boolean?>()
+    /**
+     * The Smash Crystal's swim: under for as long as it is fed (a tick of fuel at a time), with no
+     * limit of its own. [fedTick] is the last tick it was fed in, [prey] who it is to turn towards
+     * (nobody: it goes where its player looks), [heading] the way it is going.
+     */
+    private var sustained = false
+    private var fedTick = 0
+    private var prey: List<Player> = emptyList()
+    private var heading: Vector? = null
 
     /** Whether its player is under at this moment. Only read (by bots, which steer and come up while they are). */
     val submergedNow get() = under
@@ -685,13 +793,44 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
     }
 
     /**
-     * The Smash Crystal's dive: half again as fast, and coming up it hits harder and further round.
-     * A click while one is under way brings it up instead. True when a dive began.
+     * The Smash Crystal's swim begins: half again as fast, and coming up it hits harder and further
+     * round. It lasts for as long as [breachHold] is called every tick. False if it is under already.
      */
-    fun breach(): Boolean {
-        if (under) { askUp(); return false }
+    fun breachStart(): Boolean {
+        if (under) return false
+        sustained = true
+        fedTick = Bukkit.getCurrentTick()
         dive(1.5, 8.0, DolphinRules.SURFACE_RADIUS * 1.5, "Breach", false)
         return true
+    }
+
+    /** Another tick of it. With [homeOn], it turns for the nearest of them instead of going where its player looks. */
+    fun breachHold(homeOn: List<Player>) {
+        fedTick = Bukkit.getCurrentTick()
+        prey = homeOn
+    }
+
+    /** Let go: it comes up, at once. */
+    fun breachEnd() { if (under && sustained) askedUp = true }
+
+    /**
+     * The way it goes this tick: where its player is facing, or, homing, as far towards the nearest
+     * of its prey as it can turn in a tick.
+     */
+    private fun steer(): Vector {
+        val look = facing()
+        val here = player.location
+        val nearest = if (!sustained) null else prey.filter { it.isValid && it.world == here.world }
+            .minByOrNull { it.location.distanceSquared(here) }
+        if (nearest == null) { heading = look; return look }
+        val was = heading ?: look
+        val to = nearest.location.toVector().subtract(here.toVector()).setY(0.0)
+        if (to.lengthSquared() < 0.25) return was
+        val want = to.normalize()
+        val now = if (was.angle(want) <= DolphinRules.HOME_TURN) want else
+            listOf(was.clone().rotateAroundY(DolphinRules.HOME_TURN), was.clone().rotateAroundY(-DolphinRules.HOME_TURN)).maxByOrNull { it.dot(want) }!!
+        heading = now
+        return now
     }
 
     private fun dive(speed: Double, damage: Double, radius: Double, source: String, recharge: Boolean) {
@@ -718,12 +857,14 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         water(sunk.clone().add(0.0, .4, 0.0), 50, .5)
         loop(finish = { surface(life, null) }) { age ->
             player.fallDistance = 0f
-            if (askedUp || age >= DolphinRules.UNDER_MOST) {
+            // (The crystal's swim ends when it is no longer fed; the kit's own, when its time is up.)
+            val starved = sustained && Bukkit.getCurrentTick() - fedTick > 2
+            if (askedUp || starved || (!sustained && age >= DolphinRules.UNDER_MOST)) {
                 surface(life, coming)
                 return@loop false
             }
             // Along the ground the way it is looking: this is what steers it.
-            val way = facing()
+            val way = steer()
             val pace = DolphinRules.glideSpeed(age) * speed * boost
             val grounded = player.isOnGround
             falling = if (grounded || age < DolphinRules.DASH_TICKS) 0.0 else DolphinRules.fall(falling)
@@ -756,6 +897,10 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         if (!under) return
         under = false
         askedUp = false
+        val going = heading
+        sustained = false
+        prey = emptyList()
+        heading = null
         DolphinStates.surface(player.uniqueId)
         life?.setInvincible(false)
         player.disguise?.setInvisible(false)
@@ -764,7 +909,7 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         coming ?: return
         if (coming.recharge) setCooldown()
         val at = player.location
-        val way = facing()
+        val way = going ?: facing()
         player.velocity = Vector(way.x * DolphinRules.SURFACE_ALONG, DolphinRules.SURFACE_UP, way.z * DolphinRules.SURFACE_ALONG)
         player.fallDistance = 0f
         val world = at.world

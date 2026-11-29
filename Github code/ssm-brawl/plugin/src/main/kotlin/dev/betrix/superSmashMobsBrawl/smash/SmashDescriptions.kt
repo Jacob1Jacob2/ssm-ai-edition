@@ -20,8 +20,8 @@ object SmashDescriptions {
             "Overgrowth can hold six absorption hearts. An eight-block-radius spore aura surrounds you for this life, dealing 2 damage at its edge and up to 6 damage close to you."),
         "dolphin" to listOf(
             "Throw three corals in a spread, each with 20% more damage. Ten throws with no recharge delay.",
-            "Send a full wave without charging it: twice as wide, half again as far and 20% more damage. Twelve waves with no recharge delay.",
-            "Submerge with no recharge delay. You glide 50% faster and leap out for 8 damage across a wider area. Ten dives.",
+            "Send a full wave without charging it: twice as wide, with 20% more damage. You ride each one. Twelve waves with no recharge delay.",
+            "Hold to swim under the ground 50% faster, on ten seconds of fuel; let go to leap out for 8 damage. Sneak to home in on enemies, for twice the fuel.",
             "Throw a kelp that grows into a huge whirlpool, pulling every enemy toward its center before flinging them all outward."),
         "phantom" to listOf(
             "Twelve membrane volleys that split into seven fragments and deal 20% more damage.",

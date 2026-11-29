@@ -121,6 +121,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private var diveTo: Location? = null
     private var divePressTick = -100L
     private var diveUp = false
+    /** The ground a wave is being charged, or ridden, to get back to (a Rippling Tsunami used as a recovery). */
+    private var waveHome: Location? = null
     /** A Blink that would have come out over nothing is not lined up again at once. */
     private var blinkRestUntil = 0L
     private var blinkScanTick = -100L
@@ -3510,6 +3512,32 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             if (useAbility("coral_crunch", AbilityHints.of("coral_crunch").copy(aimUp = 0f), false))
                 dbg("its coral is %.1f blocks from ${nearest.name}: pressed again to set it off".format(mark.distance(at)))
         }
+        // Its wave carries it along: sent to get back to the map it is kept pointed over the edge until
+        // it leaves and got off once there is ground under it; sent at somebody, it is got off before
+        // it carries the bot over an edge.
+        (kit.getAbility("rippling_tsunami") as? dev.betrix.superSmashMobsBrawl.abilities.RipplingTsunamiAbility)?.let { wave ->
+            val home = waveHome?.takeIf { it.world == here.world }
+            if (wave.chargingNow && home != null) {
+                val aim = WavePlay.ride(hypot(home.x - here.x, home.z - here.z), home.y - here.y)
+                val (yaw, _) = lookAngles(player.eyeLocation, home)
+                nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot((-aim.pitch).toFloat())
+                wave.aloneNext = false
+                setInputs(0f, 0f, false)
+                return true
+            }
+            // Charging one for somebody: it goes with it only along floor, not up into the air after
+            // somebody overhead and not over an edge. Otherwise the wave is sent off alone.
+            if (wave.chargingNow) wave.aloneNext = !waveRidesWell()
+            if (!wave.ridingNow) { if (!wave.chargingNow) waveHome = null; return@let }
+            val way = wave.rideHeading() ?: return@let
+            if (home != null) {
+                // Carried back: off it once it is above the ground it was making for, with that ground under it.
+                if (here.y >= home.y + 0.5 && hasSolidBelow(here, 6)) { wave.hopOff(); waveHome = null; dbg("the wave has it over ground again: off it") }
+            } else if (!hasSolidBelow(here.clone().add(way.x * 2.4, 0.0, way.z * 2.4), 6)) {
+                wave.hopOff()
+                dbg("the wave is about to carry it over an edge: off it")
+            }
+        }
         val dive = kit.getAbility("submerge") as? dev.betrix.superSmashMobsBrawl.abilities.SubmergeAbility
         if (dive?.submergedNow != true) { diveSince = -1; diveUp = false; return false }
         if (diveSince < 0) {
@@ -3535,10 +3563,15 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             val to = diveTo
             if (to != null) {
                 val across = hypot(to.x - here.x, to.z - here.z)
-                val (yaw, _) = lookAngles(eye, to)
+                // Under something (the island it fell off, as often as not), the leap would only hit it:
+                // it swims out from under first, to the nearest open sky, and comes up there.
+                val top = here.y + dev.betrix.superSmashMobsBrawl.abilities.DolphinRules.rise()
+                val open = if (under < 40 && hasCeiling(here, top)) clearSkyNear(here, top) else null
+                val (yaw, _) = lookAngles(eye, open ?: to)
                 nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot(0f)
-                up = SubmergePlay.surfacesHome(across, to.y - here.y, under)
+                up = open == null && SubmergePlay.surfacesHome(across, to.y - here.y, under)
                 why = "the edge is %.1f off and %.1f up".format(across, to.y - here.y)
+                if (open != null && under % 5 == 0) dbg("under a roof: swimming out from under it before coming up")
             } else { up = true; why = "nowhere to make for" }
         } else if (!hasSolidBelow(here.clone().add(wayX * 1.6, 0.0, wayZ * 1.6), 6)) {
             // About to swim off the map: it turns for ground it knows, and comes up.
@@ -3554,6 +3587,12 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             val next = hypot(t.x + trackedVelocity.x - here.x - wayX * 0.5, t.z + trackedVelocity.z - here.z - wayZ * 0.5)
             val (yaw, _) = lookAngles(eye, t.location.add(trackedVelocity.x * 2, 0.0, trackedVelocity.z * 2))
             lookTowards(yaw, 0f, d.turnSpeed * 2)
+            // (Under, it can still hit: a swing at them as it comes into reach.)
+            val reach = kit.getMeleeReach()
+            if (tick >= nextClickTick && here.distance(t.location) <= reach + 0.6) {
+                meleeClick()
+                nextClickTick = tick + (20.0 / d.clicksPerSecond * (0.7 + rng.nextDouble() * 0.6)).toLong().coerceAtLeast(1)
+            }
             up = abs(t.y - here.y) <= 3.0 && SubmergePlay.surfacesAt(gap, next, under)
             why = "${t.name} is %.1f off".format(gap)
         } else { up = true; why = "nobody to swim at" }
@@ -3566,6 +3605,14 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         setInputs(0f, 0f, false)
         return true
     }
+    /** Whether a wave sent from here, the way the bot is looking, is one to go along with: level, and with floor ahead. */
+    private fun waveRidesWell(): Boolean {
+        val here = player.location
+        if (player.eyeLocation.direction.y > dev.betrix.superSmashMobsBrawl.abilities.DolphinRules.WAVE_CLIMBS) return false
+        val facing = Math.toRadians(here.yaw.toDouble())
+        return (1..WavePlay.FLOOR.toInt()).all { hasSolidBelow(here.clone().add(-sin(facing) * it, 0.0, cos(facing) * it), 6) }
+    }
+
     /**
      * Whether a Smash Crystal's tool is worth a click at this moment. Bots click whatever tool a
      * crystal gave them every half second, which for one that throws its user (a Dolphin's Breach,
@@ -3573,6 +3620,11 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * at somebody it can see across floor, or to get back when it is falling.
      */
     private fun crystalClick(key: String): Boolean {
+        // (A Tidal Wave carries whoever sends it as any wave does: alone, unless there is floor for it.)
+        if (key == "dolphin:1") {
+            (KitService.getKitForPlayer(player)?.getAbility("rippling_tsunami") as? dev.betrix.superSmashMobsBrawl.abilities.RipplingTsunamiAbility)?.aloneNext = !waveRidesWell()
+            return true
+        }
         if (key != "dolphin:2") return true
         // (Under already, a click brings it up: only when it means to come up.)
         if ((KitService.getKitForPlayer(player)?.getAbility("submerge") as? dev.betrix.superSmashMobsBrawl.abilities.SubmergeAbility)?.submergedNow == true) return diveUp
@@ -4348,6 +4400,22 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                     nms.setYRot(yaw)
                     nms.setYHeadRot(yaw)
                 }
+                // A wave carries its rider the way they are facing as it leaves: over the edge it is making
+                // for. (Not while there is a Submerge to be had: that stops the fall the moment it is pressed.)
+                "rippling_tsunami" -> {
+                    if (goal == null) continue
+                    val across = hypot(goal.x - here.x, goal.z - here.z)
+                    val up = goal.y - here.y
+                    val aim = WavePlay.ride(across, up)
+                    // With a Submerge to hand as well, whichever serves better goes first; without, only a ride that helps.
+                    if (isReady("submerge")) { if (!WavePlay.first(across, up, -player.velocity.y, aim.reaches)) continue }
+                    else if (!aim.reaches && up > 1.0) continue
+                    val (yaw, _) = lookAngles(eye, goal)
+                    nms.setYRot(yaw)
+                    nms.setYHeadRot(yaw)
+                    nms.setXRot((-aim.pitch).toFloat())
+                    waveHome = goal.clone()
+                }
                 // A Milk Spiral goes where its rider was looking when it began: at a point over the ground.
                 "milk_spiral" -> {
                     val over = goal?.clone()?.add(0.0, RidePlay.SPIRAL_OVER, 0.0) ?: continue
@@ -4400,6 +4468,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // A wave is charged for as long as it takes to reach whoever it is for, and no longer ([WavePlay]).
         val wave = newPlay && id == "rippling_tsunami"
         val holdFor = if (id == "static_laser") laserHold() else if (skull) SkullPlay.holdTicks(rng.nextInt(3))
+            else if (wave && (recovering || waveHome != null)) WavePlay.LEAST
             else if (wave) (target?.takeIf { it.isOnline && it.world == player.world }
                 ?.let { WavePlay.hold(hypot(it.x - player.x, it.z - player.z)) + rng.nextInt(3) } ?: hint.holdTicks.random())
             else if (hint.holdTicks.last > 0) hint.holdTicks.random() else 0

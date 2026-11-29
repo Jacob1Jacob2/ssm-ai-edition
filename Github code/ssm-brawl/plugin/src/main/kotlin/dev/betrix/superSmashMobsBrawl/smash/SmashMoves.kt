@@ -57,6 +57,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
         undead.end(p)
         if(p.spec.key=="pig:3")s.pigmanSpeed(false)
         if(p.spec.kit=="polar_bear") {polar.end(p);return}
+        if(p.spec.kit=="dolphin") {dolphin.end(p);return}
         creeper.end(p)
         if(p.spec.key=="magma_cube:2")wolfMagma.stopFlash(p,false)
         if(p.spec.key=="witch:2")witch.end()
@@ -70,8 +71,8 @@ class SmashMoves(val s:SmashSession):KoinComponent {
     fun tick(p:SmashPower) {
         if(p.spec.key=="blaze:0")elemental.inferno(p)
         undead.tick(p)
-        // (The Dolphin's abilities and its whirlpool run themselves once begun.)
-        if(p.spec.kit=="dolphin")return
+        // (The Dolphin's abilities and its whirlpool run themselves once begun; its Breach is fed a tick of fuel at a time.)
+        if(p.spec.kit=="dolphin") {dolphin.tick(p);return}
         if(newKits.handles(p)){newKits.tick(p);return}
         if(p.spec.key=="witch:2")witch.tick(p)
         if(p.spec.key=="magma_cube:2"){wolfMagma.flash(p);return}

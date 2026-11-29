@@ -57,15 +57,16 @@ class DolphinTest : StringSpec({
     "its name, colour and the two given descriptions are in the language file word for word" {
         val lang = yaml("/data/lang/en.yml")
         lang.getString("kits.dolphin.name") shouldBe "Dolphin"
-        // Green, like the Mooshroom before it.
-        lang.getString("kits.dolphin.color") shouldBe lang.getString("kits.mooshroom.color")
-        lang.getString("kits.dolphin.color") shouldBe "#55ff55"
+        // Purple, like the Polar Bear before it.
+        lang.getString("kits.dolphin.color") shouldBe lang.getString("kits.polar_bear.color")
+        lang.getString("kits.dolphin.color") shouldBe "#ff00ff"
         lang.getString("abilities.coral_crunch.name") shouldBe "Coral Crunch"
         flat(lang.getString("abilities.coral_crunch.description")) shouldBe
             "Launch coral that explodes on blocks, or right-click again to detonate early. It pulls enemies in, then launches them up for 2-6 damage, more the farther it flew."
         lang.getString("abilities.rippling_tsunami.name") shouldBe "Rippling Tsunami"
         flat(lang.getString("abilities.rippling_tsunami.description")) shouldBe
-            "Hold block to charge a wave, release to send it forward for 3-7 damage, launching enemies up. It sweeps up enemy projectiles and adds half their damage."
+            // (The card's two sentences, and one more since whoever sends the wave rides it.)
+            "Hold block to charge a wave, release to send it forward for 3-7 damage, launching enemies up. It sweeps up enemy projectiles and adds half their damage. You ride the wave; sneak to get off."
         lang.getString("abilities.submerge.name") shouldBe "Submerge"
         // Written to go with the other two: not much longer, and it says its numbers.
         val mine = flat(lang.getString("abilities.submerge.description"))!!
@@ -74,17 +75,18 @@ class DolphinTest : StringSpec({
         // In the bots' chat a kit is called by the last word of its name.
         BotSlang.kit("Dolphin") shouldBe "dolphin"
     }
-    "it comes right after the Mooshroom in the kit menu and the guide, and nothing shares a slot" {
+    "it comes right after the Polar Bear in the kit menu and the guide, and nothing shares a slot" {
         val order = KitMenuLayout.slots.entries.sortedBy { it.value }.map { it.key }
-        order.indexOf("dolphin") shouldBe order.indexOf("mooshroom") + 1
-        order.indexOf("sheep") shouldBe order.indexOf("dolphin") + 1
-        // The four pink kits are still the last four, in the order they were.
-        order.takeLast(4) shouldBe listOf("sheep", "villager", "phantom", "polar_bear")
+        // The last of the purple kits: the other four where they were before there was a Dolphin.
+        order.takeLast(5) shouldBe listOf("sheep", "villager", "phantom", "polar_bear", "dolphin")
+        order.indexOf("sheep") shouldBe order.indexOf("mooshroom") + 1
+        listOf("sheep", "villager", "phantom", "polar_bear", "dolphin").map { KitMenuLayout.slots.getValue(it) } shouldBe listOf(28, 29, 30, 31, 32)
         KitMenuLayout.slots.values.toSet().size shouldBe KitMenuLayout.slots.size
         (KitMenuLayout.slots.values.toSet() intersect KitMenuLayout.comingSoon.toSet()) shouldBe emptySet()
         // Never in the frame of the chest, nor on the buttons along its bottom.
         KitMenuLayout.slots.values.all { it % 9 in 1..7 && it < 45 } shouldBe true
-        GuideMenus.kitOrder.indexOf("dolphin") shouldBe GuideMenus.kitOrder.indexOf("mooshroom") + 1
+        GuideMenus.kitOrder.indexOf("dolphin") shouldBe GuideMenus.kitOrder.indexOf("polar_bear") + 1
+        GuideMenus.kitOrder.last() shouldBe "dolphin"
         GuideMenus.kitOrder.toSet() shouldBe KitMenuLayout.slots.keys
         MenuIcons.flatCornerIcons["dolphin"] shouldBe "tube_coral"
     }
@@ -107,8 +109,11 @@ class DolphinTest : StringSpec({
         listOf(1, 8, 9, 18, 27, 35, 36, 80).map { DolphinRules.waveFish(DolphinRules.waveCharge(it)) } shouldBe listOf(1, 1, 2, 3, 4, 4, 5, 5)
         (1..5).map { DolphinRules.waveDamage(it) } shouldBe listOf(3.0, 4.0, 5.0, 6.0, 7.0)
         DolphinRules.waveDamage(9) shouldBe 7.0
-        DolphinRules.waveReach(0.0) shouldBe 8.0
-        DolphinRules.waveReach(1.0) shouldBe 16.0
+        // It lasts a second let go at once and a second and three quarters fully charged (it was over in well under one).
+        DolphinRules.waveReach(0.0) shouldBe 16.0
+        DolphinRules.waveReach(1.0) shouldBe 28.0
+        (DolphinRules.waveReach(0.0) / DolphinRules.WAVE_SPEED) shouldBe (20.0 plusOrMinus 1e-9)
+        (DolphinRules.waveReach(1.0) / DolphinRules.WAVE_SPEED) shouldBe (35.0 plusOrMinus 1e-9)
         // Wider with every fish: a little over a block with one, four blocks with five.
         DolphinRules.waveHalf(1) shouldBe (0.6 plusOrMinus 1e-9)
         DolphinRules.waveHalf(5) shouldBe (2.0 plusOrMinus 1e-9)
@@ -243,13 +248,34 @@ class DolphinTest : StringSpec({
         WavePlay.hold(7.0) shouldBe 18
         listOf(2.0, 5.0, 7.0).map { DolphinRules.waveFish(DolphinRules.waveCharge(WavePlay.hold(it))) } shouldBe listOf(1, 2, 3)
         WavePlay.hold(9.0) shouldBe 18
-        WavePlay.hold(wave.maxRange) shouldBe 32
+        WavePlay.hold(wave.maxRange) shouldBe 18
         WavePlay.hold(40.0) shouldBe DolphinRules.WAVE_FULL
         for (far in 2..12) {
             val hold = WavePlay.hold(far.toDouble())
             (hold in wave.holdTicks) shouldBe true
             (DolphinRules.waveReach(DolphinRules.waveCharge(hold)) >= far + 2.0) shouldBe true
         }
+        // The wave carries whoever sends it, so it is a way back to the map as well, and is not sent toward a drop.
+        wave.recovery shouldBe true
+        (wave.moves > 0) shouldBe true
+        // Ridden back: level for ground no higher than a step, and only as far as an uncharged wave runs.
+        WavePlay.ride(6.0, 0.0).let { it.pitch shouldBe 0.0; it.reaches shouldBe true }
+        WavePlay.ride(6.0, -9.0).pitch shouldBe 0.0
+        WavePlay.ride(20.0, 0.0).reaches shouldBe false
+        // For higher ground: at a block over its edge, and never less than the wave needs to leave the level.
+        val climb = Math.toDegrees(Math.asin(DolphinRules.WAVE_CLIMBS))
+        WavePlay.ride(4.0, 6.0).let { (it.pitch in 53.0..56.0) shouldBe true; it.reaches shouldBe true }
+        // From right under the edge it is still aimed in over the ground, not straight up the cliff.
+        (WavePlay.ride(0.2, 2.3).pitch < 75.0) shouldBe true
+        WavePlay.ride(10.0, 1.5).let { (it.pitch > climb) shouldBe true; (it.pitch < climb + 2.0) shouldBe true; it.reaches shouldBe true }
+        WavePlay.ride(3.0, 14.0).reaches shouldBe false
+        // With a Submerge to hand as well: the Submerge first if its leap gets there or the fall is fast;
+        // the wave first for ground a long way out and no higher (it loses no height on the way).
+        WavePlay.first(3.0, 0.0, 0.2, true) shouldBe false
+        WavePlay.first(1.7, 11.4, 1.4, true) shouldBe false
+        WavePlay.first(1.7, 11.4, 0.2, true) shouldBe true
+        WavePlay.first(27.0, -19.0, 0.3, false) shouldBe true
+        WavePlay.first(3.0, 20.0, 0.2, false) shouldBe false
         // Submerge is the way back to the map, and carries its user: never pressed toward a drop.
         dive.recovery shouldBe true
         (dive.moves > 0) shouldBe true
@@ -284,6 +310,13 @@ class DolphinTest : StringSpec({
             standing[move.kit] = move.to
         }
         (standing.values.none { it.x == shift.DOLPHIN.x && it.z == shift.DOLPHIN.z }) shouldBe true
+        // A day later it became the last of the purple kits: the four go back where they were built, and
+        // the Dolphin takes the podium round the corner, after the Polar Bear's.
+        shift.BACK.map { it.kit } shouldBe listOf("polar_bear", "phantom", "villager", "sheep", "dolphin")
+        shift.MOVES.forEach { first -> shift.BACK.first { it.kit == first.kit }.let { it.from shouldBe first.to; it.to shouldBe first.from } }
+        shift.BACK.last().let { it.from shouldBe shift.DOLPHIN; it.to shouldBe shift.NEW_PODIUM }
+        // Every podium that is left by one of the five is taken by another, but for the corner one's old tenant.
+        shift.BACK.map { it.to }.toSet().size shouldBe 5
         // A podium is the nine blocks round its middle: the Sheep's old one and the one round the corner, as they are in the lobby.
         shift.blocks(shift.DOLPHIN).toSet() shouldBe (-21..-19).flatMap { x -> (-1..1).map { z -> x to z } }.toSet()
         shift.blocks(shift.NEW_PODIUM).toSet() shouldBe (-17..-15).flatMap { x -> (-17..-15).map { z -> x to z } }.toSet()
@@ -295,7 +328,12 @@ class DolphinTest : StringSpec({
         powers.map { it.name } shouldBe listOf("Coral Reef", "Tidal Wave", "Breach", "Crashing Whirlpool")
         powers.take(3).map { it.kind } shouldBe List(3) { SmashKind.TOOL }
         powers.take(3).map { it.ability } shouldBe listOf("coral_crunch", "rippling_tsunami", "submerge")
-        powers.take(3).all { it.uses in 8..12 } shouldBe true
+        powers.take(2).all { it.uses in 8..12 } shouldBe true
+        // The yellow one is fuel, not uses: ten seconds of it, on the XP bar, and homing in costs double.
+        powers[2].uses shouldBe -1
+        powers[2].fuelSeconds shouldBe 10
+        DolphinRules.HOME_FUEL shouldBe 2
+        SmashDescriptions.get(powers[2]).let { it.contains("fuel") shouldBe true; it.contains("Sneak") shouldBe true }
         powers[3].kind shouldBe SmashKind.BURST
         SmashDescriptions.get(powers[3]) shouldBe
             "Throw a kelp that grows into a huge whirlpool, pulling every enemy toward its center before flinging them all outward."
@@ -303,8 +341,16 @@ class DolphinTest : StringSpec({
         ((WhirlpoolRules.FLIGHT + WhirlpoolRules.GROW + WhirlpoolRules.TURN) <= powers[3].seconds * 20) shouldBe true
         // It pulls harder as it goes, and holds what is in reach of it and no more.
         (WhirlpoolRules.pull(1.0) > WhirlpoolRules.pull(0.0)) shouldBe true
-        WhirlpoolRules.holds(11.9, 0.0) shouldBe true
-        WhirlpoolRules.holds(12.1, 0.0) shouldBe false
-        WhirlpoolRules.holds(3.0, 9.0) shouldBe false
+        WhirlpoolRules.holds(17.9, 0.0) shouldBe true
+        WhirlpoolRules.holds(18.1, 0.0) shouldBe false
+        // It is a spout now: it holds whoever it has carried up it, to its top and no higher.
+        WhirlpoolRules.holds(3.0, 9.0) shouldBe true
+        WhirlpoolRules.holds(3.0, 17.0) shouldBe false
+        (WhirlpoolRules.CARRY < WhirlpoolRules.HEIGHT) shouldBe true
+        // Narrow at its foot and wide at its top, and never wider than it reaches.
+        (WhirlpoolRules.funnel(0.0) < WhirlpoolRules.funnel(WhirlpoolRules.HEIGHT)) shouldBe true
+        (WhirlpoolRules.funnel(WhirlpoolRules.HEIGHT) < WhirlpoolRules.RADIUS) shouldBe true
+        // It tears up a lot of ground: several hundred blocks while it grows and turns.
+        ((WhirlpoolRules.GROW + WhirlpoolRules.TURN) / WhirlpoolRules.TEAR_EVERY * WhirlpoolRules.TEAR_BLOCKS >= 300) shouldBe true
     }
 })

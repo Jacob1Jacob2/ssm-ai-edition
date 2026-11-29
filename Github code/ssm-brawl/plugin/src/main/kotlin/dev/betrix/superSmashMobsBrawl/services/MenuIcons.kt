@@ -14,8 +14,8 @@ object KitMenuLayout {
         "goat" to 5,"squid" to 6,"creeper" to 7,"enderman" to 10,"snowman" to 11,"wolf" to 12,
         "magma_cube" to 13,"witch" to 14,"wither_skeleton" to 15,"zombie" to 16,
         "cow" to 19,"horse" to 20,"pig" to 21,"blaze" to 22,"chicken" to 23,
-        // (The Dolphin is the last of the green kits: it took the first place of the fourth row, and the pink ones each moved one along.)
-        "guardian" to 24,"mooshroom" to 25,"dolphin" to 28,"sheep" to 29,"villager" to 30,"phantom" to 31,"polar_bear" to 32)
+        // (The Dolphin is the last of the purple kits: it comes after the Polar Bear.)
+        "guardian" to 24,"mooshroom" to 25,"sheep" to 28,"villager" to 29,"phantom" to 30,"polar_bear" to 31,"dolphin" to 32)
     val comingSoon=listOf(33,34,38,39,40,41)
 }
 

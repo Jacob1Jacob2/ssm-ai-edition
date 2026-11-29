@@ -53,6 +53,13 @@ object PodiumShift {
         Move("sheep", DOLPHIN, Spot(-19.5, -3.5, WEST_SIDE)),
     )
 
+    /**
+     * A day later the Dolphin became a purple kit, the last of them: it goes after the Polar Bear,
+     * which is the podium round the corner, and the four that moved along for it go back to the
+     * podiums they were built on.
+     */
+    val BACK = MOVES.map { Move(it.kit, it.to, it.from) } + Move("dolphin", DOLPHIN, NEW_PODIUM)
+
     /** The nine blocks of a podium, by the block coordinates of its middle. */
     fun blocks(spot: Spot): List<Pair<Int, Int>> {
         val cx = kotlin.math.floor(spot.x).toInt()
@@ -73,6 +80,8 @@ object PodiumShift {
  */
 object DolphinLobby {
     private val installed = NamespacedKey("ssm", "dolphin_podium_v1")
+    /** The second change: the Dolphin to the end of the purple kits ([PodiumShift.BACK]). */
+    private val moved = NamespacedKey("ssm", "dolphin_podium_v2")
     /** The chunks the podiums are in. A lobby nobody is standing in has none of them loaded. */
     private val CHUNKS = listOf(-2 to 0, -2 to -1, -1 to -1)
     /** How often it looks whether the selectors have arrived, and how many times before it gives up (ticks, tries). */
@@ -80,17 +89,21 @@ object DolphinLobby {
     private const val TRIES = 60
 
     fun install(plugin: JavaPlugin, world: World) {
-        if (world.persistentDataContainer.has(installed)) return
+        val done = world.persistentDataContainer
+        if (done.has(installed) && done.has(moved)) return
         CHUNKS.forEach { (x, z) -> world.addPluginChunkTicket(x, z, plugin) }
         var tries = 0
         // A chunk's mobs arrive a moment after the chunk does: it waits for them.
         Bukkit.getScheduler().runTaskTimer(plugin, Consumer<BukkitTask> { task ->
             tries++
-            val outcome = runCatching { attempt(world) }.getOrElse { "failed: $it" }
+            // First the Dolphin's podium, in a lobby that never had it; then its move to the end of the purple kits.
+            val first = !done.has(installed)
+            val outcome = runCatching { if (first) attempt(world) else relocate(world) }.getOrElse { "failed: $it" }
             if (outcome == null && tries < TRIES) return@Consumer
+            plugin.logger.info("[lobby] ${world.name}: " + (outcome ?: "its kit selectors never turned up; the Dolphin was not ${if (first) "placed" else "moved"}"))
+            if (first && done.has(installed) && !done.has(moved)) { tries = 0; return@Consumer }
             task.cancel()
             CHUNKS.forEach { (x, z) -> world.removePluginChunkTicket(x, z, plugin) }
-            plugin.logger.info("[lobby] ${world.name}: " + (outcome ?: "its kit selectors never turned up; the Dolphin was not placed"))
         }, EVERY, EVERY)
     }
 
@@ -142,5 +155,39 @@ object DolphinLobby {
         // (The lobby is no longer what the backup has: see LobbyEdits.)
         LobbyEdits.mark()
         return "Dolphin selector placed next to the Mooshroom at ${dolphin.x}, ${dolphin.y}, ${dolphin.z}; Sheep, Villager and Phantom each moved one podium along and the Polar Bear round the corner to ${corner.x}, ${corner.z}"
+    }
+
+    /**
+     * The second change, to a lobby that had the first: the Dolphin onto the podium after the Polar
+     * Bear's, and the four pink kits back onto the podiums they were built on. Only if every one of
+     * the five is where the first change left it. Null while they have not all loaded yet.
+     */
+    private fun relocate(world: World): String? {
+        val selectors = world.entities.filter { kitOf(it) != null }
+        fun of(kit: String) = selectors.filter { kitOf(it) == kit }
+        if (PodiumShift.BACK.any { of(it.kit).isEmpty() }) return null
+        fun finished(said: String): String { world.persistentDataContainer.set(moved, PersistentDataType.BYTE, 1); return said }
+        val dolphin = of("dolphin").singleOrNull()?.location ?: return "there is more than one Dolphin selector; nothing was moved"
+        if (PodiumShift.stands(dolphin.x, dolphin.z, PodiumShift.NEW_PODIUM)) return finished("the Dolphin is after the Polar Bear already; left as it is")
+        for (move in PodiumShift.BACK) {
+            val at = of(move.kit).singleOrNull()?.location ?: return "there is more than one ${move.kit} selector; nothing was moved"
+            if (!PodiumShift.stands(at.x, at.z, move.from)) return "the ${move.kit} selector is not where it was put; the Dolphin was not moved (move it by hand in /chatgptbuild)"
+        }
+        // The podium the Dolphin leaves is the Sheep's again: the pink kits' wool, as under the corner podium it goes to.
+        val pink = PodiumShift.blocks(PodiumShift.NEW_PODIUM).first().let { (x, z) -> world.getBlockAt(x, PodiumShift.WOOL_Y, z).type }
+            .takeIf { it.name.endsWith("_WOOL") && it != Material.BLACK_WOOL } ?: Material.MAGENTA_WOOL
+        PodiumShift.blocks(PodiumShift.DOLPHIN).forEach { (x, z) ->
+            world.getBlockAt(x, PodiumShift.WOOL_Y, z).let { if (it.type.name.endsWith("_WOOL")) it.setType(pink, false) }
+        }
+        // (All five in the one tick: each goes onto a podium another of them is leaving.)
+        val going = PodiumShift.BACK.map { it to of(it.kit).single() }
+        for ((move, mob) in going) {
+            mob.teleport(Location(world, move.to.x, mob.location.y, move.to.z, move.to.yaw, 0f))
+            if (mob is LivingEntity) { LobbyNpcPresentation.face(mob, move.to.yaw); LobbyNpcPresentation.configure(mob) }
+            else mob.setRotation(move.to.yaw, 0f)
+        }
+        world.save()
+        LobbyEdits.mark()
+        return finished("Dolphin moved to the podium after the Polar Bear at ${PodiumShift.NEW_PODIUM.x}, ${PodiumShift.NEW_PODIUM.z}; Sheep, Villager, Phantom and Polar Bear back on the podiums they were built on")
     }
 }

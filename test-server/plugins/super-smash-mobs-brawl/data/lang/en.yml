@@ -73,9 +73,9 @@ kits:
     color: '#55ff55'
   dolphin:
     name: Dolphin
-    description: Throw coral that drags foes in, sweep them up with waves and dive
-      back to safety.
-    color: '#55ff55'
+    description: Throw coral that drags foes in, ride your waves into them and swim
+      under the ground.
+    color: '#ff00ff'
   blaze:
     name: Blaze
     color: '#55ff55'
@@ -310,6 +310,7 @@ abilities:
     name: Rippling Tsunami
     description: Hold block to charge a wave, release to send it forward for 3-7 damage,
       launching enemies up. It sweeps up enemy projectiles and adds half their damage.
+      You ride the wave; sneak to get off.
   submerge:
     name: Submerge
     description: 'Dive into the ground and glide where you look, hidden, for up to

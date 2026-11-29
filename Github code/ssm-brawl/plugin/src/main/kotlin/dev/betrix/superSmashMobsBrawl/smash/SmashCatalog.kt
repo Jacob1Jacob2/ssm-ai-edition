@@ -107,7 +107,7 @@ object SmashCatalog {
         passive("mooshroom",3,"Fungal Sovereign")
         tool("dolphin",0,"Coral Reef","coral_crunch",axe,10)
         tool("dolphin",1,"Tidal Wave","rippling_tsunami",sword,12)
-        tool("dolphin",2,"Breach","submerge",Material.NETHERITE_PICKAXE,10)
+        tool("dolphin",2,"Breach","submerge",Material.NETHERITE_PICKAXE,fuel=10)
         power("dolphin",3,"Crashing Whirlpool",SmashKind.BURST,seconds=6)
         tool("polar_bear",0,"Cub Pack","cub_carrier",shovel,8,cd=300)
         tool("polar_bear",1,"Bitter Blizzard","bitter_smash",sword,12)
