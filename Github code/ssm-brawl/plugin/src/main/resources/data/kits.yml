@@ -566,6 +566,30 @@ kits:
     chestplate: chainmail_chestplate
     leggings: chainmail_leggings
     boots: chainmail_boots
+- id: dolphin
+  userFacing: true
+  hurtSound: entity.dolphin.hurt
+  selectionSound: entity.dolphin.ambient
+  meleeDamage: 5.0
+  armor: 4.0
+  knockbackMultiplier: 1.55
+  disguiseId: dolphin
+  displayItem: tube_coral
+  passives:
+  - id: double_jump
+  - id: regeneration
+    overrides:
+      metadata:
+        healAmount: 0.25
+  - id: hunger
+  abilities:
+  - id: coral_crunch
+  - id: rippling_tsunami
+  - id: submerge
+  armorItems:
+    helmet: chainmail_helmet
+    chestplate: chainmail_chestplate
+    boots: chainmail_boots
 - id: phantom
   userFacing: true
   hurtSound: entity.phantom.hurt

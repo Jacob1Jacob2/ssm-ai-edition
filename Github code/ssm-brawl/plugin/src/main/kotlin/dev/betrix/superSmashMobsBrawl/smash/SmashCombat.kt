@@ -106,6 +106,8 @@ class SmashCombat(val session:SmashSession) {
                 if(!player.isOnline || !session.alive || !display.isValid)return false
                 landedTicks?.let {ticks -> landedTicks=ticks+1;return ticks+1<dev.betrix.superSmashMobsBrawl.projectiles.ArrowLanding.LIFETIME_TICKS}
                 if(age++>=(if(power.spec.key=="blaze:0")6 else 80))return false
+                // Flown into somebody else's Rippling Tsunami, it is swept up like any other shot.
+                if(dev.betrix.superSmashMobsBrawl.abilities.Sweeps.taken(player,null,at,damage))return false
                 if(homing>0 && (!bounce || bounced)) {
                     val enemies=session.enemies()
                     val target=lockedTarget?.takeIf {it in enemies && SmashTargeting.center(it).distanceSquared(at.toVector())<=homing*homing}

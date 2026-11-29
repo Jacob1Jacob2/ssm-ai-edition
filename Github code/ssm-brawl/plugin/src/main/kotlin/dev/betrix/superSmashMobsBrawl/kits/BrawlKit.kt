@@ -249,6 +249,9 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
         /** The ability with this id for [player], or null for an id nothing implements. */
         fun createAbility(id: String, player: Player): BrawlAbility? =
             when (id) {
+        "coral_crunch" -> CoralCrunchAbility(player)
+        "rippling_tsunami" -> RipplingTsunamiAbility(player)
+        "submerge" -> SubmergeAbility(player)
         "fish_gun" -> PolarBearFishAbility(player)
         "cub_carrier" -> PolarBearCubAbility(player)
         "bitter_smash" -> BitterSmashAbility(player)

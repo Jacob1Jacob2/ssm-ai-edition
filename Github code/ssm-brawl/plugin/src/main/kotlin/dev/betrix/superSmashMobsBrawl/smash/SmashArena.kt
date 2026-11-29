@@ -58,8 +58,14 @@ class SmashArena(val game: BrawlMinigame) {
             if(nights.isNotEmpty() || hasStorm)it.setPlayerTime(18000,false) else it.resetPlayerTime()
         }
     }
-    fun players() = game.allPlayers().mapNotNull { it.player }.filter {
-        it.isOnline && it.world == world && it.gameMode == GameMode.SURVIVAL && !game.connectionManager.isDisconnected(it) && !game.respawnManager.isRespawning(it)
+    fun players(): List<Player> {
+        // Once the match has given its world back there is nobody in the arena. (A hit that ends the
+        // match is often one of several made in the same step: a whirlpool throwing two players out
+        // at once asked for the world again for the second, and that was an error.)
+        val here = worldOrNull ?: return emptyList()
+        return game.allPlayers().mapNotNull { it.player }.filter {
+            it.isOnline && it.world == here && it.gameMode == GameMode.SURVIVAL && !game.connectionManager.isDisconnected(it) && !game.respawnManager.isRespawning(it)
+        }
     }
     fun enemies(owner: Player) = players().filter { it != owner && !game.arePlayersOnSameTeam(owner, it) }
     fun effect(effect: SmashEffect) { if (stepping) pending += effect else effects += effect }

@@ -94,7 +94,8 @@ object SmashService : KoinComponent {
         if(SmashCatalog.specs.none { it.kit==kit.id })return null
         return games.getMinigameForPlayer(player)?.let { arenas[it]?.crystalLanding() }
     }
-    fun botTick(player:Player) {
+    /** [worthClicking]: the bot's own say on whether a tool is to be clicked at this moment (by the power's key). */
+    fun botTick(player:Player,worthClicking:(String)->Boolean={true}) {
         games.getMinigameForPlayer(player)?.let { arenas[it]?.botStrikeCrystal(player) }
         val star=player.inventory.contents.withIndex().firstOrNull {it.value?.itemMeta?.persistentDataContainer?.has(SmashItems.STAR,PersistentDataType.INTEGER)==true}
         if(star!=null) {
@@ -105,7 +106,7 @@ object SmashService : KoinComponent {
         if(s.arena.tick%10L!=0L)return
         if(s.form()!=null) {s.clickForm();return}
         val power=s.powers.values.filter {it.spec.kind==SmashKind.TOOL || it.spec.kind==SmashKind.SUMMON}.randomOrNull()
-        if(power!=null) {
+        if(power!=null && worthClicking(power.spec.key)) {
             val slot=(0..8).firstOrNull {player.inventory.getItem(it)?.itemMeta?.persistentDataContainer?.get(SmashItems.POWER,PersistentDataType.STRING)==power.spec.key}
             if(slot!=null){player.inventory.heldItemSlot=slot;s.click(power.spec.key)}
         }

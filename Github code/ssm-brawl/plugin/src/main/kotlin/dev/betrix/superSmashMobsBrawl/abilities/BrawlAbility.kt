@@ -167,7 +167,7 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
             }
         }
 
-    protected fun breakNearbyTerrain(at: org.bukkit.Location) {
+    protected open fun breakNearbyTerrain(at: org.bukkit.Location) {
         minigameService.getMinigameForPlayer(player)?.takeIf {
             it.getState()==dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS
         }?.let { dev.betrix.superSmashMobsBrawl.smash.SmashService.arena(it).destroy(at,1.65,7) }

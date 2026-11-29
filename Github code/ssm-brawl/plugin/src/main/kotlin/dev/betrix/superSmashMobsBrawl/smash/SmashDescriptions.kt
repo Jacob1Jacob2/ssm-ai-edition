@@ -18,6 +18,11 @@ object SmashDescriptions {
             "Eight 5x5 mushroom trampolines with stronger launches and spores that deal 8 damage to enemies.",
             "Raise ten 5x5 Spore Walls moving three times faster with 50% more contact damage and dangerous spores.",
             "Overgrowth can hold six absorption hearts. An eight-block-radius spore aura surrounds you for this life, dealing 2 damage at its edge and up to 6 damage close to you."),
+        "dolphin" to listOf(
+            "Throw three corals in a spread, each with 20% more damage. Ten throws with no recharge delay.",
+            "Send a full wave without charging it: twice as wide, half again as far and 20% more damage. Twelve waves with no recharge delay.",
+            "Submerge with no recharge delay. You burst out 50% faster for 8 damage and launch enemies upward. Ten dives.",
+            "Throw a kelp that grows into a huge whirlpool, pulling every enemy toward its center before flinging them all outward."),
         "phantom" to listOf(
             "Twelve membrane volleys that split into seven fragments and deal 20% more damage.",
             "Refills flight fuel and reduces flight drain by 40% for this life. Bombs still cost energy.",

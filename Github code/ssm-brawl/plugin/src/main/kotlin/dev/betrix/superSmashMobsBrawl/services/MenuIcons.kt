@@ -14,8 +14,9 @@ object KitMenuLayout {
         "goat" to 5,"squid" to 6,"creeper" to 7,"enderman" to 10,"snowman" to 11,"wolf" to 12,
         "magma_cube" to 13,"witch" to 14,"wither_skeleton" to 15,"zombie" to 16,
         "cow" to 19,"horse" to 20,"pig" to 21,"blaze" to 22,"chicken" to 23,
-        "guardian" to 24,"mooshroom" to 25,"sheep" to 28,"villager" to 29,"phantom" to 30,"polar_bear" to 31)
-    val comingSoon=listOf(32,33,34,38,39,40,41)
+        // (The Dolphin is the last of the green kits: it took the first place of the fourth row, and the pink ones each moved one along.)
+        "guardian" to 24,"mooshroom" to 25,"dolphin" to 28,"sheep" to 29,"villager" to 30,"phantom" to 31,"polar_bear" to 32)
+    val comingSoon=listOf(33,34,38,39,40,41)
 }
 
 object MenuIcons {
@@ -55,7 +56,8 @@ object MenuIcons {
         "enderman" to "ender_pearl","squid" to "ink_sac","creeper" to "coal","wolf" to "bone","magma_cube" to "magma_cream",
         "snowman" to "snowball","zombie" to "rotten_flesh","cow" to "milk_bucket","horse" to "iron_horse_armor","pig" to "porkchop",
         "blaze" to "blaze_powder","chicken" to "egg","guardian" to "prismarine_shard","witch" to "potion","villager" to "emerald",
-        "goat" to "goat_horn","mooshroom" to "red_mushroom","phantom" to "phantom_membrane","polar_bear" to "cod")
+        "goat" to "goat_horn","mooshroom" to "red_mushroom","phantom" to "phantom_membrane","polar_bear" to "cod",
+        "dolphin" to "tube_coral")
     val cornerIcons:Set<String> =flatCornerIcons.keys+setOf("sheep","wither_skeleton")
     fun kit(id:String,fallback:Material)=ItemStack.of(when(id) {
         "skeleton"->Material.BOW;"wolf"->Material.BONE;"spider"->Material.SPIDER_EYE;"sheep"->Material.PLAYER_HEAD;"polar_bear"->Material.COD;else->fallback

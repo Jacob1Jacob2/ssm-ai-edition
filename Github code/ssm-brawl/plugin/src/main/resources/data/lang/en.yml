@@ -71,6 +71,11 @@ kits:
     name: Mooshroom
     description: A brawler with strawberry milk, mushroom walls and absorption.
     color: '#55ff55'
+  dolphin:
+    name: Dolphin
+    description: Throw coral that drags foes in, sweep them up with waves and dive
+      back to safety.
+    color: '#55ff55'
   blaze:
     name: Blaze
     color: '#55ff55'
@@ -290,6 +295,19 @@ abilities:
   mushroom_wall:
     name: Spore Wall
     description: Raise a red mushroom wall. Touching enemies take damage and knockback.
+  coral_crunch:
+    name: Coral Crunch
+    description: Launch coral that explodes on blocks, or right-click again to detonate
+      early. It pulls enemies in, then launches them up for 2-6 damage, more the farther
+      it flew.
+  rippling_tsunami:
+    name: Rippling Tsunami
+    description: Hold block to charge a wave, release to send it forward for 3-7 damage,
+      launching enemies up. It sweeps up enemy projectiles and adds half their damage.
+  submerge:
+    name: Submerge
+    description: Dive under for a moment, even in mid-air, safe from all damage. Then
+      burst out the way you are looking for 4 damage to enemies in your path.
   ravenous_membrane:
     name: Ravenous Membrane
     description: Throw a membrane that splits into five on hit. Fragments bounce twice

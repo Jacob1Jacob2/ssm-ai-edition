@@ -5,6 +5,7 @@ import org.bukkit.entity.Player
 object BrawlDisguiseFactory {
     private val disguiseConstructors: Map<String, (Player) -> BrawlDisguise> =
         mapOf(
+            "dolphin" to ::DolphinDisguise,
             "polar_bear" to ::PolarBearDisguise,
             "goat" to ::GoatDisguise,
             "phantom" to ::PhantomDisguise,

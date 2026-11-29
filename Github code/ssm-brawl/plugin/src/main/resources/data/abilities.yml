@@ -724,6 +724,37 @@ abilities:
   usage: right_click
   hotbarItem: iron_shovel
   displayItem: red_mushroom_block
+- id: coral_crunch
+  cooldown: 8.5
+  type: projectile
+  itemSlot: 0
+  usage: right_click
+  hotbarItem: iron_axe
+  displayItem: tube_coral
+  metadata:
+    # 2 where it is thrown from, 6 once it has flown twenty blocks.
+    minDamage: 2.0
+    maxDamage: 6.0
+- id: rippling_tsunami
+  cooldown: 9.0
+  type: projectile
+  itemSlot: 1
+  usage: right_click
+  hotbarItem: iron_sword
+  displayItem: water_bucket
+  metadata:
+    # 3 let go at once, 7 after 1.2 seconds of holding.
+    minDamage: 3.0
+    maxDamage: 7.0
+- id: submerge
+  cooldown: 11.0
+  type: recovery
+  itemSlot: 2
+  usage: right_click
+  hotbarItem: iron_pickaxe
+  displayItem: heart_of_the_sea
+  metadata:
+    damage: 4.0
 - id: ravenous_membrane
   cooldown: 5.0
   type: projectile

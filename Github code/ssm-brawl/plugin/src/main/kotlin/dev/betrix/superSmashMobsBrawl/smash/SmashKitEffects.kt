@@ -22,7 +22,7 @@ object SmashKitEffects {
             "blaze","magma_cube" -> world.spawnParticle(Particle.FLAME,at,count,spread,spread,spread,.02)
             "enderman","wither_skeleton" -> world.spawnParticle(Particle.PORTAL,at,count,spread,spread,spread,.1)
             "snowman" -> world.spawnParticle(Particle.SNOWFLAKE,at,count,spread,spread,spread,.02)
-            "guardian" -> world.spawnParticle(Particle.SPLASH,at,count,spread,spread,spread,.03)
+            "guardian","dolphin" -> world.spawnParticle(Particle.SPLASH,at,count,spread,spread,spread,.03)
             "witch" -> world.spawnParticle(Particle.WITCH,at,count,spread,spread,spread,.02)
             "phantom" -> world.spawnParticle(Particle.SOUL_FIRE_FLAME,at,count,spread,spread,spread,.01)
             "mooshroom" -> world.spawnParticle(Particle.BLOCK,at,count,spread,spread,spread,.02,Material.RED_MUSHROOM_BLOCK.createBlockData())
@@ -50,6 +50,7 @@ object SmashKitEffects {
             "blaze","magma_cube" -> Sound.ENTITY_BLAZE_SHOOT to 1f
             "enderman" -> Sound.ENTITY_ENDERMAN_TELEPORT to 1f
             "guardian" -> Sound.ENTITY_GUARDIAN_ATTACK to 1f
+            "dolphin" -> Sound.ENTITY_DOLPHIN_ATTACK to 1f
             "witch" -> Sound.ENTITY_WITCH_THROW to 1f
             "wither_skeleton" -> Sound.ENTITY_WITHER_SHOOT to 1f
             "chicken","snowman" -> Sound.ENTITY_EGG_THROW to 1f

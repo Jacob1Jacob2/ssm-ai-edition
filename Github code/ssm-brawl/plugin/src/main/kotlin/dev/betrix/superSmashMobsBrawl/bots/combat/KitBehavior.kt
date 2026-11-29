@@ -88,6 +88,8 @@ object KitBehaviors {
         kit("cow", Combo("angry_herd", listOf(ability("milk_spiral", 12))))
         kit("mooshroom", Combo("strawbury_swirl", listOf(ability("moostrike", 12))))
         kit("polar_bear", Combo("cub_carrier", listOf(ability("fish_gun", 10))))
+        // The coral gathers them in one place and throws them up; the wave is there as they come down.
+        kit("dolphin", Combo("coral_crunch", listOf(ability("rippling_tsunami", 22))))
     }
 
     fun register(kitId: String, behavior: KitBehavior) { registered[kitId] = behavior }

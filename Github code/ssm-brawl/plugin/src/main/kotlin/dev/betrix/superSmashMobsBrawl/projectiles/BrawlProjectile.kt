@@ -225,6 +225,8 @@ abstract class BrawlProjectile(open val owner: Player, open val name: String) :
         projectileEntity?.isCustomNameVisible = false
         projectileEntity?.isPersistent = false
         dev.betrix.superSmashMobsBrawl.abilities.Flights.launched(this)
+        // (And for a Dolphin's wave to sweep up, if it flies into one.)
+        dev.betrix.superSmashMobsBrawl.abilities.Sweeps.launched(this)
 
         if (projectileEntity is Item) {
             val item = projectileEntity as Item
@@ -470,6 +472,7 @@ abstract class BrawlProjectile(open val owner: Player, open val name: String) :
 
     override fun teardown() {
         dev.betrix.superSmashMobsBrawl.abilities.Flights.ended(this)
+        dev.betrix.superSmashMobsBrawl.abilities.Sweeps.ended(this)
         inCast { teardownCallbacks.forEach { it(this@BrawlProjectile) } }
         upgradeVisual?.remove()
         upgradeVisual = null

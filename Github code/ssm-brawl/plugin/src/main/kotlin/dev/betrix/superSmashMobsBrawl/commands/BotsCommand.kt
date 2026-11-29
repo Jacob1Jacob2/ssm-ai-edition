@@ -516,9 +516,15 @@ class BotsCommand : KoinComponent {
 
     @Execute(name = "borrowtest")
     @Description("Debug: in a running bots game, hands a bot every Mystery Ability in turn and clicks it once")
-    fun borrowTest(@Context sender: CommandSender) {
+    fun borrowTest(@Context sender: CommandSender) = borrowAll(sender, null)
+
+    @Execute(name = "borrowkit")
+    @Description("Debug: as borrowtest, for the abilities of one kit only (a new kit's, say), so that they come up while the match is still on")
+    fun borrowKit(@Context sender: CommandSender, @Arg kit: String) = borrowAll(sender, kit)
+
+    private fun borrowAll(sender: CommandSender, onlyKit: String?) {
         if (!allowed(sender)) return
-        val all = dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.everything()
+        val all = dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.everything().filter { onlyKit == null || it.first == onlyKit }
         plugin.logger.info("[borrow] START ${all.size} abilities")
         var index = 0
         object : org.bukkit.scheduler.BukkitRunnable() {
@@ -1112,6 +1118,47 @@ class BotsCommand : KoinComponent {
             click(39); log("click bots vs you -> ${state()}"); dump("vs", listOf(39))
             click(38); log("click Team-Ups -> ${state()}"); dump("team-ups", listOf(38))
             click(49); log("click Close -> top inventory is now '${title()}' (${top().type})")
+        }.onFailure { log("FAILED: $it"); it.printStackTrace() }
+        BotManager.despawn(bot)
+        log("done")
+    }
+
+    @Execute(name = "kitmenu")
+    @Description("Debug: opens the kit menu for a bot and logs every kit in it as [kitmenu] (slot, icon, name with its colour codes, what its tooltip says), then right-clicks the given kit for its stats page and left-clicks it to select it")
+    fun kitMenu(@Context sender: CommandSender, @Arg kit: String) {
+        if (!allowed(sender)) return
+        val profile = BotManager.rosterProfiles().firstOrNull() ?: return sender.sendMessage("The roster is empty")
+        val bot = BotManager.spawn(profile) ?: return sender.sendMessage("Could not spawn ${profile.name}")
+        dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
+        dev.betrix.superSmashMobsBrawl.services.HubService.tryTeleportToDefaultHub(bot)
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        // (With the colours in it, as codes: the kit's colour is part of what is being looked at.)
+        val coded = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.builder().character('&').hexColors().build()
+        fun log(text: String) = plugin.logger.info("[kitmenu] $text")
+        fun top() = bot.openInventory.topInventory
+        fun title() = plainText.serialize(bot.openInventory.title())
+        fun describe(slot: Int): String? {
+            val item = top().getItem(slot) ?: return null
+            if (item.type.name.endsWith("_PANE")) return null
+            val model = item.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)?.let { " <${it.asString()}>" } ?: ""
+            val name = item.itemMeta?.displayName()?.let(coded::serialize) ?: ""
+            val lore = item.itemMeta?.lore()?.joinToString(" / ") { plainText.serialize(it) } ?: ""
+            return "${item.type.name.lowercase()}$model '$name' [$lore]"
+        }
+        fun dump(what: String) = (0 until top().size).forEach { slot -> describe(slot)?.let { log("$what slot $slot: $it") } }
+        fun click(slot: Int, right: Boolean = false) = org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.inventory.InventoryClickEvent(
+            bot.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
+            if (right) org.bukkit.event.inventory.ClickType.RIGHT else org.bukkit.event.inventory.ClickType.LEFT,
+            org.bukkit.event.inventory.InventoryAction.PICKUP_ALL))
+        runCatching {
+            kits.openKitSelectionGui(bot)
+            log("opened '${title()}', ${top().size} slots; selected: ${kits.currentSelectedKitForPlayer(bot).id}")
+            dump("menu")
+            val slot = dev.betrix.superSmashMobsBrawl.services.KitMenuLayout.slots[kit] ?: error("$kit is not in the kit menu")
+            click(slot, right = true); log("right-click slot $slot ($kit) -> '${title()}', ${top().size} slots"); dump("stats")
+            click(18); log("back -> '${title()}'")
+            click(slot); log("left-click slot $slot -> selected: ${kits.currentSelectedKitForPlayer(bot).id}; slot $slot: ${describe(slot)}")
         }.onFailure { log("FAILED: $it"); it.printStackTrace() }
         BotManager.despawn(bot)
         log("done")

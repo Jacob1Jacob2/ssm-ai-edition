@@ -34,7 +34,8 @@ abstract class ClassicKitAbility(id: String, player: Player) : BrawlAbility(id, 
     protected fun hit(target: LivingEntity, damage: Double, knockback: Double = 0.0,
                       origin: Location = player.location, attacker: Player = player,
                       ignoreArmor: Boolean = false, self: Boolean = false, hitSound: Boolean = false, sourceName: String = displayName): Boolean {
-        if (!targetable(target, attacker, self)) return false
+        // (What a Dolphin's wave swept up this tick goes off without hurting anybody: see [collision].)
+        if (swept || !targetable(target, attacker, self)) return false
         val health = target.health
         val event = BrawlDamageEvent(target, Damager.DamagerLivingEntity(attacker), damage,
             damageType = BrawlDamageType.Projectile, sourceName = sourceName, ignoreArmor = ignoreArmor, hitSound = hitSound)
@@ -137,12 +138,27 @@ abstract class ClassicKitAbility(id: String, player: Player) : BrawlAbility(id, 
         })
     }
 
+    /** The tick in which something this ability was flying was swept up by a Dolphin's wave ([Sweeps]). */
+    private var sweptTick = -1
+    /**
+     * True for the rest of the tick in which that happened. Whatever the ability does where its
+     * thing ended (a blast, a splash) does no damage and breaks no ground: the wave has it.
+     */
+    protected val swept: Boolean get() = sweptTick == Bukkit.getCurrentTick()
+
+    override fun breakNearbyTerrain(at: Location) { if (!swept) super.breakNearbyTerrain(at) }
+
     /** Returns the first obstacle along the entire movement segment, including mob disguise boxes. */
     protected fun collision(from: Location, step: Vector, radius: Double, attacker: Player = player): Pair<Location, LivingEntity?>? {
         val length = step.length()
         if (length < 0.0001) return null
         // (For bots to see it coming by: nothing here reads it back.)
         Flights.note(attacker, id, from, step, radius)
+        // Flown into somebody else's Rippling Tsunami, it ends where it is, as on a wall, and does nothing.
+        if (Sweeps.taken(attacker, id, from)) {
+            sweptTick = Bukkit.getCurrentTick()
+            return from.clone() to null
+        }
         val direction = step.clone().normalize()
         val block = from.world.rayTraceBlocks(from, direction, length, FluidCollisionMode.NEVER, true)
         var distance = block?.hitPosition?.distance(from.toVector()) ?: Double.POSITIVE_INFINITY

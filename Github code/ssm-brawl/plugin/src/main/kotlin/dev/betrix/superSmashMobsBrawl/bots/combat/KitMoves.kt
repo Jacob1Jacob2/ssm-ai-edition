@@ -197,6 +197,170 @@ object RecoilPlay {
     const val LOOK_BACK = 13
 }
 
+/**
+ * Dolphin: a Coral Crunch flies until it meets a block or a body, or until its button is pressed a
+ * second time. Where it goes off it draws in everybody within five blocks and then throws up
+ * whoever is within three and a half of its middle, so it has no need to hit: it is set off as it
+ * passes whoever it was thrown at, which is what the second press is for.
+ */
+object CoralPlay {
+    /** Set off this near them, they are drawn in and thrown. */
+    const val NEAR = 4.0
+    /** This near it is as good as on them. */
+    const val ON_THEM = 1.6
+    /** Ticks between two presses: the kit takes no second press in the first five ticks of a throw. */
+    const val PRESS_EVERY = 3
+
+    /**
+     * Whether to press again now. [gap] is how far the coral is from them at this moment, [next]
+     * how far it will be a tick from now: on them, at once; near them, as soon as it has stopped
+     * getting nearer.
+     */
+    fun setsOff(gap: Double, next: Double): Boolean = gap <= ON_THEM || (gap <= NEAR && next >= gap)
+}
+
+/**
+ * Dolphin: a Rippling Tsunami is charged by holding, for up to twenty-four ticks, and whoever
+ * charges it stands there with a sword up. Fully charged it runs sixteen blocks; let go at once,
+ * eight. So it is held for as long as it takes to reach whoever it is for and no longer: at
+ * somebody three blocks off that is a tap (in the first recorded matches a Dolphin bot charged
+ * every wave for a second or so whatever the distance, and was hit all the while: 99 of its 175
+ * deaths were to plain melee).
+ */
+object WavePlay {
+    /** How far past them the wave should still be running when it gets to where they are. */
+    const val SPARE = 3.0
+    /** The shortest hold there is: the click itself, and the moment the kit gives it. */
+    const val LEAST = 4
+
+    /** Ticks to hold for somebody [dist] blocks off across the ground. */
+    fun hold(dist: Double): Int {
+        val rules = dev.betrix.superSmashMobsBrawl.abilities.DolphinRules
+        val least = rules.waveReach(0.0)
+        val charge = ((dist + SPARE - least) / (rules.waveReach(1.0) - least)).coerceIn(0.0, 1.0)
+        return kotlin.math.ceil(charge * rules.WAVE_FULL).toInt().coerceIn(LEAST, rules.WAVE_FULL)
+    }
+}
+
+/**
+ * Dolphin: Submerge holds its player where they are for eight ticks and then throws them the way
+ * they are looking, as hard whichever way that is: a block and a half a tick, which in the air is
+ * seventeen blocks before it is spent. So where it is pointed is everything, and a bot works that
+ * out while it is under, two ways:
+ *  - at somebody ([dart]): the flattest throw that is still over them when it gets there. It is
+ *    through them in a few ticks and on the floor just beyond;
+ *  - back to the map ([lob]): the steepest throw that comes down on the ground it is making for.
+ *    A flat one arrives over a ledge two blocks off still going a block and a half a tick, and is
+ *    past it and over the void on the far side before it has touched anything (the first match a
+ *    Dolphin bot played, it did exactly that). Thrown high, it comes down on the ledge slowly.
+ */
+object SubmergePlay {
+    /** The speed it comes out at (the kit's own figure, checked against it by a test). */
+    const val SPEED = 1.55
+    /** How far over the edge it wants to be as it comes down on it. */
+    const val CLEAR = 0.4
+    /** The ways it can look at somebody, in degrees above level, flattest first. */
+    val PITCHES = (-30..80 step 5).map { it.toDouble() }
+    /** The ways it can look to come down on something, from nearly straight up to nearly straight down. */
+    val LOBS = (86 downTo -86).map { it.toDouble() }
+    /** A throw that comes down this near the spot is on it; this near, it is as good as there (the air will do the rest). */
+    const val ON_IT = 0.3
+    const val NEAR_IT = 1.0
+    /** Going no faster across than this as it lands, it stays where it landed (the floor stops it within half a block). */
+    const val SOFT = 0.2
+    /** How far beyond whoever it darts at it is on the floor again and stopped: there has to be floor that far. */
+    const val BEYOND = 5.0
+
+    /** Where to look, and whether a throw that way gets there at all. */
+    class Aim(val pitch: Double, val reaches: Boolean)
+
+    /**
+     * How high above where it started a body thrown at [pitch] degrees above level is when it has
+     * gone [across] blocks over the ground, as the game flies one (a tick of movement, then gravity
+     * and the air's drag). Null if it never gets that far.
+     */
+    fun heightAt(pitch: Double, across: Double, speed: Double = SPEED): Double? {
+        val rad = Math.toRadians(pitch)
+        var vx = cos(rad) * speed
+        var vy = sin(rad) * speed
+        var x = 0.0
+        var y = 0.0
+        if (across <= 0.0) return 0.0
+        for (tick in 1..60) {
+            val nx = x + vx
+            val ny = y + vy
+            if (nx >= across) return y + (ny - y) * ((across - x) / (nx - x))
+            x = nx; y = ny
+            vy = (vy - 0.08) * 0.98
+            vx *= 0.91
+            if (vx < 0.005) return null
+        }
+        return null
+    }
+
+    /**
+     * The way to look to go through somebody [across] blocks off and [up] blocks higher (negative:
+     * lower): the flattest throw that is still over their feet when it gets there, since that one
+     * is the soonest there. With none that is, the one that comes nearest to being.
+     */
+    fun dart(across: Double, up: Double, speed: Double = SPEED): Aim {
+        var best: Aim? = null
+        var bestOver = Double.NEGATIVE_INFINITY
+        for (pitch in PITCHES) {
+            val over = (heightAt(pitch, across, speed) ?: continue) - up
+            if (over >= CLEAR) return Aim(pitch, true)
+            if (over > bestOver) { bestOver = over; best = Aim(pitch, false) }
+        }
+        return best ?: Aim(45.0, false)
+    }
+
+    /** Coming down: how far [across] it has gone by then, how fast it is still going across ([speed]), and how many [ticks] it took. */
+    class Landing(val across: Double, val speed: Double, val ticks: Int)
+
+    /**
+     * Where a body thrown at [pitch] degrees above level (negative: below) is when it comes DOWN
+     * to [up] blocks above where it started (negative: below). Null if it never gets that high.
+     */
+    fun landing(pitch: Double, up: Double, speed: Double = SPEED): Landing? {
+        val rad = Math.toRadians(pitch)
+        var vx = cos(rad) * speed
+        var vy = sin(rad) * speed
+        var x = 0.0
+        var y = 0.0
+        for (tick in 1..120) {
+            val nx = x + vx
+            val ny = y + vy
+            if (vy < 0.0 && y > up && ny <= up) return Landing(x + (nx - x) * ((y - up) / (y - ny)), vx, tick)
+            x = nx; y = ny
+            vy = (vy - 0.08) * 0.98
+            vx *= 0.91
+        }
+        return null
+    }
+
+    /**
+     * The way to look to come down ON ground [across] blocks off and [up] blocks higher (negative:
+     * lower). Of the throws that land there and are going slowly enough across by then to stay
+     * there, the one that is down soonest: over ground level with it or overhead that is a high
+     * arc, over ground well below it a steep dive. With none such, the throw that lands nearest;
+     * with the ground higher than any throw gets, the best there is of a [dart].
+     */
+    fun lob(across: Double, up: Double, speed: Double = SPEED): Aim {
+        var soft: Double? = null
+        var softTicks = Int.MAX_VALUE
+        var best: Double? = null
+        var bestMiss = Double.MAX_VALUE
+        for (pitch in LOBS) {
+            val down = landing(pitch, up, speed) ?: continue
+            val miss = abs(down.across - across)
+            if (miss <= ON_IT && down.speed <= SOFT && down.ticks < softTicks) { soft = pitch; softTicks = down.ticks }
+            if (miss < bestMiss) { bestMiss = miss; best = pitch }
+        }
+        soft?.let { return Aim(it, true) }
+        return best?.let { Aim(it, bestMiss <= NEAR_IT) } ?: dart(across, up, speed).let { Aim(it.pitch, false) }
+    }
+}
+
 /** Enderman: Blink goes 16 blocks along the look, or to just short of the first block in the way. */
 object BlinkPlay {
     const val REACH = 16.0

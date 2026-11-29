@@ -113,6 +113,12 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private var rideSince = -1L
     private var rideHome = false
     private var rideOffTick = -100L
+    // A Dolphin: when it last pressed for a coral of its own to go off, and since when it has been
+    // under (a Submerge), whether that was to get back over ground, and where it means to come down.
+    private var coralPressTick = -100L
+    private var diveSince = -1L
+    private var diveHome = false
+    private var diveTo: Location? = null
     /** A Blink that would have come out over nothing is not lined up again at once. */
     private var blinkRestUntil = 0L
     private var blinkScanTick = -100L
@@ -1568,8 +1574,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             return
         }
         val map = game.worldManager.getWorld()?.data ?: return releaseInputs()
-        dev.betrix.superSmashMobsBrawl.smash.SmashService.botTick(player)
         lastMap = map
+        dev.betrix.superSmashMobsBrawl.smash.SmashService.botTick(player, ::crystalClick)
         // What has changed in the arena since the last tick has been taken into the picture of it
         // ([ArenaChanges]): a way that went past any of it is planned again.
         ArenaChanges.stamp(player.world).let { if (it != groundStamp) { groundStamp = it; groundChanged() } }
@@ -1686,6 +1692,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // On a Milk Spiral or in a Flame Dash: it goes where it was pointed, and all there is left
         // to decide is when to get off.
         if (tickRide(target?.takeIf { it.isOnline && it.world == player.world }, map)) return
+        // A Dolphin with a coral in the air sets it off beside somebody; one that is under (a
+        // Submerge) has only to look where it means to come out.
+        if (tickDolphin(target?.takeIf { it.isOnline && it.world == player.world }, map)) return
         if(player.isFlying && kitId=="phantom" && !BotManager.oldKitPlay) {
             // Flown as the kit flies ([PhantomPlay]): at its own speed, over where the opponent will be
             // when a bomb comes down, out of reach of a hit from the ground; and back to ground it
@@ -3155,6 +3164,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         "magma_blast" -> recoilHasFloor(t)
         "blink" -> blinkAim(t) != null
+        // A Submerge goes through whoever it is aimed at and comes down some way beyond them: only with floor there.
+        "submerge" -> situation().groundAhead >= minOf(dist + SubmergePlay.BEYOND, 14.0)
         else -> true
     }
 
@@ -3466,6 +3477,83 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         setInputs(0f, 0f, false)
         return true
+    }
+
+    /**
+     * What a Dolphin has to see to that no other kit has ([CoralPlay], [SubmergePlay]).
+     *
+     * Its Coral Crunch goes off on the first block or body it meets, or when its button is pressed
+     * again: so with one in the air the bot presses again as it passes somebody, the way the kit
+     * is meant to be played. That is done in passing: the fight goes on.
+     *
+     * Its Submerge holds it where it is for eight ticks and then throws it the way it is looking.
+     * While it is under there is nothing to do but look the right way: along the arc that comes
+     * down on the ground it is making for (falling) or on whoever it dived at. Returns true while
+     * it is under.
+     */
+    private fun tickDolphin(t: Player?, map: GameMapDef): Boolean {
+        val kit = KitService.getKitForPlayer(player) ?: return false
+        val here = player.location
+        (kit.getAbility("coral_crunch") as? dev.betrix.superSmashMobsBrawl.abilities.CoralCrunchAbility)?.let { coral ->
+            val at = coral.coralOut() ?: return@let
+            val step = coral.coralStep() ?: return@let
+            // (Not with a wave being charged: changing the tool in hand would let it go.)
+            if (holdUntilTick >= 0 || tick - coralPressTick < CoralPlay.PRESS_EVERY || at.world != here.world) return@let
+            val ahead = at.clone().add(step)
+            val nearest = opponents.filter { it.isOnline && it.world == at.world && it.gameMode == GameMode.SURVIVAL }
+                .minByOrNull { aimPointOf(it).distanceSquared(at) } ?: return@let
+            val mark = aimPointOf(nearest)
+            if (!CoralPlay.setsOff(mark.distance(at), mark.distance(ahead))) return@let
+            coralPressTick = tick
+            if (useAbility("coral_crunch", AbilityHints.of("coral_crunch").copy(aimUp = 0f), false))
+                dbg("its coral is %.1f blocks from ${nearest.name}: pressed again to set it off".format(mark.distance(at)))
+        }
+        val dive = kit.getAbility("submerge") as? dev.betrix.superSmashMobsBrawl.abilities.SubmergeAbility
+        if (dive?.submergedNow != true) { diveSince = -1; return false }
+        if (diveSince < 0) {
+            diveSince = tick
+            // Taken to get back over ground, or at somebody?
+            diveHome = recovering || !hasSolidBelow(here, depthToVoid(map))
+            diveTo = if (diveHome) (recoveryGoal ?: lastSafe?.takeIf { it.world == here.world }
+                ?: map.spawnPoints.map { Location(here.world, it.x, it.y, it.z) }.minByOrNull { hypot(it.x - here.x, it.z - here.z) })?.clone()
+                else null
+            gapJump = null; comboQueue.clear(); shot = null
+        }
+        // Where it means to come down: the ground it was making for, or on whoever it dived at
+        // (where they will be, as nearly as it can tell, when it gets there).
+        val to = if (diveHome) diveTo else t?.let {
+            val gap = hypot(it.x - here.x, it.z - here.z)
+            it.location.add(trackedVelocity.x * (gap / SubmergePlay.SPEED + 2), 0.0, trackedVelocity.z * (gap / SubmergePlay.SPEED + 2))
+        }
+        if (to != null) {
+            val across = hypot(to.x - here.x, to.z - here.z)
+            // Home: thrown high, to come down on it. At somebody: flat and fast, through them.
+            val aim = if (diveHome) SubmergePlay.lob(across, to.y - here.y) else SubmergePlay.dart(across, to.y - here.y)
+            val (yaw, _) = lookAngles(player.eyeLocation, to)
+            // (Falling, it is aimed as a player aims a recovery: exactly. At somebody, as well as this bot aims anything.)
+            if (diveHome) { nms.setYRot(yaw); nms.setYHeadRot(yaw); nms.setXRot((-aim.pitch).toFloat()) }
+            else lookTowards(yaw, (-aim.pitch).toFloat(), d.turnSpeed * 2)
+            if (tick == diveSince) dbg("under: out toward %.1f %.1f %.1f, %.1f blocks off and %.1f up, looking %.0f degrees up%s".format(
+                to.x, to.y, to.z, across, to.y - here.y, aim.pitch, if (aim.reaches) "" else " (short of it)"))
+        }
+        setInputs(0f, 0f, false)
+        return true
+    }
+
+    /**
+     * Whether a Smash Crystal's tool is worth a click at this moment. Bots click whatever tool a
+     * crystal gave them every half second, which for one that throws its user (a Dolphin's Breach,
+     * ten leaps at one and a half times the speed) is a way off the map: that one is clicked only
+     * at somebody it can see across floor, or to get back when it is falling.
+     */
+    private fun crystalClick(key: String): Boolean {
+        if (key != "dolphin:2") return true
+        val map = lastMap ?: return false
+        if (recovering || (!nms.onGround() && !hasSolidBelow(player.location, depthToVoid(map)))) return true
+        val t = target?.takeIf { it.isOnline && it.world == player.world } ?: return false
+        val dist = player.location.distance(t.location)
+        if (!nms.onGround() || dist !in 3.0..12.0 || !player.hasLineOfSight(t)) return false
+        return fightSituation(t, dist).groundAhead >= minOf(12.0, dist + 3.0)
     }
 
     private fun fightSituation(t: Player, dist: Double): FightSituation {
@@ -4281,7 +4369,11 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val usage = dataService.getAbility(id)?.usage ?: AbilityUsage.RIGHT_CLICK
         // A skull is let go as soon as the kit allows: guided it crawls, and its player ran into it ([SkullPlay]).
         val skull = newPlay && id == "guided_wither_skull"
+        // A wave is charged for as long as it takes to reach whoever it is for, and no longer ([WavePlay]).
+        val wave = newPlay && id == "rippling_tsunami"
         val holdFor = if (id == "static_laser") laserHold() else if (skull) SkullPlay.holdTicks(rng.nextInt(3))
+            else if (wave) (target?.takeIf { it.isOnline && it.world == player.world }
+                ?.let { WavePlay.hold(hypot(it.x - player.x, it.z - player.z)) + rng.nextInt(3) } ?: hint.holdTicks.random())
             else if (hint.holdTicks.last > 0) hint.holdTicks.random() else 0
         if (holdFor > 0) {
             // Charge abilities fire when the player stops "blocking" with the item.
