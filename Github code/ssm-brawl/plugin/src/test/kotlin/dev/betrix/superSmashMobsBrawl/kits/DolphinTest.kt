@@ -23,6 +23,8 @@ import io.kotest.matchers.shouldBe
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.InputStreamReader
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.atan2
 
 /** The Dolphin: the kit as its card gives it, and what was made up to go with it. */
 class DolphinTest : StringSpec({
@@ -97,6 +99,31 @@ class DolphinTest : StringSpec({
         DolphinRules.coralDamage(60.0) shouldBe 6.0
         // Its pop reaches less far than its pull: whoever it throws, it first drew in.
         (DolphinRules.CORAL_POP < DolphinRules.CORAL_PULL) shouldBe true
+    }
+    "Coral Crunch falls as a Sulphur Bomb does, and a bot throws it over whoever it is for" {
+        // The game's thrown potion, which is what a Sulphur Bomb is: 0.05 down a tick, then times 0.99.
+        DolphinRules.CORAL_GRAVITY shouldBe 0.05
+        DolphinRules.CORAL_DRAG shouldBe 0.99
+        DolphinRules.coralUp(0.0) shouldBe (-0.05 * 0.99)
+        DolphinRules.coralAcross(1.0) shouldBe 0.99
+        // Thrown level it has sunk a good two blocks by ten out (it had sunk a third of one before).
+        val sunk = DolphinRules.coralHeightAt(10.0, 0.0)!!
+        (sunk < -2.0 && sunk > -2.5) shouldBe true
+        // So at somebody ten blocks off it is thrown some degrees up, and comes down on them.
+        val aim = DolphinRules.coralAim(10.0, 0.0)!!
+        (aim > 8.0 && aim < 16.0) shouldBe true
+        (abs(DolphinRules.coralHeightAt(10.0, aim)!!) < 0.1) shouldBe true
+        // Higher for somebody above, and always more than a straight line at them.
+        (DolphinRules.coralAim(8.0, 3.0)!! > Math.toDegrees(atan2(3.0, 8.0))) shouldBe true
+        (DolphinRules.coralAim(10.0, 3.0)!! > aim) shouldBe true
+        // It still gets to the far end of what a bot throws it at, and not to twice that.
+        val far = AbilityHints.of("coral_crunch").maxRange
+        (DolphinRules.coralAim(far, -0.6) != null) shouldBe true
+        (DolphinRules.coralAim(far, 3.0) != null) shouldBe true
+        DolphinRules.coralAim(far * 2.5, 0.0) shouldBe null
+        // A bot's head, as the game counts it: up is negative.
+        CoralPlay.pitch(10.0, 0.0) shouldBe (-aim).toFloat()
+        CoralPlay.pitch(far * 2.5, 0.0) shouldBe null
     }
     "Rippling Tsunami carries one fish let go at once and five fully charged, and does 3 to 7 by its fish" {
         // Half again as long to charge as the 24 ticks it took at first.
@@ -352,5 +379,10 @@ class DolphinTest : StringSpec({
         (WhirlpoolRules.funnel(WhirlpoolRules.HEIGHT) < WhirlpoolRules.RADIUS) shouldBe true
         // It tears up a lot of ground: several hundred blocks while it grows and turns.
         ((WhirlpoolRules.GROW + WhirlpoolRules.TURN) / WhirlpoolRules.TEAR_EVERY * WhirlpoolRules.TEAR_BLOCKS >= 300) shouldBe true
+        // Thirty percent more damage than it began with (1 every half second, 8 at the throw).
+        WhirlpoolRules.GRIND shouldBe 1.3
+        WhirlpoolRules.FLING shouldBe 10.4
+        // Breach: a held button that comes as a press every four or five ticks is one hold, and let go of within half a second.
+        (WhirlpoolRules.HELD_GAP in 5..10) shouldBe true
     }
 })

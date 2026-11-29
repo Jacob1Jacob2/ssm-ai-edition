@@ -4459,8 +4459,13 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // block, the nearest one to hand: with none in reach (in the air) it cannot be used. A bot's
         // click used to be on thin air always, so no Enderman bot ever threw a block.
         val grabbed = if (id in KitPlay.NEEDS_A_BLOCK && !BotManager.oldKitPlay) (blockInReach() ?: return false) else null
+        // A coral falls as it flies (as a Sulphur Bomb does): it is thrown as high as it takes to come
+        // down on whoever it is for, and not at all at somebody it would not get to ([CoralPlay]).
+        val lob = if (newPlay && id == "coral_crunch" && hint.aimUp != 0f)
+            target?.takeIf { it.isOnline && it.world == player.world }?.let { coralLob(it) ?: return false } else null
         player.inventory.heldItemSlot = slot
-        if (hint.aimUp != 0f) nms.setXRot((nms.xRot - hint.aimUp).coerceIn(-90f, 90f))
+        if (lob != null) nms.setXRot(lob)
+        else if (hint.aimUp != 0f) nms.setXRot((nms.xRot - hint.aimUp).coerceIn(-90f, 90f))
 
         val usage = dataService.getAbility(id)?.usage ?: AbilityUsage.RIGHT_CLICK
         // A skull is let go as soon as the kit allows: guided it crawls, and its player ran into it ([SkullPlay]).
@@ -4508,6 +4513,15 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val cooldownMs = ((dataService.getAbility(id)?.cooldown ?: 3.0) * 1000).toLong()
         abilityReadyAtMs[id] = System.currentTimeMillis() + cooldownMs + 250
         return true
+    }
+
+    /** How to hold its head (as the game counts it: up is negative) to throw a coral that comes down on [t]; null if none would. */
+    private fun coralLob(t: Player): Float? {
+        val eye = player.eyeLocation
+        val mark = aimPointOf(t)
+        val speed = (KitService.getKitForPlayer(player)?.getAbility("coral_crunch") as?
+            dev.betrix.superSmashMobsBrawl.abilities.CoralCrunchAbility)?.throwSpeed ?: dev.betrix.superSmashMobsBrawl.abilities.DolphinRules.CORAL_SPEED
+        return CoralPlay.pitch(hypot(mark.x - eye.x, mark.z - eye.z), mark.y - eye.y, speed)
     }
 
     /**

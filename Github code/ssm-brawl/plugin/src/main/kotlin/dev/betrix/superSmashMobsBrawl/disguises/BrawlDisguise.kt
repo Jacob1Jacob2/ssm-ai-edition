@@ -64,6 +64,7 @@ abstract class BrawlDisguise(protected val player: Player) : Manageable() {
         disguise.entity = player
         // An explicit empty stack hides equipment; null would inherit player armor.
         disguise.watcher.armor = Array(4) { org.bukkit.inventory.ItemStack.empty() }
+        dress()
         // No "You are disguised as a Chicken" action bar: it would cover the ability recharge bar.
         // (null meant "use the LibsDisguises default", which is the action bar.)
         disguise.notifyBar = me.libraryaddict.disguise.DisguiseConfig.NotifyBar.NONE
@@ -97,6 +98,9 @@ abstract class BrawlDisguise(protected val player: Player) : Manageable() {
             }
         )
     }
+
+    /** Anything else of its player's that this mob is not to show, set before anybody sees it. */
+    protected open fun dress() {}
 
     fun refreshVisual() {
         if (!active || getDisguise(player) !== this || !player.isOnline) return

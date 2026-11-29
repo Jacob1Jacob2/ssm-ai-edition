@@ -114,6 +114,13 @@ object BotManager : KoinComponent {
     /** Debug: a bot that has run out of something winding up (a hissing Creeper) stands and watches until it has gone off, as before it fought on from there. To measure the difference. */
     @Volatile var watchBlasts = false
     /**
+     * Debug: a bot under a Dolphin's Submerge is held to where there is room for it, as a real
+     * player is (who is a quarter of the size while under, and would otherwise get in under
+     * anything a block off the ground). A bot is its own size all the while and never needs it: this
+     * is to try that check in matches, where every time it holds a bot back is written out.
+     */
+    @Volatile var diveCheck = false
+    /**
      * Debug: the bots' picture of the arena is not told when a block changes, as before
      * ([ArenaChanges]): it finds out by looking again every ten seconds or so, or by walking into
      * it. To measure the difference.

@@ -217,6 +217,15 @@ object CoralPlay {
      * getting nearer.
      */
     fun setsOff(gap: Double, next: Double): Boolean = gap <= ON_THEM || (gap <= NEAR && next >= gap)
+
+    /**
+     * How to hold its head for the throw, in degrees as the game counts them (up is negative), at
+     * somebody [across] blocks off and [up] blocks above the eye. A coral falls as a Sulphur Bomb
+     * does, two blocks and more in its first ten, so it is thrown over them: the flatter of the two
+     * throws that come down there. Null if it would not get that far.
+     */
+    fun pitch(across: Double, up: Double, speed: Double = dev.betrix.superSmashMobsBrawl.abilities.DolphinRules.CORAL_SPEED): Float? =
+        dev.betrix.superSmashMobsBrawl.abilities.DolphinRules.coralAim(across, up, speed)?.let { (-it).toFloat() }
 }
 
 /**

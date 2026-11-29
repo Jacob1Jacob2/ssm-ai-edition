@@ -48,9 +48,9 @@ object WhirlpoolRules {
     const val RADIUS = 18.0
     const val HEIGHT = 16.0
     const val DEPTH = 8.0
-    /** What it takes off whoever is in it every half second, and what the throw at the end does. */
-    const val GRIND = 1.0
-    const val FLING = 8.0
+    /** What it takes off whoever is in it every half second, and what the throw at the end does (1 and 8 at first: thirty percent more now). */
+    const val GRIND = 1.3
+    const val FLING = 10.4
     const val FLING_KNOCKBACK = 3.2
     /** How high it carries whoever it has: they go round it up there until it throws them out. */
     const val CARRY = 9.0
@@ -62,6 +62,8 @@ object WhirlpoolRules {
     const val TEAR_BLOCKS = 14
     const val TEAR_REACH = 2.6
     const val CARRIED_MOST = 90
+    /** Breach, the yellow crystal: ticks without a press after which a button that comes as repeated presses counts as let go (they come every four or five). */
+    const val HELD_GAP = 6
 
     /** Blocks a tick it draws somebody in by: harder the longer it has turned ([turned]: 0 at first, 1 at the end). */
     fun pull(turned: Double): Double = 0.25 + 0.2 * turned.coerceIn(0.0, 1.0)
@@ -97,26 +99,56 @@ class DolphinSmashes(private val session: SmashSession) {
         SmashTier.ULTRA -> false
     }
 
-    /** Pressed: under it goes. Pressed while it is under (what a bot does, having no button to let go of): up it comes. */
+    /**
+     * The last tick the tool was pressed, and whether its player has leapt out since they last
+     * stood on the ground.
+     *
+     * A held button does not reach the server the same way from every client: from some it is a
+     * raised hand for as long as it is held, from others the same press again every four or five
+     * ticks. The first player to hold this tool had the second kind, and every repeat was taken for
+     * a second press: up in a leap, the next repeat under again in mid-air (which stops the fall),
+     * up in another leap. Four seconds of that climbed some forty blocks, and the game threw them
+     * out for flying. So a press from a real player while it is under is the button still held,
+     * and nobody goes under a second time before they have landed from the leap of the first.
+     */
+    private var pressed = -100L
+    private var leapt = false
+    private val bot get() = dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player)
+
+    /** Pressed: under it goes. Pressed while it is under by a bot, which has no button to let go of: up it comes. */
     private fun breach(power: SmashPower) {
         val dive = swim() ?: return
-        if (power.active) { dive.breachEnd(); power.active = false }
-        else if (power.fuel > 0 && dive.breachStart()) power.active = true
+        pressed = session.arena.tick
+        if (power.active) { if (bot) comeUp(power, dive) }
+        else if (!leapt && power.fuel > 0 && dive.breachStart()) power.active = true
+    }
+
+    private fun comeUp(power: SmashPower, dive: SubmergeAbility?) {
+        dive?.breachEnd()
+        power.active = false
+        leapt = true
     }
 
     /** Every tick the tool is held: a tick of fuel, two if it is homing in on somebody. Let go, or out of fuel: up. */
     fun tick(power: SmashPower) {
-        if (power.spec.tier != SmashTier.SUPER || !power.active) return
+        if (power.spec.tier != SmashTier.SUPER) return
+        if (!power.active) {
+            // (Dropped by changing tool, it comes up by itself a moment later: that is a leap as well.)
+            if (swim()?.submergedNow == true) leapt = true
+            else if (leapt && player.isOnGround) leapt = false
+            return
+        }
         val dive = swim()
-        if (dive == null || !dive.submergedNow) { power.active = false; return }
-        if (!session.holding(power) || !session.consumeFuel(power)) { dive.breachEnd(); power.active = false; return }
+        if (dive == null || !dive.submergedNow) { power.active = false; leapt = true; return }
+        val held = session.holding(power) || (!bot && session.arena.tick - pressed <= WhirlpoolRules.HELD_GAP)
+        if (!held || !session.consumeFuel(power)) { comeUp(power, dive); return }
         val homing = player.isSneaking
         if (homing) repeat(DolphinRules.HOME_FUEL - 1) { session.consumeFuel(power) }
         dive.breachHold(if (homing) session.enemies() else emptyList())
     }
 
     fun end(power: SmashPower) {
-        if (power.spec.tier == SmashTier.SUPER && power.active) { swim()?.breachEnd(); power.active = false }
+        if (power.spec.tier == SmashTier.SUPER && power.active) comeUp(power, swim())
     }
 
     /** A block the whirlpool tore up, going round it: where it is (round the middle, out from it, up from its foot) and how high it is going. */

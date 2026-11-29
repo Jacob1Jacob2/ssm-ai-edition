@@ -136,6 +136,15 @@ object HubService : KoinComponent {
     }
 
     private fun registerEvents() {
+        // The game's own "Flying is not enabled on this server" (allow-flight=false in
+        // server.properties): it counts every tick a player is off the ground and not falling, and
+        // kits carry and lift players for seconds at a time (a wave ridden, a waterspout). Nobody is
+        // kicked for it here, whatever the server's own setting says.
+        event<org.bukkit.event.player.PlayerKickEvent> {
+            if (cause == org.bukkit.event.player.PlayerKickEvent.Cause.FLYING_PLAYER ||
+                cause == org.bukkit.event.player.PlayerKickEvent.Cause.FLYING_VEHICLE) isCancelled = true
+        }
+
         event<PlayerJoinEvent> {
             plugin.logger.info("${player.name} joined")
 

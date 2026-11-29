@@ -31,9 +31,14 @@ import kotlin.random.Random
  */
 object DolphinRules {
     // -- Coral Crunch
-    /** Blocks a tick as it leaves the hand, and how much it sinks every tick after. */
+    /**
+     * Blocks a tick as it leaves the hand, and how it falls after: as a Creeper's Sulphur Bomb
+     * does, which is the game's thrown potion (every tick 0.05 down, then all of its speed times
+     * 0.99, then the move). It sank 0.015 a tick before, which was all but a straight line.
+     */
     const val CORAL_SPEED = 1.15
-    const val CORAL_GRAVITY = 0.015
+    const val CORAL_GRAVITY = 0.05
+    const val CORAL_DRAG = 0.99
     /** Ticks it stays in the air before it goes off by itself. */
     const val CORAL_LIFE = 50
     /** How far from where it goes off it pulls from, how long it pulls, and how far its pop then reaches. */
@@ -46,6 +51,58 @@ object DolphinRules {
     /** "2-6 damage, more the farther it flew". */
     fun coralDamage(flown: Double, least: Double = 2.0, most: Double = 6.0): Double =
         least + (most - least) * (flown / CORAL_FAR).coerceIn(0.0, 1.0)
+
+    /** What a tick of flying makes of its speed across, and of its speed up. */
+    fun coralAcross(speed: Double): Double = speed * CORAL_DRAG
+    fun coralUp(speed: Double): Double = (speed - CORAL_GRAVITY) * CORAL_DRAG
+
+    /**
+     * How high above where it left the hand a coral is once it has gone [across] blocks, thrown
+     * [pitch] degrees above level at [speed]. Null if it does not get that far before it goes off.
+     */
+    fun coralHeightAt(across: Double, pitch: Double, speed: Double = CORAL_SPEED): Double? {
+        val angle = Math.toRadians(pitch)
+        var along = cos(angle) * speed
+        var rising = sin(angle) * speed
+        var gone = 0.0
+        var high = 0.0
+        repeat(CORAL_LIFE) {
+            along = coralAcross(along)
+            rising = coralUp(rising)
+            if (gone + along >= across) return high + rising * (across - gone) / along
+            gone += along
+            high += rising
+        }
+        return null
+    }
+
+    /**
+     * Degrees above level to throw it at something [across] blocks off and [up] blocks higher: the
+     * flatter of the two ways there. Null if it is out of reach.
+     */
+    fun coralAim(across: Double, up: Double, speed: Double = CORAL_SPEED): Double? {
+        if (across < 0.5) return if (up >= 0) 60.0 else -60.0
+        // A straight line at it always falls short; every degree more lands higher, up to the
+        // steepest throw worth making.
+        val straight = Math.toDegrees(atan2(up, across))
+        var under = straight
+        var pitch = straight
+        while (pitch <= 60.0) {
+            val high = coralHeightAt(across, pitch, speed)
+            if (high != null && high >= up) {
+                var over = pitch
+                repeat(8) {
+                    val middle = (under + over) / 2
+                    val there = coralHeightAt(across, middle, speed)
+                    if (there != null && there >= up) over = middle else under = middle
+                }
+                return over
+            }
+            under = pitch
+            pitch += 2.0
+        }
+        return null
+    }
 
     // -- Rippling Tsunami
     /** Ticks of holding for a full wave, and how long one can be held before it goes by itself. */
@@ -238,6 +295,8 @@ class CoralCrunchAbility(player: Player) : DolphinAbility("coral_crunch", player
     /** Where this player's coral is and how it is moving, while it is in the air. Only read (by bots, to know when to set it off). */
     fun coralOut(): Location? = flying?.position?.clone()
     fun coralStep(): Vector? = flying?.velocity?.clone()
+    /** Blocks a tick it leaves this player's hand at. Only read (by bots, to know how high to throw it). */
+    val throwSpeed: Double get() = DolphinRules.CORAL_SPEED * itemBoost
 
     /**
      * "Right-click again to detonate early": a click on the axe while the coral is in the air sets
@@ -281,6 +340,9 @@ class CoralCrunchAbility(player: Player) : DolphinAbility("coral_crunch", player
         loop(finish = { pieces.forEach(::remove); if (flying === coral) flying = null }) { age ->
             if (pieces.any { !it.isValid }) return@loop false
             if (coral.setOff || age >= DolphinRules.CORAL_LIFE) { burst(coral.position.clone(), coral.flown / boost, multiplier); return@loop false }
+            // It falls as a Sulphur Bomb does: down, slowed, and then the move.
+            coral.velocity.setX(DolphinRules.coralAcross(coral.velocity.x)).setY(DolphinRules.coralUp(coral.velocity.y))
+                .setZ(DolphinRules.coralAcross(coral.velocity.z))
             val impact = collision(coral.position, coral.velocity, 0.4)
             if (impact != null) {
                 // (Swept up by another Dolphin's wave, it is simply gone.)
@@ -289,7 +351,6 @@ class CoralCrunchAbility(player: Player) : DolphinAbility("coral_crunch", player
             }
             coral.position.add(coral.velocity)
             coral.flown += coral.velocity.length()
-            coral.velocity.y -= DolphinRules.CORAL_GRAVITY
             // The clump turns as one thing: every block of it is carried round the middle.
             val turn = Quaternionf().rotateXYZ(age * .45f, age * .6f, 0f)
             pieces.forEachIndexed { i, piece ->
@@ -744,6 +805,19 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
     private var fedTick = 0
     private var prey: List<Player> = emptyList()
     private var heading: Vector? = null
+    /**
+     * Its player as they were before going under (a real player is a quarter of the size while
+     * under): how wide and tall, the last place that size had room, and for how many ticks now it
+     * has had none. Under, they go nowhere they could not have walked. Small as they are, a gap one
+     * block high would let them in (under a tree whose leaves hang a block off the ground, as the
+     * first player to try the crystal found), where nobody can follow and where they would come
+     * up inside the blocks.
+     */
+    private var wide = 0.6
+    private var tall = 1.8
+    private var shrunk = false
+    private var roomAt: Location? = null
+    private var cramped = 0
 
     /** Whether its player is under at this moment. Only read (by bots, which steer and come up while they are). */
     val submergedNow get() = under
@@ -833,6 +907,63 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         return now
     }
 
+    /** Whether there is room at [at] for its player at the size they are when not under. */
+    private fun room(at: Location): Boolean {
+        val half = wide / 2 - 0.01
+        return !at.world.hasCollisionsIn(BoundingBox(at.x - half, at.y + 0.01, at.z - half, at.x + half, at.y + tall - 0.01, at.z + half))
+    }
+
+    /** Room there, or up to a block higher: it goes up a step as it glides (a carpet, a slab, a whole block). */
+    private fun roomOn(at: Location): Boolean = (0..8).any { room(at.clone().add(0.0, it * 0.125, 0.0)) }
+
+    /** The most of [step] that leaves room, this tick and the next: all, half, a quarter or a tenth of it. Null: none. */
+    private fun farthest(at: Location, step: Vector): Vector? {
+        if (step.lengthSquared() < 1e-6) return null
+        for (part in doubleArrayOf(1.0, 0.5, 0.25, 0.1)) {
+            val some = step.clone().multiply(part)
+            if (roomOn(at.clone().add(some)) && roomOn(at.clone().add(some.clone().multiply(2.0)))) return some
+        }
+        return null
+    }
+
+    /**
+     * As much of [wish] (what it would move across the ground this tick) as keeps its player where
+     * there is room for them at their own size: all of it, less of it (coming up to what is in the
+     * way), one axis of it (sliding along that), or none. A client moves itself and can be a tick
+     * ahead of what is known here, so the next two ticks of it are looked at; and from somewhere
+     * with no room it is the way back to the last place that had some.
+     */
+    private fun allowed(at: Location, wish: Vector): Vector {
+        if (!shrunk) return wish
+        if (!room(at)) {
+            if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug && Bukkit.getCurrentTick() - heldSaid >= 5) {
+                heldSaid = Bukkit.getCurrentTick()
+                plugin.logger.info("[dive] ${player.name} has no room at %.2f %.2f %.2f (in %s, under %s)".format(
+                    at.x, at.y, at.z, at.block.type, at.clone().add(0.0, 1.0, 0.0).block.type))
+            }
+            val back = roomAt?.takeIf { it.world == at.world } ?: return wish
+            // (A client that does not take the push is put back there.)
+            if (++cramped > 10) { cramped = 0; player.teleport(back.clone().apply { yaw = at.yaw; pitch = at.pitch }); return Vector() }
+            val to = back.toVector().subtract(at.toVector()).setY(0.0)
+            val gap = to.length()
+            return if (gap < 0.05) Vector() else to.multiply(min(gap, max(wish.length(), 0.3)) / gap)
+        }
+        cramped = 0
+        roomAt = at.clone()
+        val go = listOfNotNull(farthest(at, wish), farthest(at, Vector(wish.x, 0.0, 0.0)), farthest(at, Vector(0.0, 0.0, wish.z)))
+            .maxByOrNull { it.lengthSquared() } ?: Vector()
+        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug && go.lengthSquared() < wish.lengthSquared() - 1e-6 &&
+            Bukkit.getCurrentTick() - heldSaid >= 5) {
+            heldSaid = Bukkit.getCurrentTick()
+            val ahead = at.clone().add(wish.clone().normalize())
+            plugin.logger.info("[dive] ${player.name} held back at %.1f %.1f %.1f: wanted %.2f, goes %.2f (ahead %s, over it %s, over that %s)".format(
+                at.x, at.y, at.z, wish.length(), go.length(), ahead.block.type, ahead.clone().add(0.0, 1.0, 0.0).block.type,
+                ahead.clone().add(0.0, 2.0, 0.0).block.type))
+        }
+        return go
+    }
+    private var heldSaid = 0
+
     private fun dive(speed: Double, damage: Double, radius: Double, source: String, recharge: Boolean) {
         val boost = itemBoost
         val life = ownerKit
@@ -843,6 +974,11 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         DolphinStates.dive(player.uniqueId, wentUnder + DolphinRules.UNDER_MOST + 5)
         life?.setInvincible(true)
         player.disguise?.setInvisible(true)
+        // (Their size as they go under: sneaking counts, anything lower than that does not.)
+        wide = player.width
+        tall = max(player.height, 1.5)
+        roomAt = null
+        cramped = 0
         small(true)
         glint(true)
         player.fallDistance = 0f
@@ -868,9 +1004,11 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
             val pace = DolphinRules.glideSpeed(age) * speed * boost
             val grounded = player.isOnGround
             falling = if (grounded || age < DolphinRules.DASH_TICKS) 0.0 else DolphinRules.fall(falling)
-            player.velocity = Vector(way.x * pace, if (grounded) -0.08 else falling, way.z * pace)
-            player.fallDistance = 0f
             val at = player.location
+            // (Nowhere its player could not go at their own size: see [allowed].)
+            val go = allowed(at, Vector(way.x * pace, 0.0, way.z * pace))
+            player.velocity = Vector(go.x, if (grounded) -0.08 else falling, go.z)
+            player.fallDistance = 0f
             // (For bots to see where it is going, as a player sees the water: nothing here reads it back.)
             Flights.note(player, id, at.clone().add(0.0, .5, 0.0), way.clone().multiply(pace), coming.radius * .6)
             trail(at, age)
@@ -904,6 +1042,13 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         DolphinStates.surface(player.uniqueId)
         life?.setInvincible(false)
         player.disguise?.setInvisible(false)
+        // Coming up where there is no room for them at their own size, they are put back where there was.
+        if (coming != null && shrunk) {
+            val here = player.location
+            val back = roomAt
+            if (back != null && back.world == here.world && back.distanceSquared(here) < 36.0 && !room(here))
+                player.teleport(back.clone().apply { yaw = here.yaw; pitch = here.pitch })
+        }
         small(false)
         glint(false)
         coming ?: return
@@ -959,9 +1104,15 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
         val step = player.getAttribute(Attribute.STEP_HEIGHT)
         scale?.removeModifier(SMALL_KEY)
         step?.removeModifier(STEP_KEY)
+        shrunk = false
         if (!on) return
-        if (!dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player))
-            scale?.addTransientModifier(AttributeModifier(SMALL_KEY, DolphinRules.SMALL - 1.0, AttributeModifier.Operation.MULTIPLY_SCALAR_1))
+        val bot = dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player)
+        if (!bot && scale != null) {
+            scale.addTransientModifier(AttributeModifier(SMALL_KEY, DolphinRules.SMALL - 1.0, AttributeModifier.Operation.MULTIPLY_SCALAR_1))
+            shrunk = true
+        }
+        // (A bot is held to where it fits only to try that out: see BotManager.diveCheck.)
+        if (bot && dev.betrix.superSmashMobsBrawl.bots.BotManager.diveCheck) shrunk = true
         step?.addTransientModifier(AttributeModifier(STEP_KEY, 0.65, AttributeModifier.Operation.ADD_NUMBER))
     }
 

@@ -104,7 +104,8 @@ object AbilityHints {
             "fungal_trampoline" to AbilityHint(0.0, 6.0, recovery = true, damage = 0.0),
             // Dolphin
             // (The coral sinks a little as it flies and goes off on whatever it meets, so it is thrown a touch high.)
-            "coral_crunch" to AbilityHint(4.0, 18.0, aimUp = 3f, damage = 4.0, knockback = 1.5, speed = 1.15),
+            // (It falls as a Sulphur Bomb does: how high it is thrown is worked out for every throw, see CoralPlay.pitch.)
+            "coral_crunch" to AbilityHint(4.0, 16.0, aimUp = 3f, damage = 4.0, knockback = 1.5, speed = 1.15),
             // (A wave runs along the ground: somebody in the air over it is missed.)
             // (Held for as long as the distance asks for, which BotBrain works out by WavePlay; the range here is what a hold may be.)
             "rippling_tsunami" to AbilityHint(2.0, 12.0, holdTicks = 4..36, recovery = true, damage = 5.0, knockback = 1.5, speed = 0.8, moves = 8.0, grounded = true),

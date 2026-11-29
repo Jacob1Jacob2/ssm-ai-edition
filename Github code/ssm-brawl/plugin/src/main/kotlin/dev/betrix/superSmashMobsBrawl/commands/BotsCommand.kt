@@ -212,6 +212,14 @@ class BotsCommand : KoinComponent {
         plugin.logger.info("[plainpickups] bots ${if (BotManager.plainPickups) "take whatever is nearest" else "choose between the things lying about"}")
     }
 
+    @Execute(name = "divecheck")
+    @Description("Debug: a bot under a Submerge is held to where a player's own size fits, as a real player is (to try that check in matches); again to switch back")
+    fun diveCheck(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        BotManager.diveCheck = !BotManager.diveCheck
+        plugin.logger.info("[divecheck] a bot under a Submerge ${if (BotManager.diveCheck) "is held to where there is room for it, as a real player is" else "goes wherever it fits"}")
+    }
+
     @Execute(name = "stifflook")
     @Description("Debug: bots turn their heads the old way, at one speed to a dead stop (to measure the difference); again to switch back")
     fun stiffLook(@Context sender: CommandSender) {
