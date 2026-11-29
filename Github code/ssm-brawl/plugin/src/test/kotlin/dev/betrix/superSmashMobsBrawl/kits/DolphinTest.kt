@@ -245,6 +245,35 @@ class DolphinTest : StringSpec({
         combo.steps.map { (it as dev.betrix.superSmashMobsBrawl.bots.combat.ComboStep.Ability).id } shouldBe listOf("rippling_tsunami")
         combo.mechanical shouldBe false
     }
+    "in the lobby it takes the podium next to the Mooshroom, and the pink kits each move one along" {
+        val shift = dev.betrix.superSmashMobsBrawl.services.PodiumShift
+        // Next to the Mooshroom: the next podium of its row, facing the same way.
+        shift.DOLPHIN.x shouldBe shift.MOOSHROOM.x
+        (shift.MOOSHROOM.z - shift.DOLPHIN.z) shouldBe shift.APART
+        shift.DOLPHIN.yaw shouldBe shift.MOOSHROOM.yaw
+        // The pink kits, in the order of the kit menu, each onto the podium the next one had.
+        shift.MOVES.map { it.kit }.reversed() shouldBe listOf("sheep", "villager", "phantom", "polar_bear")
+        shift.MOVES.first { it.kit == "sheep" }.from shouldBe shift.DOLPHIN
+        listOf("sheep" to "villager", "villager" to "phantom", "phantom" to "polar_bear").forEach { (mover, onto) ->
+            shift.MOVES.first { it.kit == mover }.to shouldBe shift.MOVES.first { it.kit == onto }.from
+        }
+        // The Polar Bear goes round the corner, onto the north side, and faces into the lobby from there.
+        val bear = shift.MOVES.first { it.kit == "polar_bear" }
+        bear.to shouldBe shift.NEW_PODIUM
+        (bear.to.yaw != bear.from.yaw) shouldBe true
+        // Done in that order, no two of them ever stand on one podium, and nobody ends on the Dolphin's.
+        val standing = shift.MOVES.associate { it.kit to it.from }.toMutableMap()
+        for (move in shift.MOVES) {
+            (standing.values.none { it.x == move.to.x && it.z == move.to.z }) shouldBe true
+            standing[move.kit] = move.to
+        }
+        (standing.values.none { it.x == shift.DOLPHIN.x && it.z == shift.DOLPHIN.z }) shouldBe true
+        // A podium is the nine blocks round its middle: the Sheep's old one and the one round the corner, as they are in the lobby.
+        shift.blocks(shift.DOLPHIN).toSet() shouldBe (-21..-19).flatMap { x -> (-1..1).map { z -> x to z } }.toSet()
+        shift.blocks(shift.NEW_PODIUM).toSet() shouldBe (-17..-15).flatMap { x -> (-17..-15).map { z -> x to z } }.toSet()
+        shift.stands(-19.5, 0.5, shift.DOLPHIN) shouldBe true
+        shift.stands(-19.5, -3.5, shift.DOLPHIN) shouldBe false
+    }
     "its four crystals: one for each tool, and the red one is the whirlpool as described" {
         val powers = SmashTier.entries.map { SmashCatalog.get("dolphin", it) }
         powers.map { it.name } shouldBe listOf("Coral Reef", "Tidal Wave", "Breach", "Crashing Whirlpool")

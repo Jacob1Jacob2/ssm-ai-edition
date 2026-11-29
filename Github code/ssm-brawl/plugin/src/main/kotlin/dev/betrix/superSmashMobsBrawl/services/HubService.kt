@@ -68,6 +68,8 @@ object HubService : KoinComponent {
                     if (id == 1) defaultHubWorld = hub
                     LobbyBuildService.settleSelectors(hub.world.entities)
                     PolarBearLobby.install(hub.world)
+                    // The Dolphin's podium, next to the Mooshroom's (once for each lobby, a moment after it has loaded).
+                    DolphinLobby.install(plugin, hub.world)
                     LobbyGuideService.initialize(plugin, hub.world)
                     LobbyLeaderboardService.initialize(plugin, hub.world)
                     daylight(hub.world)

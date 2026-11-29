@@ -1164,6 +1164,50 @@ class BotsCommand : KoinComponent {
         log("done")
     }
 
+    @Execute(name = "lobbykits")
+    @Description("Debug: every kit selector standing in every lobby, as [lobbykits]: where it stands, which way it faces and what its podium is made of")
+    fun lobbyKits(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val hubs = dev.betrix.superSmashMobsBrawl.services.LobbyService.allHubs()
+        // (A lobby nobody is standing in has none of its chunks loaded, and a chunk's mobs arrive a moment after it.)
+        hubs.forEach { hub -> for (cx in -5..4) for (cz in -5..4) hub.world.addPluginChunkTicket(cx, cz, plugin) }
+        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+            hubs.forEach { hub ->
+                val world = hub.world
+                val kits = world.entities.mapNotNull { e ->
+                    e.persistentDataContainer.get(dev.betrix.superSmashMobsBrawl.services.LobbyBuildService.KIT_KEY, org.bukkit.persistence.PersistentDataType.STRING)?.let { it to e } }
+                plugin.logger.info("[lobbykits] ${world.name}: ${kits.size} kit selectors")
+                kits.sortedBy { dev.betrix.superSmashMobsBrawl.services.GuideMenus.kitOrder.indexOf(it.first) }.forEach { (kit, e) ->
+                    val at = e.location
+                    val top = world.getBlockAt(at.blockX, kotlin.math.floor(at.y - 0.01).toInt(), at.blockZ)
+                    fun layer(dy: Int) = (-1..1).flatMap { dz -> (-1..1).map { dx -> top.getRelative(dx, dy, dz).type } }
+                        .groupingBy { it.name.lowercase() }.eachCount().entries.joinToString(" ") { "${it.value}x${it.key}" }
+                    plugin.logger.info("[lobbykits] ${world.name}: $kit ${e.type.name.lowercase()} at %.1f %.2f %.1f facing %.0f; under it (3x3 at y=${top.y}): ${layer(0)}; below that: ${layer(-1)}".format(at.x, at.y, at.z, at.yaw))
+                }
+                for (cx in -5..4) for (cz in -5..4) world.removePluginChunkTicket(cx, cz, plugin)
+            }
+            plugin.logger.info("[lobbykits] done")
+        }, 60L)
+    }
+
+    @Execute(name = "lobbyblocks")
+    @Description("Debug: the blocks of a box in lobby 1, layer by layer from the top, as [lobbyblocks] rows of short codes with a key")
+    fun lobbyBlocks(@Context sender: CommandSender, @Arg x1: Int, @Arg y1: Int, @Arg z1: Int, @Arg x2: Int, @Arg y2: Int, @Arg z2: Int) {
+        if (!allowed(sender)) return
+        val hubs = dev.betrix.superSmashMobsBrawl.services.LobbyService.allHubs()
+        val world = (hubs.firstOrNull { it.world.name == "ssm_lobby" } ?: hubs.firstOrNull())?.world ?: return
+        val codes = LinkedHashMap<org.bukkit.Material, String>()
+        fun code(m: org.bukkit.Material) = codes.getOrPut(m) { if (m.isAir) " ." else "%2s".format(('A' + codes.count { !it.key.isAir } % 26).toString() + if (codes.size >= 26) "'" else "") }
+        val xs = minOf(x1, x2)..maxOf(x1, x2)
+        val zs = minOf(z1, z2)..maxOf(z1, z2)
+        plugin.logger.info("[lobbyblocks] ${world.name}: x ${xs.first}..${xs.last} left to right, z ${zs.first}..${zs.last} top to bottom")
+        for (y in maxOf(y1, y2) downTo minOf(y1, y2)) {
+            plugin.logger.info("[lobbyblocks] y=$y")
+            for (z in zs) plugin.logger.info("[lobbyblocks]   z=%4d %s".format(z, xs.joinToString("") { x -> code(world.getBlockAt(x, y, z).type) }))
+        }
+        plugin.logger.info("[lobbyblocks] key: " + codes.filter { !it.key.isAir }.entries.joinToString(", ") { "${it.value.trim()}=${it.key.name.lowercase()}" })
+    }
+
     @Execute(name = "sandboxgame")
     @Description("Debug: one bot alone in a sandbox match (nobody to fight, nothing to win or lose); 'bots sandboxkill' takes a life off it to show the match goes on")
     fun sandboxGame(@Context sender: CommandSender, @Arg map: String) {
