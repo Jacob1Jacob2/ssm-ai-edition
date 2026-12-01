@@ -26,7 +26,7 @@ class BlizzardAbility(player: Player) : ClassicKitAbility("blizzard", player) {
         runnables.add(repeatingTask(1) {
             if (game?.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) return@repeatingTask
             clock++
-            if(!firing)energy=(energy+1.0/60.0).coerceAtMost(1.0)
+            if(!firing)energy=(energy+modeCharge/60.0).coerceAtMost(1.0)
             if(borrowed==null)player.exp=energy.toFloat()
         })
     }

@@ -10,7 +10,7 @@ class PolarBearFishAbility(player: Player) : ClassicKitAbility("fish_gun", playe
     val progress = PolarFishProgress()
     private class Volley(val salmon: Boolean, var remaining: Int, var hit: Boolean = false)
     private val volleys = ArrayDeque<Volley>()
-    override val effectiveCooldown get() = progress.cooldown
+    override val effectiveCooldown get() = progress.cooldown * modeCooldown
     override fun setup() {
         super.setup()
         runnables.add(repeatingTask(1) {

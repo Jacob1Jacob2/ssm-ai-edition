@@ -353,12 +353,21 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
     open fun rechargeSecondsLeft(): Double =
         ((effectiveCooldown * 1000.0 - elapsedSinceLastActivation) / 1000.0).coerceAtLeast(0.0)
 
+    /**
+     * The other mode this match is, if it is one. Skywars and Survival Games play every kit weaker
+     * ([dev.betrix.superSmashMobsBrawl.services.OtherMode.weakened]): cooldowns twice as long, and
+     * an XP bar that fills by itself fills half as fast. Looked up once, when it is first asked for.
+     */
+    protected val matchMode: dev.betrix.superSmashMobsBrawl.services.OtherMode? by lazy { minigameService.getMinigameForPlayer(player)?.mode }
+    protected val modeCooldown: Double get() = matchMode?.cooldownScale ?: 1.0
+    protected val modeCharge: Double get() = matchMode?.chargeScale ?: 1.0
+
     protected open val effectiveCooldown: Double
         get() {
             // A borrowed ability has its own cooldown, whatever the player did to their kit.
-            borrowed?.let { return abilityData.cooldown.toDouble() * it.cooldownScale }
+            borrowed?.let { return abilityData.cooldown.toDouble() * it.cooldownScale * modeCooldown }
             // A player may have changed this cooldown on their own copy of the kit (Change Kit Stats).
-            val seconds = dev.betrix.superSmashMobsBrawl.services.KitStatsService.cooldown(player, kitData?.id, id) ?: abilityData.cooldown.toDouble()
+            val seconds = (dev.betrix.superSmashMobsBrawl.services.KitStatsService.cooldown(player, kitData?.id, id) ?: abilityData.cooldown.toDouble()) * modeCooldown
             return dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.cooldown(seconds) ?: seconds
         }
 

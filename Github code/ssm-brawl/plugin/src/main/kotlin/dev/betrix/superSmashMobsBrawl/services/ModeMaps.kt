@@ -83,6 +83,9 @@ object ModeMaps {
             creators = (i["creators"] ?: i["creator"])?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
             mode = mode.id,
             beacons = beacons,
+            // A capture point has a name (the user, 2026-12-01: "each beacon is supposed to have a name
+            // not just A B C D"): a line "beacon x y z: Name" of the map's info, by the beacon's own block.
+            beaconNames = blocks(d["beacons"]).map { b -> i["beacon ${b.first} ${b.second} ${b.third}"] ?: "" },
             kitSpots = blocks(d["kit spots"]).map(::stand),
             chests = blocks(d["chests"]).map(::block),
         )

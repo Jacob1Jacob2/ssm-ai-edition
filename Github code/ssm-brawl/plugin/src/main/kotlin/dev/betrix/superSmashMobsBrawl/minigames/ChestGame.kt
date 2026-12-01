@@ -5,10 +5,7 @@ import dev.betrix.superSmashMobsBrawl.bots.ArenaTerrain
 import dev.betrix.superSmashMobsBrawl.bots.BotManager
 import dev.betrix.superSmashMobsBrawl.events.BrawlDamageEvent
 import dev.betrix.superSmashMobsBrawl.events.Damager
-import dev.betrix.superSmashMobsBrawl.gui.BrawlGui.Companion.openInventory
-import dev.betrix.superSmashMobsBrawl.gui.brawlGui
-import dev.betrix.superSmashMobsBrawl.items.ArenaItem
-import dev.betrix.superSmashMobsBrawl.items.ItemService
+import dev.betrix.superSmashMobsBrawl.extensions.isBrawlInventory
 import dev.betrix.superSmashMobsBrawl.models.brawlData.GameMapDef
 import dev.betrix.superSmashMobsBrawl.services.OtherMode
 import gg.flyte.twilight.event.event
@@ -35,24 +32,34 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 
 /**
- * Skywars and Survival Games: one life, no double jump, and the arena's items in the map's chests
- * instead of on the floor ([ChestRules] has the numbers).
+ * Skywars and Survival Games: one life, no double jump, and things to find in the map's chests
+ * ([LootRules] says what, [ChestRules] has the other numbers).
  *
- * A chest is opened as a little menu of what is in it; a click takes a thing out, by the rules
- * the normal game has for picking one up (one item carried at a time). Skywars has blocks in its
- * chests too, which are placed and broken as in any Skywars, and its bots build with them: across
- * to the middle, and from there to whoever is left. In Survival Games the world border closes in
- * after a while, so that a map 700 blocks across still ends with everybody in one place.
+ * A chest is a chest: opened, taken from and put into, and what is found is the finder's to carry,
+ * wear, eat and use ([ChestLoot], [LootPlay]). Skywars has blocks in its chests, which are placed
+ * and broken as in any Skywars, and its bots build with them: across to the middle, and from there
+ * to whoever is left. The Smash Crystal comes as a supply drop ([SupplyDrop]). A match is brought
+ * to its end by the world border closing in (Survival Games, on a map 700 blocks across) or by the
+ * map itself going from the outside in (Skywars: [Corruption]).
  */
 class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) : Manageable(), ModeGame {
     private val skywars = mode == OtherMode.SKYWARS
     override val objective get() = if (game.sides.isNotEmpty() || game.settings.allBotsVsPlayer) "Defeat the opposing team!" else "Last player alive wins!"
 
-    /** One thing in a chest, and the slot of the chest's menu it lies in. */
-    class Loot(val slot: Int, val item: ArenaItem? = null, val blocks: Material? = null, val count: Int = 1, val pearl: Boolean = false)
-    class Chest(val x: Int, val y: Int, val z: Int, val loot: MutableList<Loot> = ArrayList()) {
+    /**
+     * One chest of the map and what is in it: a chest like any other, opened, taken from and put
+     * into (the user, 2026-12-01: "You cant hold more than 1 item ... You cant move any items in
+     * your inventory you should be able to"). Until then it was a menu that handed one thing over
+     * at a click, by the arena's rule of one item carried at a time.
+     */
+    class Chest(val x: Int, val y: Int, val z: Int) {
+        val inventory: org.bukkit.inventory.Inventory = Bukkit.createInventory(null, 27, Component.text("Chest")).also { it.isBrawlInventory = true }
+        val empty: Boolean get() = inventory.isEmpty
         fun centre(world: World) = Location(world, x + .5, y + .5, z + .5)
     }
+
+    /** What the chest items do when they are used (see [LootPlay]). */
+    private lateinit var play: LootPlay
 
     /** A bridge a bot is building: the blocks still to put down, and the block it stands on to put the next one. */
     private class Bridge(val cells: List<ChestRules.Cell>, var standOn: ChestRules.Cell, val to: ChestRules.Cell) { var next = 0; var idle = 0 }
@@ -115,11 +122,49 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         listeners.add(event<PlayerInteractEvent> {
             val block = clickedBlock ?: return@event
             if (action != Action.RIGHT_CLICK_BLOCK || block.world != world) return@event
-            val chest = chests[key(block.x, block.y, block.z)] ?: return@event
             if (game.allPlayers().none { it.uniqueId == player.uniqueId }) return@event
+            if (supply?.clicked(player, block) == true) { isCancelled = true; return@event }
+            val chest = chests[key(block.x, block.y, block.z)] ?: return@event
             isCancelled = true
             if (game.getState() == MinigameState.IN_PROGRESS && player.gameMode == GameMode.SURVIVAL && hand == org.bukkit.inventory.EquipmentSlot.HAND) open(player, chest)
         })
+        // A chest's lid comes down again when the last of those looking into it has done.
+        listeners.add(event<org.bukkit.event.inventory.InventoryCloseEvent> {
+            val chest = chestOf[inventory] ?: return@event
+            if (inventory.viewers.count { it != player } == 0) lid(chest, false)
+        })
+        play = LootPlay(game, skywars) { block -> block.type in KEPT || chests.containsKey(key(block.x, block.y, block.z)) || supply?.owns(block) == true }
+        play.setup()
+        // The crystal in a supply drop is taken by clicking it.
+        listeners.add(event<org.bukkit.event.inventory.InventoryClickEvent>(priority = org.bukkit.event.EventPriority.HIGH) {
+            val drop = supply ?: return@event
+            val player = whoClicked as? Player ?: return@event
+            if (clickedInventory == drop.inventory && drop.clickedInside(player, slot, currentItem)) isCancelled = true
+        })
+        // Kills and assists, for the sidebar: whoever hurt somebody in their last ten seconds and did not get the kill assisted in it.
+        listeners.add(event<dev.betrix.superSmashMobsBrawl.events.BrawlDeathEvent>(priority = org.bukkit.event.EventPriority.LOWEST) {
+            if (game.allPlayers().any { it.uniqueId == player.uniqueId })
+                hurtBy[player.uniqueId] = dev.betrix.superSmashMobsBrawl.services.CombatLogService.recentAttackers(player, ASSIST_MS)
+        })
+        listeners.add(event<dev.betrix.superSmashMobsBrawl.events.BrawlKillEvent> {
+            if (game.allPlayers().none { it.uniqueId == killer.uniqueId }) return@event
+            kills.merge(killer.uniqueId, 1, Int::plus)
+            hurtBy.remove(victim.uniqueId)?.filter { it != killer.uniqueId && it != victim.uniqueId }?.forEach { assists.merge(it, 1, Int::plus) }
+        })
+        if (skywars) {
+            // As far out as the furthest island, and a little: what is corrupted is the map, not the empty sky round it.
+            corruptOuter = ((map.spawnPoints.map { hypot(it.x - midX, it.z - midZ) } + map.chests.map { hypot(it.x - midX, it.z - midZ) }).maxOrNull() ?: (fullBorder / 2)) + CORRUPT_MARGIN
+            corruption = Corruption(world, midX, midZ, corruptOuter, ChestRules.CORRUPT_INNER, maxOf(world.minHeight, map.voidLevel.toInt() - 8)) { x, y, z ->
+                supply?.owns(world.getBlockAt(x, y, z)) == true }
+        }
+    }
+
+    /** The chests by the inventory that is theirs, to know which lid to shut. */
+    private val chestOf = HashMap<org.bukkit.inventory.Inventory, Chest>()
+
+    private fun lid(chest: Chest, open: Boolean) {
+        val state = world.getBlockAt(chest.x, chest.y, chest.z).state as? org.bukkit.block.Lidded ?: return
+        if (open) state.open() else state.close()
     }
 
     private val chestsByChunk = HashMap<Long, MutableList<Chest>>()
@@ -147,33 +192,39 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         return drawn to loaded
     }
 
-    /** Puts this match's loot into the map's chests: the arena's items as the item setting has them, and in Skywars blocks. */
+    /**
+     * Puts this match's loot into the map's chests: so many things a chest as the item setting
+     * says ([LootRules.chestRange]), each a common, uncommon or rare one of the chest items
+     * ([LootRules.roll]). In Skywars the chest on every island a fighter starts on has blocks to
+     * build off it with whatever else is in it, and with items off blocks are all there is.
+     */
     private fun fill() {
         val all = map.chests.map { Chest(it.x.toInt(), it.y.toInt(), it.z.toInt()) }
-        all.forEach { chests[key(it.x, it.y, it.z)] = it }
+        all.forEach { chests[key(it.x, it.y, it.z)] = it; chestOf[it.inventory] = it }
         val random = kotlin.random.Random.Default
         val slots = HashMap<Chest, ArrayDeque<Int>>()
-        fun slot(chest: Chest) = slots.getOrPut(chest) { ArrayDeque((0 until 27).shuffled(random)) }.removeFirst()
-        val aChest = ChestRules.itemsAChest(game.settings.items, game.settings.itemIntervalSeconds, random)
-        val counts = ChestRules.spread(all.size, ChestRules.total(all.size, aChest), random)
+        fun put(chest: Chest, stack: ItemStack) = chest.inventory.setItem(slots.getOrPut(chest) { ArrayDeque((0 until 27).shuffled(random)) }.removeFirst(), stack)
+        val on = game.settings.items
+        val interval = LootRules.interval(game.settings.itemIntervalSeconds, random)
         var items = 0
-        all.forEachIndexed { i, chest -> repeat(counts[i]) {
-            ArenaItem.roll(game.settings.enabledItems, random)?.let { chest.loot += Loot(slot(chest), item = it); items++ } } }
+        if (on) for (chest in all) repeat(LootRules.chestItems(true, interval, random)) {
+            val loot = LootRules.roll(skywars, random)
+            put(chest, ChestLoot.stack(loot, LootRules.amount(loot, random))); items++
+        }
         var blocks = 0
         if (skywars) {
             // Everybody can build off the island they start on: the chest nearest each has a good stack.
             val home = map.spawnPoints.mapNotNull { s -> all.minByOrNull { c -> hypot(c.x + .5 - s.x, c.z + .5 - s.z) + abs(c.y - s.y) }
                 ?.takeIf { c -> hypot(c.x + .5 - s.x, c.z + .5 - s.z) < HOME_CHEST } }.toSet()
             for (chest in all) {
-                if (chest in home) { chest.loot += Loot(slot(chest), blocks = BLOCKS.random(random), count = ChestRules.ISLAND_BLOCKS); blocks += ChestRules.ISLAND_BLOCKS }
-                else {
-                    if (random.nextDouble() < ChestRules.BLOCK_CHANCE) { chest.loot += Loot(slot(chest), blocks = BLOCKS.random(random), count = ChestRules.BLOCK_STACK); blocks += ChestRules.BLOCK_STACK }
-                    if (random.nextDouble() < ChestRules.PEARL_CHANCE) chest.loot += Loot(slot(chest), pearl = true)
-                }
+                if (chest in home) { put(chest, ChestLoot.stack(BLOCKS.random(random), ChestRules.ISLAND_BLOCKS)); blocks += ChestRules.ISLAND_BLOCKS }
+                // (With items on, the other chests' blocks are the common items they are.)
+                else if (!on && random.nextDouble() < ChestRules.BLOCK_CHANCE) { put(chest, ChestLoot.stack(BLOCKS.random(random), ChestRules.BLOCK_STACK)); blocks += ChestRules.BLOCK_STACK }
             }
         }
-        noLoot = all.none { it.loot.isNotEmpty() }
-        log("${map.id}: ${all.size} chests, $items items (${"%.2f".format(aChest)} a chest), $blocks blocks; border ${fullBorder.toInt()}")
+        noLoot = all.all { it.empty }
+        val range = LootRules.chestRange(on, interval)
+        log("${map.id}: ${all.size} chests, $items items (${range.first} to ${range.last} a chest), $blocks blocks besides; border ${fullBorder.toInt()}")
     }
 
     /**
@@ -184,12 +235,6 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
      */
     private var noLoot = false
 
-    private fun icon(loot: Loot): ItemStack = when {
-        loot.item != null -> ItemService.stack(loot.item)
-        loot.blocks != null -> building(loot.blocks, loot.count)
-        else -> ItemStack.of(Material.ENDER_PEARL)
-    }
-
     /** A stack of blocks to build with, marked as such: a bot counts these, and not a kit's pumpkin or an Ice Cube, as what it can bridge with. */
     private fun building(material: Material, count: Int) = ItemStack.of(material, count).apply {
         editMeta { it.persistentDataContainer.set(BUILDING, PersistentDataType.BYTE, 1) }
@@ -198,41 +243,46 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private fun blocksOf(p: Player): Int = p.inventory.contents.filter { isBuilding(it) }.sumOf { it!!.amount }
 
     private fun open(player: Player, chest: Chest) {
-        player.playSound(chest.centre(world), Sound.BLOCK_CHEST_OPEN, 0.6f, 1f)
         seen.getOrPut(player.uniqueId) { HashSet() } += chest
-        player.openInventory(brawlGui(Component.text("Chest"), 27) {
-            onClick { isCancelled = true }
-            for (loot in chest.loot.toList()) set(loot.slot, icon(loot)) {
-                if (take(player, chest, loot)) inventory.setItem(loot.slot, null)
-            }
-        })
+        lid(chest, true)
+        player.openInventory(chest.inventory)
     }
 
-    /** [player] takes one thing out of a chest. False when it is gone already, or they have no room for it. */
-    private fun take(player: Player, chest: Chest, loot: Loot): Boolean {
-        if (loot !in chest.loot || game.getState() != MinigameState.IN_PROGRESS || player.gameMode != GameMode.SURVIVAL) return false
-        when {
-            loot.item != null -> if (!ItemService.give(player, loot.item)) {
-                if (!BotManager.isBot(player)) player.sendMessage(Component.text("Item> ", NamedTextColor.BLUE).append(Component.text("Use the item you are holding first.", NamedTextColor.GRAY)))
-                return false
-            }
-            loot.blocks != null -> {
-                if (player.inventory.addItem(building(loot.blocks, loot.count)).isNotEmpty()) return false
-                player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 0.65f, 1f)
-            }
-            else -> {
-                if (player.inventory.addItem(ItemStack.of(Material.ENDER_PEARL)).isNotEmpty()) return false
-                player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, 0.65f, 1f)
-            }
+    private val ARMOR_SLOTS = listOf(org.bukkit.inventory.EquipmentSlot.HEAD, org.bukkit.inventory.EquipmentSlot.CHEST,
+        org.bukkit.inventory.EquipmentSlot.LEGS, org.bukkit.inventory.EquipmentSlot.FEET)
+
+    /** Is this something [bot] would take if it found it: better armor than it has on, a better weapon, food, blocks where they are of use, a special item? */
+    private fun wants(bot: Player, item: ItemStack): Boolean {
+        val loot = ChestLoot.of(item) ?: return skywars && isBuilding(item)
+        return when (loot.kind) {
+            LootRules.Kind.BLOCK -> skywars
+            LootRules.Kind.ARMOR -> LootRules.armorSlot(loot.material).let { it >= 0 && LootRules.betterArmor(loot.material, bot.inventory.getItem(ARMOR_SLOTS[it]).type.name) }
+            LootRules.Kind.WEAPON -> LootRules.weaponDamage(loot.material) > ChestLoot.weaponDamage(bot)
+            LootRules.Kind.FOOD -> bot.inventory.contents.count { ChestLoot.of(it)?.kind == LootRules.Kind.FOOD } < 3
+            LootRules.Kind.THROWN -> loot == LootRules.Loot.FIRE_CHARGE
+            LootRules.Kind.SPECIAL -> true
+            else -> false
         }
-        chest.loot.remove(loot)
-        return true
+    }
+
+    /** [bot] takes [item] for its own: armor goes on (what it had on is handed back), anything else into its inventory. What it had no room for comes back too. */
+    private fun absorb(bot: Player, item: ItemStack): ItemStack? {
+        val loot = ChestLoot.of(item)
+        if (loot?.kind == LootRules.Kind.ARMOR) {
+            val slot = ARMOR_SLOTS[LootRules.armorSlot(loot.material)]
+            val had = bot.inventory.getItem(slot).takeIf { !it.type.isAir }?.clone()
+            bot.inventory.setItem(slot, item.clone())
+            return had
+        }
+        return bot.inventory.addItem(item.clone()).values.firstOrNull()
     }
 
     override fun begin() {
         began = true
         if (!skywars) opening()
+        nextSupply = game.settings.crystalDelaySeconds()
         runnables.add(repeatingTask(STEP_TICKS.toLong()) { step() })
+        runnables.add(repeatingTask(1) { if (game.getState() == MinigameState.IN_PROGRESS && game.worldManager.getWorld() != null) supplyTick() })
     }
 
     /**
@@ -262,7 +312,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val from = startedAt.getOrPut(bot.uniqueId) { bot.location }
         val mine = seen[bot.uniqueId] ?: emptySet()
         val taken = runners.values.toSet()
-        val all = chests.values.filter { c -> c !in mine && c !in taken && (noLoot || c.loot.isNotEmpty()) }
+        val all = chests.values.filter { c -> c !in mine && c !in taken && (noLoot || !c.empty) }
         val open = all.filter { c -> abs(c.y - from.y) < AWAY_RISE }
         for ((spread, farthest) in ChestRules.AWAY_TRIES)
             open.filter { c -> ChestRules.away(midX, midZ, from.x, from.z, c.x + .5, c.z + .5, spread, farthest) }.randomOrNull()?.let { return it }
@@ -332,7 +382,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (!there && seconds < ChestRules.AWAY_SECONDS && hypot(at.x - midX, at.z - midZ) < ChestRules.AWAY_CLEAR) return
         runners.remove(bot.uniqueId)
         // The rest of the way is an ordinary walk to a chest: it stops for a fight like any other.
-        if (!there && (noLoot || chest.loot.isNotEmpty())) chestGoals[bot.uniqueId] = chest
+        if (!there && (noLoot || !chest.empty)) chestGoals[bot.uniqueId] = chest
     }
 
     private fun step() {
@@ -344,8 +394,18 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (bridges.isNotEmpty()) bridges.keys.retainAll(standing.map { it.uniqueId }.toSet())
         chestGoals.keys.retainAll(standing.map { it.uniqueId }.toSet())
         runners.keys.retainAll(standing.map { it.uniqueId }.toSet())
-        for (bot in standing) if (BotManager.isBot(bot) && bot.uniqueId !in BotManager.standIns) {
+        // (Not with the difficulty set to None: those bots stand where they start, and do not loot or build either.)
+        for (bot in standing) if (BotManager.isBot(bot) && bot.uniqueId !in BotManager.standIns && !game.settings.botsIdle) {
             lootNear(bot)
+            useItems(bot)
+            supply?.takeIf { it.landed && bot.location.distanceSquared(it.at) < REACH * REACH && bot.uniqueId !in noSupply }?.let { drop ->
+                if (drop.botTake(bot)) log("${BotManager.displayNameOf(bot)} took the ${drop.tier.title} out of the supply drop")
+                for (slot in 0 until drop.inventory.size) {
+                    val item = drop.inventory.getItem(slot)?.takeIf { !it.type.isAir && ChestLoot.of(it) != null && wants(bot, it) } ?: continue
+                    drop.inventory.setItem(slot, absorb(bot, item))
+                }
+                noSupply += bot.uniqueId
+            }
             // (A bot that has left its chest to go and eat is not failing to get to it.)
             (runners[bot.uniqueId] ?: chestGoals[bot.uniqueId]?.takeIf { !hungry(bot) })?.let { chest ->
                 if (noNearer(bot, chest)) botCannotReach(bot, BotGoal(chest.centre(world), 0.0, "chest ${chest.x} ${chest.y} ${chest.z}"))
@@ -354,37 +414,287 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             if (bot.uniqueId in runners) continue
             // Which chest it is going for is looked at again twice a second (and at once when the one it had is empty or done with).
             val going = chestGoals[bot.uniqueId]
-            if (going == null && steps % 2 == 0 || going != null && ((going.loot.isEmpty() && !noLoot) || going in (seen[bot.uniqueId] ?: emptySet<Chest>()))) {
+            if (going == null && steps % 2 == 0 || going != null && ((going.empty && !noLoot) || going in (seen[bot.uniqueId] ?: emptySet<Chest>()))) {
                 val next = nextChest(bot)
                 if (next == null) chestGoals.remove(bot.uniqueId) else chestGoals[bot.uniqueId] = next
             }
             if (skywars) build(bot, standing)
         }
-        if (steps * STEP_TICKS % 20 == 0) border(standing)
+        if (steps * STEP_TICKS % 20 == 0) {
+            if (skywars) corrupt(standing) else border(standing)
+            supplies(standing)
+        }
         if (BotManager.debug && steps * STEP_TICKS % 600 == 0) log(status())
     }
 
+    // ------------------------------------------------------------------ the supply drop
+
+    /** The supply drop that is falling or has landed, if there is one. */
+    private var supply: SupplyDrop? = null
+    /** The second the next one starts down. */
+    private var nextSupply = 0
+    /** Bots that have been to the one there is, or found no way to it. */
+    private val noSupply = HashSet<UUID>()
+    /** It is the Smash Crystal of these modes: there is one when crystals are on, as often as they were set to come. */
+    private val supplied: Boolean get() = game.settings.crystals && game.settings.enabledCrystalTiers.isNotEmpty()
+
+    private fun supplies(standing: List<Player>) {
+        if (!supplied || supply != null || seconds < nextSupply || standing.size < 2) return
+        val spot = supplySpot() ?: return
+        val tier = dev.betrix.superSmashMobsBrawl.smash.SmashTier.random(game.settings.enabledCrystalTiers) ?: return
+        // With items on there is something beside the crystal: two of the rare things.
+        val random = kotlin.random.Random.Default
+        val extras = if (game.settings.items) List(2) { LootRules.pool(skywars).filter { it.rarity == LootRules.Rarity.RARE }.random(random) }
+            .map { ChestLoot.stack(it, LootRules.amount(it, random)) } else emptyList()
+        supply = SupplyDrop(world, spot, tier, extras)
+        noSupply.clear()
+        say("A Supply Drop is coming down at ${spot.x}, ${spot.z}!")
+        fighters().forEach { it.playSound(it.location, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1f, 0.7f) }
+        log("supply drop (${tier.title}${if (extras.isEmpty()) "" else " and " + extras.joinToString(", ") { ChestLoot.of(it)?.id ?: "?" }}) coming down at ${spot.x} ${spot.y} ${spot.z}")
+    }
+
+    /**
+     * Somewhere for it to land: ground near the middle that can be walked to, inside whatever of
+     * the map is left, under open sky if there is any such. (The first one of Skywars came down on
+     * the roof of the dome in the middle of Domes, and nobody got to it: the highest block of a
+     * column is not where anybody stands.)
+     */
+    private fun supplySpot(): Block? {
+        val random = kotlin.random.Random.Default
+        val out = if (skywars) minOf(SUPPLY_SKY, (corruption?.reach ?: SUPPLY_SKY) - 3.0) else minOf(SUPPLY_GAMES, world.worldBorder.size / 2 - 8)
+        val level = map.spawnPoints.map { it.y }.average()
+        // The ground that can be walked over from the middle, as the bots' own picture of the map has it.
+        val nav = dev.betrix.superSmashMobsBrawl.bots.ArenaNav.of(world, map.voidLevel.toInt(), dev.betrix.superSmashMobsBrawl.bots.Mobility.CAREFUL)
+        val start = (0..4).firstNotNullOfOrNull { up -> nav.nearest(Location(world, midX, level + up * 3 - 6, midZ), 10.0) }
+        if (start != null) {
+            val found = LinkedHashSet<dev.betrix.superSmashMobsBrawl.bots.RouteNode>()
+            val queue = ArrayDeque<dev.betrix.superSmashMobsBrawl.bots.RouteNode>()
+            found += start; queue += start
+            while (queue.isNotEmpty() && found.size < SUPPLY_NODES) {
+                val node = queue.removeFirst()
+                for (edge in nav.base(node)) if (hypot(edge.node.x + .5 - midX, edge.node.z + .5 - midZ) <= out + 2 && found.add(edge.node)) queue += edge.node
+            }
+            val spots = found.map { world.getBlockAt(it.x, floor(it.y + 0.2).toInt(), it.z) }.filter { b ->
+                b.isPassable && !b.isLiquid && b.getRelative(0, 1, 0).isPassable && b.getRelative(0, -1, 0).type.isSolid &&
+                    !chests.containsKey(key(b.x, b.y, b.z)) && b.type !in KEPT && hypot(b.x + .5 - midX, b.z + .5 - midZ) <= out
+            }
+            val open = spots.filter { b -> world.getHighestBlockYAt(b.x, b.z, org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES) < b.y }
+            (open.ifEmpty { spots }).randomOrNull(random)?.let { return it }
+        }
+        repeat(40) {
+            val angle = random.nextDouble() * 2 * Math.PI
+            val far = random.nextDouble() * out.coerceAtLeast(1.0)
+            val x = floor(midX + Math.cos(angle) * far).toInt(); val z = floor(midZ + Math.sin(angle) * far).toInt()
+            val top = world.getHighestBlockAt(x, z, org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES)
+            val above = top.getRelative(0, 1, 0)
+            if (!top.type.isSolid || !top.type.isOccluding || above.isLiquid || !above.isPassable || !above.getRelative(0, 1, 0).isPassable) return@repeat
+            if (abs(above.y - level) > SUPPLY_RISE || chests.containsKey(key(above.x, above.y, above.z))) return@repeat
+            return above
+        }
+        return null
+    }
+
+    private fun supplyTick() {
+        val drop = supply ?: return
+        val was = drop.landed
+        if (!drop.step()) {
+            supply = null
+            nextSupply = seconds + game.settings.crystalDelaySeconds()
+            log("the supply drop is gone; the next in ${nextSupply - seconds}s")
+        } else if (!was && drop.landed) say("The Supply Drop has landed at ${drop.at.blockX}, ${drop.at.blockZ}!")
+    }
+
+    private fun supplyLine(): String {
+        val drop = supply
+        return when {
+            drop == null -> ChestRules.clock((nextSupply - time).coerceAtLeast(0.0))
+            drop.landed -> "Landed: ${drop.at.blockX}, ${drop.at.blockZ}"
+            else -> "Falling: ${drop.at.blockX}, ${drop.at.blockZ}"
+        }
+    }
+
+    // ------------------------------------------------------------------ kills, and what the sidebar says
+
+    private val kills = HashMap<UUID, Int>()
+    private val assists = HashMap<UUID, Int>()
+    private val hurtBy = HashMap<UUID, Set<UUID>>()
+    /** Seconds into the match, to the quarter second. */
+    private val time: Double get() = steps * STEP_TICKS / 20.0
+
+    override val sidebarTitle: String get() = mode.label.uppercase()
+
+    /**
+     * The sidebar as the user's picture of 2026-12-01 has it (`bot-testing\survival-games-sidebar-mockup.webp`):
+     * how many are alive ("it just says how many people are alive not whos alive"), the viewer's
+     * own kills and assists, when the supply drop comes, and the time until the end starts (the
+     * border of Survival Games, the corruption of Skywars).
+     */
+    override fun sidebar(viewer: Player?): List<Component> {
+        fun head(text: String, color: NamedTextColor) = Component.text(text, color).decoration(TextDecoration.BOLD, true)
+        fun plain(text: String) = Component.text(text, NamedTextColor.WHITE)
+        fun count(label: String, n: Int) = Component.text("$label: ", NamedTextColor.WHITE).append(Component.text(n.toString(), NamedTextColor.GREEN))
+        val lines = ArrayList<Component>()
+        lines += Component.empty()
+        lines += head(if (skywars) "Players" else "Tributes", NamedTextColor.YELLOW)
+        lines += plain("${alive().size} Alive")
+        lines += Component.empty()
+        lines += head("Stats", NamedTextColor.GOLD)
+        lines += count("Kills", kills[viewer?.uniqueId] ?: 0)
+        lines += count("Assists", assists[viewer?.uniqueId] ?: 0)
+        lines += Component.empty()
+        if (supplied) {
+            lines += head("Supply Drop", NamedTextColor.RED)
+            lines += plain(supplyLine())
+            lines += Component.empty()
+        }
+        lines += head(if (skywars) "Corruption" else "Border", NamedTextColor.YELLOW)
+        lines += plain(endLine())
+        lines += Component.empty()
+        return lines
+    }
+
+    private fun endLine(): String {
+        if (skywars) {
+            val from = ChestRules.corruptFrom(duelFrom)
+            val c = corruption
+            return when {
+                time + hurried < from -> ChestRules.clock(from - time - hurried)
+                c == null || c.finished -> "The middle is left"
+                else -> "${c.reach.toInt()} blocks left"
+            }
+        }
+        return if (time + hurried < ChestRules.BORDER_HOLDS) ChestRules.clock(ChestRules.BORDER_HOLDS - time - hurried) else "${world.worldBorder.size.toInt()} blocks wide"
+    }
+
     /** The chests that still have something in them (a test opens one). */
-    fun fullChests(): List<Block> = chests.values.filter { it.loot.isNotEmpty() }.map { world.getBlockAt(it.x, it.y, it.z) }
+    fun fullChests(): List<Block> = chests.values.filter { !it.empty }.map { world.getBlockAt(it.x, it.y, it.z) }
+
+    /** For a test: what is in every chest, as counts of each thing, and how many things each chest holds. */
+    fun lootCensus(): Pair<Map<String, Int>, List<Int>> {
+        val kinds = java.util.TreeMap<String, Int>()
+        val sizes = ArrayList<Int>()
+        for (chest in chests.values) {
+            val stacks = chest.inventory.contents.filterNotNull().filter { !it.type.isAir }
+            sizes += stacks.size
+            for (stack in stacks) kinds.merge(ChestLoot.of(stack)?.id ?: stack.type.name.lowercase(), 1, Int::plus)
+        }
+        return kinds to sizes
+    }
+
+    /** For a test: [player] may use a special item again at once. */
+    fun testRest(player: Player) = play.rest(player)
+
+    /** For a test: what happens late in a match happens now. */
+    fun testHurry(what: String): String = when (what.lowercase()) {
+        "supply" -> { supply?.close(); supply = null; nextSupply = 0; if (supplied) "the supply drop comes down at the next second" else "there are no supply drops: Smash Crystals are off" }
+        "corrupt" -> if (skywars) { hurried = ChestRules.corruptFrom(duelFrom) - seconds; "the corruption starts at the next second" } else "that is Skywars'"
+        "border" -> if (!skywars) { hurried = ChestRules.BORDER_HOLDS - seconds; "the border starts in at the next second" } else "that is Survival Games'"
+        else -> "say supply, corrupt or border"
+    }
+
+    /** Seconds a test has put the clock of the border, or of the corruption, forward by. */
+    private var hurried = 0
 
     /** For the log: who is left, what is left in the chests, how wide the border is. */
-    fun status(): String = "${alive().size} alive of ${fighters().size}; ${seconds}s in; chests with something in them ${chests.values.count { it.loot.isNotEmpty() }} of ${chests.size}; " +
+    fun status(): String = "${alive().size} alive of ${fighters().size}; ${seconds}s in; chests with something in them ${chests.values.count { !it.empty }} of ${chests.size}; " +
         chestsDrawn().let { (drawn, loaded) -> "chests drawn $drawn of the $loaded loaded; " } +
         "border ${world.worldBorder.size.toInt()}; bridges being built ${bridges.size}; running from the middle ${runners.size}; blocks held " +
         alive().filter { blocksOf(it) > 0 }.joinToString(" ") { "${BotManager.displayNameOf(it)}=${blocksOf(it)}" }
 
-    /** A bot beside a chest takes what it can use out of it: the blocks, and an item if its hands are free. */
+    /** A bot beside a chest takes what it can use out of it ([wants]), and picks up what lies about where somebody fell. */
     private fun lootNear(bot: Player) {
         val at = bot.location
         val mine = seen.getOrPut(bot.uniqueId) { HashSet() }
         for (chest in chests.values) {
-            if (chest in mine || (chest.loot.isEmpty() && !noLoot)) continue
+            if (chest in mine || (chest.empty && !noLoot)) continue
             if (abs(chest.x + .5 - at.x) > REACH || abs(chest.z + .5 - at.z) > REACH || abs(chest.y - at.y) > REACH) continue
             mine += chest
-            var took = 0
-            for (loot in chest.loot.toList()) if (!loot.pearl && take(bot, chest, loot)) took++
-            if (took > 0) { world.playSound(chest.centre(world), Sound.BLOCK_CHEST_OPEN, 0.6f, 1f); bot.swingMainHand() }
-            log("${BotManager.displayNameOf(bot)} opened the chest at ${chest.x} ${chest.y} ${chest.z}: took $took, left ${chest.loot.size}; blocks ${blocksOf(bot)}")
+            val took = ArrayList<String>()
+            for (slot in 0 until chest.inventory.size) {
+                val item = chest.inventory.getItem(slot)?.takeIf { !it.type.isAir } ?: continue
+                if (!wants(bot, item)) continue
+                took += (ChestLoot.of(item)?.id ?: item.type.name.lowercase()) + if (item.amount > 1) " x${item.amount}" else ""
+                // (What it had on, or had no room for, is left in the chest in its place.)
+                chest.inventory.setItem(slot, absorb(bot, item))
+            }
+            if (took.isNotEmpty()) {
+                lid(chest, true)
+                world.playSound(chest.centre(world), Sound.BLOCK_CHEST_OPEN, 0.6f, 1f); bot.swingMainHand()
+                val shut = chest
+                Bukkit.getScheduler().runTaskLater(plugin, Runnable { if (game.worldManager.getWorld()?.world == world && shut.inventory.viewers.isEmpty()) lid(shut, false) }, 30L)
+            }
+            log("${BotManager.displayNameOf(bot)} opened the chest at ${chest.x} ${chest.y} ${chest.z}: took ${if (took.isEmpty()) "nothing" else took.joinToString(", ")}; " +
+                "left ${chest.inventory.contents.count { it != null && !it.type.isAir }}; blocks ${blocksOf(bot)}")
+        }
+        for (entity in world.getNearbyEntities(at, 1.8, 1.8, 1.8)) {
+            val drop = entity as? org.bukkit.entity.Item ?: continue
+            if (!drop.isValid || drop.pickupDelay > 0 || !wants(bot, drop.itemStack)) continue
+            val back = absorb(bot, drop.itemStack)
+            world.playSound(at, Sound.ENTITY_ITEM_PICKUP, 0.5f, 1.2f)
+            if (back == null) drop.remove() else drop.itemStack = back
+        }
+    }
+
+    // ------------------------------------------------------------------ the bots and what they found
+
+    private val usedAt = HashMap<UUID, Int>()
+    private fun slotOf(bot: Player, which: (LootRules.Loot) -> Boolean): Int? =
+        (0 until bot.inventory.size).firstOrNull { slot -> ChestLoot.of(bot.inventory.getItem(slot))?.let(which) == true }
+    private fun spend(bot: Player, slot: Int) {
+        val item = bot.inventory.getItem(slot) ?: return
+        if (item.amount <= 1) bot.inventory.setItem(slot, null) else { item.amount -= 1; bot.inventory.setItem(slot, item) }
+    }
+
+    /**
+     * A bot uses what it has, as somebody would: eats when its bar is getting low (which is what
+     * the food is for: with something to eat it need not go and find somebody to hit), a golden
+     * apple when it is badly hurt, a Safe Teleport when it is falling with nothing under it, and
+     * the rest on whoever is in reach of them. One thing every couple of seconds.
+     */
+    private fun useItems(bot: Player) {
+        val id = bot.uniqueId
+        if (bot.foodLevel <= EAT_AT) slotOf(bot) { LootRules.food(it.material) > 0 && it.rarity == LootRules.Rarity.COMMON || it == LootRules.Loot.COOKED_BEEF }?.let { slot ->
+            val loot = ChestLoot.of(bot.inventory.getItem(slot))!!
+            spend(bot, slot)
+            bot.foodLevel = (bot.foodLevel + LootRules.food(loot.material)).coerceAtMost(20)
+            world.playSound(bot.location, Sound.ENTITY_GENERIC_EAT, 0.8f, 1f)
+            log("${BotManager.displayNameOf(bot)} ate ${loot.id}: ${bot.foodLevel} points")
+            return
+        }
+        if (steps - (usedAt[id] ?: -100) < USE_EVERY) return
+        val max = bot.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+        if (bot.health < max * 0.45) slotOf(bot) { it == LootRules.Loot.GOLDEN_APPLE || it == LootRules.Loot.ENCHANTED_GOLDEN_APPLE }?.let { slot ->
+            val enchanted = ChestLoot.of(bot.inventory.getItem(slot)) == LootRules.Loot.ENCHANTED_GOLDEN_APPLE
+            spend(bot, slot); usedAt[id] = steps
+            bot.foodLevel = (bot.foodLevel + 4).coerceAtMost(20)
+            play.apple(bot, enchanted)
+            world.playSound(bot.location, Sound.ENTITY_PLAYER_BURP, 0.8f, 1f)
+            log("${BotManager.displayNameOf(bot)} ate a golden apple at ${"%.1f".format(bot.health)} health")
+            return
+        }
+        fun use(loot: LootRules.Loot, aim: org.bukkit.util.Vector? = null, target: Player? = null): Boolean {
+            val slot = slotOf(bot) { it == loot } ?: return false
+            if (!play.use(bot, loot, aim, target)) return false
+            spend(bot, slot); usedAt[id] = steps; bot.swingMainHand()
+            return true
+        }
+        val at = bot.location
+        // Falling, a long way under where it last stood, and nothing below: back to where it stood.
+        val ground = play.safeGround(bot)
+        if (ground != null && !bot.isOnGround && bot.velocity.y < -0.5 && at.y < ground.y - 4 &&
+            (1..24).none { solid(at.blockX, at.blockY - it, at.blockZ) } && use(LootRules.Loot.SAFE_TELEPORT)) return
+        val foe = play.enemies(bot).minByOrNull { it.location.distanceSquared(at) } ?: return
+        val far = foe.location.distance(at)
+        if (far <= CLOSE_USE) { for (loot in CLOSE_ITEMS) if (use(loot)) return }
+        else if (far <= THROW_FAR && bot.hasLineOfSight(foe)) {
+            // Thrown so as to come down where they are: the flat distance at a block a tick, and the arc that goes with it.
+            val flat = hypot(foe.location.x - at.x, foe.location.z - at.z).coerceAtLeast(1.0)
+            val time = flat / THROW_SPEED
+            val rise = (foe.location.y + 0.5 - (at.y + 1.5) + 0.5 * THROW_GRAVITY * time * time) / time
+            val lob = org.bukkit.util.Vector((foe.location.x - at.x) / flat * THROW_SPEED, rise, (foe.location.z - at.z) / flat * THROW_SPEED)
+            if (use(LootRules.Loot.THROWABLE_TNT, lob)) return
+            if (use(LootRules.Loot.FIRE_CHARGE, foe.location.add(0.0, 1.0, 0.0).toVector().subtract(bot.eyeLocation.toVector()).normalize())) return
+            if (far >= MAGNET_FROM && use(LootRules.Loot.MAGNET, target = foe)) return
         }
     }
 
@@ -395,13 +705,34 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     /** For the log: the step at which each bot last said why it is not building. */
     private val digSaid = HashMap<UUID, Int>()
 
+    /** Skywars: the map itself going, from the outside in ([Corruption]). */
+    private var corruption: Corruption? = null
+
+    private fun corrupt(standing: List<Player>) {
+        val going = corruption ?: return
+        // The last two: it does not wait the whole time for them.
+        if (duelFrom < 0 && standing.size <= 2 && fighters().size > 2 && seconds >= ChestRules.DUEL_AFTER) {
+            duelFrom = seconds
+            if (seconds + ChestRules.DUEL_GRACE < ChestRules.CORRUPT_AFTER) say("Two left: the map starts corrupting in ${ChestRules.DUEL_GRACE} seconds!")
+        }
+        val from = ChestRules.corruptFrom(duelFrom)
+        if (seconds + hurried < from || going.finished) return
+        if (!going.started) {
+            say("The map is corrupting from the outside in: get to the middle!")
+            fighters().forEach { it.playSound(it.location, Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.4f) }
+            log("corruption starts ${seconds}s in, from ${corruptOuter.toInt()} blocks out")
+        }
+        val taken = going.shrink(ChestRules.corruptReach(seconds + hurried - from, corruptOuter))
+        if (taken > 0 && seconds % 2 == 0) going.rumble()
+        // A chest that went with its island is no chest any more.
+        chests.values.removeIf { c -> going.taken(c.x + .5, c.z + .5).also { gone -> if (gone) { c.inventory.viewers.toList().forEach { it.closeInventory() }; chestOf.remove(c.inventory) } } }
+        if (BotManager.debug && seconds % 15 == 0) log("corruption: the map stands ${going.reach.toInt()} blocks out, $taken blocks went this second, ${chests.size} chests left")
+    }
+
+    private var corruptOuter = 0.0
+
     private fun border(standing: List<Player>) {
-        // Skywars, the last two: the border starts in at once. Two bots left on islands of their
-        // own with no blocks to build with sat there until it came, five minutes later (hunger
-        // used to end that, and is off here now).
-        if (skywars && duelFrom < 0 && standing.size <= 2 && fighters().size > 2 && seconds >= ChestRules.DUEL_AFTER) duelFrom = seconds
-        val wide = if (skywars) ChestRules.borderAt(seconds, fullBorder, ChestRules.skyHolds(duelFrom), ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END)
-            else ChestRules.borderAt(seconds, fullBorder)
+        val wide = ChestRules.borderAt(seconds + hurried, fullBorder)
         val border = world.worldBorder
         if (wide < border.size - 0.01) {
             if (border.size >= fullBorder - 0.01) {
@@ -433,7 +764,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     }
 
     override fun mayPlace(player: Player, block: Block): Boolean {
+        // A fire lit with flint and steel is a fire in either mode; building is Skywars'.
+        if (block.type == Material.FIRE) return true
         if (!skywars || block.y > buildTop) return false
+        // (Not where the map has gone already.)
+        if (corruption?.taken(block.x + .5, block.z + .5) == true) return false
         val border = world.worldBorder
         return abs(block.x + .5 - border.center.x) < border.size / 2 && abs(block.z + .5 - border.center.z) < border.size / 2
     }
@@ -546,6 +881,15 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             // hunger had ended such a match before anybody saw it.)
             val said = steps - (digSaid[id] ?: -1000) > 80
             if (plans.isNotEmpty()) {
+                // An Ice Bridge is a bridge that takes no blocks: laid over the shortest way there is, if it is short enough for one.
+                val icy = plans.minByOrNull { it.first.first.size }?.first?.takeIf { it.first.size <= LootRules.ICE_LENGTH }
+                val ice = if (icy != null) slotOf(bot) { it == LootRules.Loot.ICE_BRIDGE } else null
+                if (icy != null && ice != null && play.iceOver(icy.first) > 0) {
+                    spend(bot, ice)
+                    bridges[id] = Bridge(icy.first, icy.second, icy.third)
+                    log("${BotManager.displayNameOf(bot)} lays an Ice Bridge of ${icy.first.size} blocks to ${icy.third.x} ${icy.third.y} ${icy.third.z}")
+                    return
+                }
                 val dug = steps % DIG_EVERY != 0 || dig(bot, standing)
                 if (!dug) noBridgeUntil[id] = steps + 40
                 if (said) { digSaid[id] = steps; log("${BotManager.displayNameOf(bot)} has $have blocks and wants ${plans.minOf { ChestRules.blocksFor(it.first.first.size) }} for the shortest of ${plans.size} bridges: ${if (dug) "digging some out of the island" else "nothing here to dig"}") }
@@ -649,11 +993,10 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         // (In the first minute of Survival Games it looks in every chest it comes by, whatever it is holding: it is what everybody is doing.)
         val early = early(bot)
         val rushing = rushing(bot)
-        val carrying = !early && !rushing && bot.inventory.contents.any { ItemService.kind(it)?.let { k -> !k.tool } == true }
         val reach = if (skywars) SKY_CHESTS else if (early) EARLY_CHESTS else GAMES_CHESTS
         // (Whoever ran from the middle does not go back to its chests while that minute lasts: the
         // nearest chest it had not looked in was one of those, and it walked back into the fight it had left.)
-        val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || c.loot.any { it.blocks != null || (it.item != null && !carrying) }) &&
+        val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || !c.empty) &&
             abs(c.y - at.y) < CHEST_RISE && hypot(c.x + .5 - at.x, c.z + .5 - at.z) < reach &&
             (!early || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
         if (near.isEmpty()) return null
@@ -670,9 +1013,16 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (maxOf(abs(at.x - border.center.x), abs(at.z - border.center.z)) > border.size / 2 - BORDER_KEEP && border.size < fullBorder - 1)
             return BotGoal(middle(), border.size / 2 - BORDER_KEEP - 2, "inside the border")
         bridges[bot.uniqueId]?.let { b -> return BotGoal(Location(world, b.standOn.x + .5, b.standOn.y + 1.0, b.standOn.z + .5), 0.45, "bridge") }
+        // Skywars, with the map going: off whatever is about to go, towards the middle, as far as there is ground to walk on.
+        corruption?.takeIf { it.started && hypot(at.x - midX, at.z - midZ) > it.reach - CORRUPT_KEEP }?.let {
+            return BotGoal(middle(), maxOf(it.reach - CORRUPT_KEEP - 2, 3.0), "inside the corruption")
+        }
         runners[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", urgent = true) }
         // (Hungry: no chest is worth the walk now. With nothing the mode wants of it, it goes for whoever it knows of, or looks at its compass.)
         if (hungry(bot)) return null
+        // A supply drop near enough to get to is what everybody near it goes for: a Smash Crystal is in it.
+        supply?.takeIf { bot.uniqueId !in noSupply && !early(bot) && it.at.distanceSquared(at) < SUPPLY_PULL * SUPPLY_PULL &&
+            !dev.betrix.superSmashMobsBrawl.smash.SmashService.hasStar(bot) }?.let { return BotGoal(it.at.clone(), REACH - 1.0, "supply") }
         chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot)) }
         return null
     }
@@ -696,20 +1046,25 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
                 if (next == null) chestGoals.remove(bot.uniqueId) else chestGoals[bot.uniqueId] = next
             }
         } else if (goal.key == "bridge") bridges.remove(bot.uniqueId)
+        else if (goal.key == "supply") noSupply += bot.uniqueId
     }
 
     override fun intro(): List<String> = if (skywars) listOf(
         "${game.allPlayers().size} players, one life each, no double jump",
         "Loot the chests and build across with blocks",
-        "The border closes in after ${ChestRules.SKY_BORDER_HOLDS / 60} minutes, or on the last two",
+        "The map corrupts from the outside in after ${ChestRules.CORRUPT_AFTER} seconds",
     ) else listOf(
         "${game.allPlayers().size} players, one life each, no double jump",
         "Loot the chests all over the map",
-        "The border closes in after ${ChestRules.BORDER_HOLDS / 60} minutes",
+        "The border closes in after ${ChestRules.BORDER_HOLDS} seconds",
     )
 
     override fun teardown() {
         super<Manageable>.teardown()
+        if (::play.isInitialized) play.teardown()
+        supply?.close(); supply = null
+        chests.values.forEach { c -> c.inventory.viewers.toList().forEach { it.closeInventory() } }
+        chestOf.clear(); corruption = null; noSupply.clear(); usedAt.clear(); kills.clear(); assists.clear(); hurtBy.clear()
         chests.clear(); seen.clear(); bridges.clear(); noBridgeUntil.clear(); badLands.clear(); islands.clear(); chestGoals.clear(); runners.clear(); rushers.clear(); startedAt.clear(); earlyUntil.clear(); walks.clear(); huntAt.clear(); hunting.clear()
     }
 
@@ -760,7 +1115,31 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         /** How far over the highest place to start blocks may be put. */
         const val BUILD_ROOM = 24
         val BUILDING = NamespacedKey("ssm", "building_block")
-        private val BLOCKS = listOf(Material.OAK_PLANKS, Material.COBBLESTONE)
+        private val BLOCKS = listOf(LootRules.Loot.OAK_PLANKS, LootRules.Loot.COBBLESTONE)
+        /** A bot with food eats when its bar is down to this (above where one without goes hunting: [ChestRules.HUNT_TO]). */
+        const val EAT_AT = 12
+        /** Steps (a quarter second each) between two things a bot uses. */
+        const val USE_EVERY = 8
+        /** Within this of somebody a bot uses what works at arm's length; out to [THROW_FAR] what is thrown; a Magnet from [MAGNET_FROM]. */
+        const val CLOSE_USE = 4.5
+        const val THROW_FAR = 15.0
+        const val MAGNET_FROM = 7.0
+        private val CLOSE_ITEMS = listOf(LootRules.Loot.INFERNO_STAFF, LootRules.Loot.POCKET_TORNADO, LootRules.Loot.REVERSE_MAGNET)
+        /** How a TNT flies: blocks a tick along where it was thrown, and what gravity takes off its rise every tick. */
+        const val THROW_SPEED = 1.05
+        const val THROW_GRAVITY = 0.045
+        /** How far from the middle a supply drop may land (Skywars: on the middle island), how far above or below the places to start, and how far off a bot goes for one. */
+        const val SUPPLY_SKY = 9.0
+        const val SUPPLY_GAMES = 45.0
+        const val SUPPLY_RISE = 14.0
+        const val SUPPLY_PULL = 70.0
+        /** The most places to stand that are looked through for one to land a supply drop on. */
+        const val SUPPLY_NODES = 2500
+        /** Blocks beyond the furthest island that the corruption starts from, and how far inside what is left a bot keeps. */
+        const val CORRUPT_MARGIN = 14.0
+        const val CORRUPT_KEEP = 9.0
+        /** Whoever hurt somebody within this long of their death and did not kill them assisted. */
+        const val ASSIST_MS = 10_000L
         /** Blocks that are not broken whatever the mode: what holds loot or has a use of its own. */
         private val KEPT = setOf(Material.CHEST, Material.TRAPPED_CHEST, Material.ENDER_CHEST, Material.ENCHANTING_TABLE, Material.BEDROCK, Material.BARRIER)
     }

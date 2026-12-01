@@ -1,5 +1,5 @@
 name: Spire
 size: large
 new map: yes
-icon: stone bricks
+icon: birch planks
 mode: sw

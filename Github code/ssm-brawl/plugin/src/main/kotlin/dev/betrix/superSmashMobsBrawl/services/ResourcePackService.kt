@@ -61,6 +61,13 @@ object ResourcePackService : KoinComponent {
     val REVERSE_EYE_MODEL: Key = Key.key("ssm", "eye_reverse")
     val LAVA_BLOCK_MODEL: Key = Key.key("ssm", "lava_block")
 
+    /** The tools that have a ruby form, and the colour the iron one is drawn through (opaque 0xE8203A). */
+    val RUBY_TOOLS = listOf("sword", "axe", "shovel", "pickaxe", "hoe")
+    const val RUBY_TINT = -1564614
+    /** The ruby model of an iron tool ("IRON_AXE" -> ssm:ruby_axe), or null for anything that has none. */
+    fun rubyModel(material: org.bukkit.Material): Key? =
+        material.name.lowercase().removePrefix("iron_").takeIf { material.name.startsWith("IRON_") && it in RUBY_TOOLS }?.let { Key.key("ssm", "ruby_$it") }
+
     /** Display height of a map picture in the tooltip (GUI pixels). Lore lines are 10 px tall. */
     const val PICTURE_HEIGHT = 80
     const val PICTURE_BLANK_LINES = 8
@@ -74,7 +81,7 @@ object ResourcePackService : KoinComponent {
     /** Said to somebody who said no to the pack. They stay and play without it: nobody is kicked for it any more. */
     private val DECLINED_MESSAGE: Component = Component.text("Pack> ", NamedTextColor.BLUE)
         .append(Component.text("Playing without the resource pack: some pictures and icons will look broken. ", NamedTextColor.GRAY))
-        .append(Component.text("Turn it on in Game Settings > Misc Settings.", NamedTextColor.YELLOW))
+        .append(Component.text("Turn it on with /settings.", NamedTextColor.YELLOW))
     /** And to somebody who asked for it in the menu while their client refuses every server's pack. */
     private val REFUSED_MESSAGE: Component = Component.text("Pack> ", NamedTextColor.BLUE)
         .append(Component.text("Your game said no to the pack. ", NamedTextColor.GRAY))
@@ -214,7 +221,7 @@ object ResourcePackService : KoinComponent {
                 .packs(info)
                 .required(false)
                 .replace(true)
-                .prompt(Component.text("Map pictures, menu icons and classic scoreboard spacing. You can play without it, and turn it on later in Game Settings.", NamedTextColor.GOLD))
+                .prompt(Component.text("Map pictures, menu icons and classic scoreboard spacing. You can play without it, and turn it on later with /settings.", NamedTextColor.GOLD))
                 .build()
         )
     }
@@ -328,6 +335,13 @@ object ResourcePackService : KoinComponent {
         SelectionIcons.assets(files)
         // (After the selected icons: those are made for every item model there is, and these need none.)
         dev.betrix.superSmashMobsBrawl.items.UnseenGear.assets(files)
+
+        // Ruby tools: what an ability tool of a Buffed kit is made of (the user, 2026-12-01: "when
+        // you buff the tools make it ruby colored tools I know thats not a thing in the game but
+        // you have a texture pack"). The game's own iron tool, drawn through a ruby tint: the same
+        // shape in the hand and in the hotbar, and no picture of the game's is copied into the pack.
+        for (tool in RUBY_TOOLS) files["assets/ssm/items/ruby_$tool.json"] =
+            """{"model":{"type":"minecraft:model","model":"minecraft:item/iron_$tool","tints":[{"type":"minecraft:constant","value":$RUBY_TINT}]}}""".toByteArray()
 
         // Deterministic zip (fixed timestamps, sorted entries) so the hash only changes with content.
         val out = ByteArrayOutputStream()

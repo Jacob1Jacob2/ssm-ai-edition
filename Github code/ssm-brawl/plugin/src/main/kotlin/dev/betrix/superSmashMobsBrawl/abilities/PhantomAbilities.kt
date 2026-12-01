@@ -94,7 +94,7 @@ class PhantomFlightAbility(player:Player):ClassicKitAbility("phantom_flight",pla
             if(game?.getState()!=MinigameState.IN_PROGRESS)return@repeatingTask
             if(SmashService.has(player,"phantom:3")) {maintainNightfall();return@repeatingTask}
             clock++
-            if(player.isOnGround && !flying){lastGroundY=player.y;fuel=(fuel+1.2/200).coerceAtMost(1.0)}
+            if(player.isOnGround && !flying){lastGroundY=player.y;fuel=(fuel+1.2/200*modeCharge).coerceAtMost(1.0)}
             if(flying) {
                 if(player.isOnGround && clock>4) {stopFlight()}
                 else {

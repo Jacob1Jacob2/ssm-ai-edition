@@ -3,3 +3,8 @@ size: large
 new map: yes
 icon: terracotta
 mode: dom
+beacon 0 59 0: Fountain
+beacon -60 57 14: Observatory
+beacon 60 57 -14: Shrine
+beacon -14 50 -60: Market
+beacon 14 62 60: Great Hall

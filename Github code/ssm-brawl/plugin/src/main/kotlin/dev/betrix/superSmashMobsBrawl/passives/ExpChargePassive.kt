@@ -63,7 +63,7 @@ class ExpChargePassive(player: Player) : BrawlPassive("exp_charge", player) {
     private fun activate() {
         if (enabled && !player.isDead) {
             val xp = player.exp
-            player.exp = min(xp + expAdd * (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.rechargeMultiplier() ?: 1f), 1.0f)
+            player.exp = min(xp + expAdd * modeCharge.toFloat() * (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.rechargeMultiplier() ?: 1f), 1.0f)
         }
     }
 }

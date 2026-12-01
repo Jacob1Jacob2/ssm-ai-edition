@@ -9,12 +9,14 @@ class EnderTeleportPassive(player: Player) : BrawlPassive("ender_teleport",playe
         super.setup()
         var ticks = 0
         var released = true
+        // Seven seconds of holding sneak; fourteen where the mode slows every bar that fills.
+        val full = (140 / modeCharge).toInt()
         runnables.add(repeatingTask(1) {
             if (dev.betrix.superSmashMobsBrawl.smash.SmashService.ownsXp(player)) return@repeatingTask
             if (!player.isSneaking) { ticks = 0; released = true }
             else if (released) ticks++
-            player.exp = (ticks / 140f).coerceIn(0f,1f)
-            if (ticks < 140 || !released) return@repeatingTask
+            player.exp = (ticks / full.toFloat()).coerceIn(0f,1f)
+            if (ticks < full || !released) return@repeatingTask
             released = false; ticks = 0; player.exp = 0f
             val ray = player.rayTraceBlocks(48.0,FluidCollisionMode.NEVER) ?: return@repeatingTask
             val block = ray.hitBlock ?: return@repeatingTask

@@ -82,12 +82,13 @@ object ScoreboardService : KoinComponent {
         if (boards.isEmpty() && endingBoards.isEmpty()) return
         titleTicks++
         titleFrame = ClassicSidebar.frameAtTick(titleTicks)
-        boards.values.forEach { (game, board) -> updateTitle(board, game.getState() == MinigameState.STARTING) }
+        boards.values.forEach { (game, board) -> updateTitle(board, game.getState() == MinigameState.STARTING, game.modeGame?.sidebarTitle) }
         endingBoards.values.forEach { updateTitle(it.board, false) }
     }
 
-    private fun updateTitle(board: Scoreboard, starting: Boolean) {
-        val heading = if(starting) ClassicSidebar.COUNTDOWN_TITLE else ClassicSidebar.TITLE
+    /** [own] is a mode's own heading (SURVIVAL GAMES, SKYWARS), swept through the same colours as the game's. */
+    private fun updateTitle(board: Scoreboard, starting: Boolean, own: String? = null) {
+        val heading = if(starting) ClassicSidebar.COUNTDOWN_TITLE else own ?: ClassicSidebar.TITLE
         val title = ClassicSidebar.title(ClassicSidebar.frameAtTick(titleTicks, heading), heading)
         val objective = board.getObjective("ssm") ?: return
         if(objective.displayName() != title)objective.displayName(title)
@@ -247,7 +248,7 @@ object ScoreboardService : KoinComponent {
 
     private fun render(game: BrawlMinigame, viewer: Player, board: Scoreboard) {
         val obj = board.getObjective("ssm") ?: return
-        updateTitle(board, game.getState() == MinigameState.STARTING)
+        updateTitle(board, game.getState() == MinigameState.STARTING, game.modeGame?.sidebarTitle)
         val everyone = game.allPlayers()
         if (game.getState() == MinigameState.STARTING) {
             writeLines(board, listOf(Component.empty(), text("Players", NamedTextColor.YELLOW, true),
@@ -255,7 +256,7 @@ object ScoreboardService : KoinComponent {
                 text(FOOTER, NamedTextColor.GOLD).append(text(" ${game.displayCode}", NamedTextColor.DARK_GRAY))))
             return
         }
-        val (lines, top) = matchLines(game, ResourcePackService.hasPack(viewer))
+        val (lines, top) = matchLines(game, ResourcePackService.hasPack(viewer), viewer)
         writeLines(board, lines, top)
     }
 
@@ -266,7 +267,7 @@ object ScoreboardService : KoinComponent {
      * The lines of the sidebar of a match that is on, top to bottom, for a client with or without
      * the pack, and the number the first of them carries (they count down from it, one a line).
      */
-    internal fun matchLines(game: BrawlMinigame, pack: Boolean): Pair<List<Component>, Int> {
+    internal fun matchLines(game: BrawlMinigame, pack: Boolean, viewer: Player? = null): Pair<List<Component>, Int> {
         val everyone = game.allPlayers()
         // The game's settings are whatever its (first) real player picked in the hub.
         val setup = game.settings
@@ -304,9 +305,10 @@ object ScoreboardService : KoinComponent {
         // The four settings one to a line, like the fighters: two to a line made the board twice as wide.
         // One of the other modes may have lines of its own in place of the list of fighters (the
         // user, 2026-11-30: Domination shows both teams' health and whose each beacon is).
-        val own = game.modeGame?.sidebar(null)
-        // (More names than a screen has lines for, the twenty-four of Survival Games: the settings make way.)
-        if (own != null || shape.settings) {
+        // Since 2026-12-01 every one of them has: Skywars and Survival Games say how many are alive
+        // and not who, and none has the settings over it (the user's picture and video have none).
+        val own = game.modeGame?.sidebar(viewer)
+        if (own == null && shape.settings) {
             listOf(items, smash, difficulty, mode).forEach { all += Line(it, EnergyHud.widthOf(it)) }
             all += Line(text(ClassicSidebar.DIVIDER, NamedTextColor.GREEN).let { if (pack) it.append(Component.text("\uEFFF")) else it },
                 EnergyHud.dividerWidth(ClassicSidebar.DIVIDER.length), ResourcePackService.SIDEBAR_DIVIDER_FONT)

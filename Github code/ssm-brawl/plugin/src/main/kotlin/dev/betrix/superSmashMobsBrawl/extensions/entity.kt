@@ -269,6 +269,9 @@ fun Entity.doKnockback(
         knockback *= dev.betrix.superSmashMobsBrawl.utils.ClassicCombat.knockbackScale(
             kit?.getKnockbackMultiplier() ?: 1.0, startingHealth,
             getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0)
+        // Skywars and Survival Games: everybody is thrown a fifth less far (the user, 2026-12-01:
+        // "20% less knockback"). Everybody in a match is in the same mode, so it is taken off here.
+        knockback *= kit?.mode?.knockbackScale ?: 1.0
     }
 
     var trajectory: Vector? = null

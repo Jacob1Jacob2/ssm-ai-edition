@@ -3,3 +3,8 @@ size: large
 new map: yes
 icon: snow block
 mode: dom
+beacon 31 33 40: River Crossing
+beacon 31 52 10: North Peak
+beacon 31 52 70: South Peak
+beacon -22 31 -1: Boathouse
+beacon 83 31 80: Sawmill

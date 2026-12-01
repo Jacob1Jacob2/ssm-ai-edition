@@ -60,7 +60,7 @@ class BarragePassive(player: Player) : BrawlPassive("barrage", player) {
                             dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.form()!=null)) {
                             finishFiring();return@repeatingTask
                         }
-                        if (charge < maxCharge && chargingTicks >= 25 + kotlin.math.ceil(charge * 7.5).toInt()) {
+                        if (charge < maxCharge && chargingTicks * modeCharge >= 25 + kotlin.math.ceil(charge * 7.5).toInt()) {
                             incrementCharge()
                         }
                     }

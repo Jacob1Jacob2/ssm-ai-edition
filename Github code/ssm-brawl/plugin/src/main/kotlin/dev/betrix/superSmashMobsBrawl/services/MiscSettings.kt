@@ -68,6 +68,12 @@ object MiscSettings {
     /** A player's choices: kept out of the public backup (see .gitignore). */
     const val FILE = "misc-settings.properties"
 
+    /** What a player is told in chat when they join: this menu is a command, not a button of Game Settings. */
+    val JOIN_LINE: Component = Component.text("Settings> ", NamedTextColor.BLUE)
+        .append(Component.text("Type ", NamedTextColor.GRAY))
+        .append(Component.text("/settings", NamedTextColor.YELLOW))
+        .append(Component.text(" for Auto L, the resource pack and more.", NamedTextColor.GRAY))
+
     // ------------------------------------------------------------------ the menu
 
     private fun button(material: Material, name: String, on: Boolean, about: String) = ItemStack.of(material).apply {
@@ -102,9 +108,10 @@ object MiscSettings {
             }
             // (The server's, not this player's: who writes the bots' chat, and its word filter. See [BotChatMenu].)
             set(16, BotChatMenu.button(player)) { BotChatMenu.open(player) }
-            set(18, ItemStack.of(Material.ARROW).apply {
-                editMeta { it.displayName(Component.text("Back", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)) }
-            }) { GameSetupService.openMenu(player) }
+            // (It is opened with /settings now, from anywhere: there is no menu to go back to.)
+            set(18, ItemStack.of(Material.REDSTONE_BLOCK).apply {
+                editMeta { it.displayName(Component.text("Close", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)) }
+            }) { player.closeInventory() }
         })
     }
 }

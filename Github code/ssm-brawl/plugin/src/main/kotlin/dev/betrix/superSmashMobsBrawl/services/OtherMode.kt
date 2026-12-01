@@ -39,6 +39,23 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     /** No double jump here, and a Chicken gets two flaps (the user, 2026-11-30: "double jumping would break the gamemode"). */
     val grounded: Boolean get() = this != DOMINATION
 
+    /**
+     * Skywars and Survival Games play every kit weaker than the normal game does (the user,
+     * 2026-12-01: "Cooldowns for sky wars and survival games should be 2x longer and deal 10% less
+     * damage 20% less knockback ... XP bars take 2x longer to charge up"). It is the mode that is
+     * weaker, not the kit: nothing of a kit's own numbers is changed, and the normal game and
+     * Domination are as they were. The gold tool says so in its tooltip ([toolNotes]).
+     */
+    val weakened: Boolean get() = this != DOMINATION
+    val cooldownScale: Double get() = if (weakened) 2.0 else 1.0
+    val damageScale: Double get() = if (weakened) 0.9 else 1.0
+    val knockbackScale: Double get() = if (weakened) 0.8 else 1.0
+    /** How fast an XP bar that fills by itself (or by holding something) fills: half as fast. Not the bars that count something. */
+    val chargeScale: Double get() = if (weakened) 0.5 else 1.0
+
+    /** The lines an ability tool's tooltip ends in here: what the mode does to the kit. */
+    val toolNotes: List<String> get() = if (weakened) listOf("2x cooldown, XP bar fills 2x slower", "-10% damage, -20% knockback") else emptyList()
+
     /** What an ability tool's name ends in here, in gold; nothing in Domination. */
     val toolTag: String? get() = when (this) { SKYWARS -> "[Skywars]"; SURVIVAL_GAMES -> "[Survival Games]"; DOMINATION -> null }
 
@@ -51,5 +68,8 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
          * all of it at 16.
          */
         fun share(picked: Int): Double = (kotlin.math.ln(picked.coerceIn(2, 16).toDouble()) / kotlin.math.ln(2.0)) / 4.0
+
+        /** The same as a whole percentage, for a menu to say: 25, 50, 75 or 100. */
+        fun percent(picked: Int): Int = Math.round(share(picked) * 100).toInt()
     }
 }

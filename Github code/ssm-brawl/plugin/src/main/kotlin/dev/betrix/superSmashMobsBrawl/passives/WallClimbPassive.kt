@@ -21,7 +21,8 @@ class WallClimbPassive(player: Player) : BrawlPassive("wall_climb", player) {
         if (player.isOnGround) chargedDoubleJump = false
         val climbing = player.isSneaking && hasNearbyWall() &&
             System.currentTimeMillis() - lastCooldownTime >= 150L
-        val next = player.exp + if (climbing) -0.005f else if (player.isOnGround) 0.005f else 0f
+        // (Climbing costs what it always did; it is the filling up again that the mode slows.)
+        val next = player.exp + if (climbing) -0.005f else if (player.isOnGround) 0.005f * modeCharge.toFloat() else 0f
         player.exp = when { next < 0.00001f -> 0f; next > 0.99999f -> 1f; else -> next }
         if (!climbing || player.exp <= 0f) return
         player.velocity = Vector(player.velocity.x, metadata.double("wallClimbPower") ?: 0.4, player.velocity.z)

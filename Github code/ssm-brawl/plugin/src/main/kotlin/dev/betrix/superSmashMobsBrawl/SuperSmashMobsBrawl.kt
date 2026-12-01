@@ -141,6 +141,7 @@ class SuperSmashMobsBrawl : SuspendingJavaPlugin(), KoinComponent {
                 .commands(KitCommand())
                 .commands(LeaveCommand())
                 .commands(dev.betrix.superSmashMobsBrawl.commands.LobbyCommand())
+                .commands(dev.betrix.superSmashMobsBrawl.commands.SettingsCommand())
                 .commands(DebugCommand())
                 .commands(ColorsCommand())
                 .commands(ScanMapsCommand())

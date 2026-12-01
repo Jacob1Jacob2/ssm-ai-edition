@@ -179,8 +179,8 @@ class WoolMineAbility(player: Player) : BrawlAbility("wool_mine", player) {
 
         if (inform) {
             setCooldown(
-                System.currentTimeMillis() - (abilityData.cooldown * 1000L).toLong() +
-                    (afterDetonateCooldown * 1000L).toLong()
+                System.currentTimeMillis() - (abilityData.cooldown * 1000L * modeCooldown).toLong() +
+                    (afterDetonateCooldown * 1000L * modeCooldown).toLong()
             )
         }
 

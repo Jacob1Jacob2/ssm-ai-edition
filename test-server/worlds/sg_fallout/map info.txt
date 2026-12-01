@@ -1,5 +1,5 @@
 name: Fallout
 size: large
 new map: yes
-icon: smooth stone
+icon: bricks
 mode: sg

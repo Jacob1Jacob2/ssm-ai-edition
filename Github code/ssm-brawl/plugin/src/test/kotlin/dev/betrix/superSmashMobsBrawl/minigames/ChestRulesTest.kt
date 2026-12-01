@@ -9,24 +9,113 @@ import kotlin.random.Random
 import org.bukkit.Material
 
 class ChestRulesTest : StringSpec({
-    "the quicker items were set to come, the fuller the chests, and none at all with items off" {
-        ChestRules.itemsAChest(false, 3) shouldBe 0.0
-        val steps = listOf(3, 12, 30, 120).map { ChestRules.itemsAChest(true, it) }
-        steps shouldBe steps.sortedDescending()
-        steps.toSet().size shouldBe 4
-        // Random is one of the four, drawn for the match.
-        repeat(20) { (ChestRules.itemsAChest(true, -1, Random(it)) in steps) shouldBe true }
+    "a chest holds what the user said for each item setting, and nothing with items off" {
+        LootRules.chestRange(true, 120) shouldBe 1..2
+        LootRules.chestRange(true, 30) shouldBe 3..4
+        LootRules.chestRange(true, 12) shouldBe 5..8
+        LootRules.chestRange(true, 3) shouldBe 9..12
+        LootRules.chestRange(false, 3) shouldBe 0..0
+        for (seconds in LootRules.INTERVALS) repeat(40) { (LootRules.chestItems(true, seconds, Random(it)) in LootRules.chestRange(true, seconds)) shouldBe true }
+        LootRules.chestItems(false, 3) shouldBe 0
+        // Random is one of the four, drawn once for the match.
+        repeat(20) { (LootRules.interval(-1, Random(it)) in LootRules.INTERVALS) shouldBe true }
+        LootRules.interval(30) shouldBe 30
     }
 
-    "the map's total is what the setting says, and no chest holds more than three" {
-        val counts = ChestRules.spread(60, ChestRules.total(60, 1.25), Random(1))
-        counts.sum() shouldBe 75
-        (counts.max() <= ChestRules.MOST_IN_A_CHEST) shouldBe true
-        // Not the same chests every match.
-        (ChestRules.spread(60, 75, Random(2)).toList() == counts.toList()) shouldBe false
-        // More than the chests can hold is left out; no chests, nothing.
-        ChestRules.spread(2, 50, Random(1)).toList() shouldBe listOf(3, 3)
-        ChestRules.spread(0, 5).size shouldBe 0
+    "the chest items are the user's picture: eight a row, two rows a rarity, the special items along the bottom" {
+        LootRules.Loot.entries.size shouldBe 48
+        LootRules.Rarity.entries.map { it.weight } shouldBe listOf(60, 30, 10)
+        for (rarity in LootRules.Rarity.entries) LootRules.Loot.entries.count { it.rarity == rarity } shouldBe 16
+        // Slot for slot: the first of each row of nine is the rarity's glass (or the way back).
+        LootRules.Loot.DIRT.guideSlot shouldBe 1
+        LootRules.Loot.OAK_PLANKS.guideSlot shouldBe 8
+        LootRules.Loot.CHAINMAIL_HELMET.guideSlot shouldBe 10
+        LootRules.Loot.BOW.guideSlot shouldBe 19
+        LootRules.Loot.GOLDEN_APPLE.guideSlot shouldBe 28
+        LootRules.Loot.SHIELD.guideSlot shouldBe 37
+        LootRules.Loot.TRIDENT.guideSlot shouldBe 46
+        LootRules.Loot.REVERSE_MAGNET.guideSlot shouldBe 53
+        LootRules.Loot.entries.map { it.guideSlot }.toSet().size shouldBe 48
+        (LootRules.Loot.entries.none { it.guideSlot % 9 == 0 }) shouldBe true
+        // The seven special items have the names and words the user gave them.
+        LootRules.Loot.entries.filter { it.kind == LootRules.Kind.SPECIAL }.map { it.title } shouldBe
+            listOf("Ice Bridge", "Throwable TNT", "Safe Teleport", "Inferno Staff", "Pocket Tornado", "Magnet", "Reverse Magnet")
+        LootRules.Loot.SAFE_TELEPORT.text shouldBe "Click to teleport where you were last touching the ground."
+        LootRules.Loot.ICE_BRIDGE.material shouldBe "PACKED_ICE"
+        LootRules.Loot.MAGNET.material shouldBe "IRON_HORSE_ARMOR"
+        LootRules.Loot.REVERSE_MAGNET.material shouldBe "GOLDEN_HORSE_ARMOR"
+        LootRules.Loot.of("pocket_tornado") shouldBe LootRules.Loot.POCKET_TORNADO
+    }
+
+    "six in ten things found are common, three uncommon, one rare; and Survival Games has no blocks or pickaxes" {
+        val random = Random(7)
+        val rolled = List(20_000) { LootRules.roll(true, random) }
+        fun share(r: LootRules.Rarity) = rolled.count { it.rarity == r } / 20_000.0
+        (kotlin.math.abs(share(LootRules.Rarity.COMMON) - 0.6) < 0.02) shouldBe true
+        (kotlin.math.abs(share(LootRules.Rarity.UNCOMMON) - 0.3) < 0.02) shouldBe true
+        (kotlin.math.abs(share(LootRules.Rarity.RARE) - 0.1) < 0.02) shouldBe true
+        rolled.toSet().size shouldBe 48
+        val games = List(5_000) { LootRules.roll(false, random) }
+        games.none { it.skywarsOnly } shouldBe true
+        LootRules.pool(false).none { it.kind == LootRules.Kind.BLOCK || it == LootRules.Loot.IRON_PICKAXE || it == LootRules.Loot.DIAMOND_PICKAXE } shouldBe true
+        // The number on a stack in the picture is about what is found, not exactly.
+        val dirt = (0 until 200).map { LootRules.amount(LootRules.Loot.DIRT, Random(it)) }
+        (dirt.min() >= 12 && dirt.max() <= 20 && dirt.toSet().size > 4) shouldBe true
+        (0 until 50).map { LootRules.amount(LootRules.Loot.ARROWS, Random(it)) }.all { it in 6..10 } shouldBe true
+        LootRules.amount(LootRules.Loot.DIAMOND_SWORD) shouldBe 1
+    }
+
+    "armor is what is worn: a kit's own pieces give the kit's own number, and a found piece changes it" {
+        // (The kits' numbers in kits.yml are exactly what their pieces add up to.)
+        LootRules.armorIcons(listOf("chainmail_helmet", "chainmail_chestplate", "chainmail_leggings", "chainmail_boots")) shouldBe 6.0
+        LootRules.armorIcons(listOf("iron_helmet", "iron_chestplate", "iron_leggings", "diamond_boots")) shouldBe 8.0
+        LootRules.armorIcons(listOf(null, "chainmail_chestplate", "chainmail_leggings", "iron_boots")) shouldBe 5.5
+        LootRules.armorIcons(listOf("DIAMOND_HELMET", "DIAMOND_CHESTPLATE", "DIAMOND_LEGGINGS", "DIAMOND_BOOTS")) shouldBe 10.0
+        LootRules.armorIcons(listOf("LEATHER_HELMET", "LEATHER_CHESTPLATE", "LEATHER_LEGGINGS", "LEATHER_BOOTS")) shouldBe 3.5
+        LootRules.armorIcons(emptyList()) shouldBe 0.0
+        LootRules.armorPoints("AIR") shouldBe 0
+        LootRules.armorPoints("IRON_SWORD") shouldBe 0
+        LootRules.betterArmor("DIAMOND_CHESTPLATE", "CHAINMAIL_CHESTPLATE") shouldBe true
+        LootRules.betterArmor("LEATHER_BOOTS", "IRON_BOOTS") shouldBe false
+        LootRules.betterArmor("LEATHER_HELMET", "AIR") shouldBe true
+        LootRules.armorSlot("IRON_LEGGINGS") shouldBe 2
+        LootRules.armorSlot("IRON_AXE") shouldBe -1
+        // What a Magnet pulls on: iron, chainmail and gold; not leather, not diamond.
+        listOf("IRON_HELMET", "CHAINMAIL_BOOTS", "GOLDEN_LEGGINGS").all { LootRules.metal(it) } shouldBe true
+        listOf("LEATHER_HELMET", "DIAMOND_CHESTPLATE", "IRON_SWORD", null).none { LootRules.metal(it) } shouldBe true
+        (LootRules.magnetPull(4) > LootRules.magnetPull(2) && LootRules.magnetPull(2) > LootRules.magnetPull(0)) shouldBe true
+    }
+
+    "a weapon out of a chest hits as hard as it does, unless the fighter's own hit is harder; a shield halves what comes from in front" {
+        LootRules.hit(5.0, "DIAMOND_SWORD") shouldBe 8.0
+        LootRules.hit(7.0, "IRON_AXE") shouldBe 7.0
+        LootRules.hit(6.0, "STICK") shouldBe 6.0
+        (LootRules.weaponDamage("DIAMOND_SWORD") > LootRules.weaponDamage("IRON_SWORD")) shouldBe true
+        (LootRules.arrowDamage(1.0) > LootRules.arrowDamage(0.2)) shouldBe true
+        LootRules.shielded(10.0, true, 20.0) shouldBe 5.0
+        LootRules.shielded(10.0, true, 150.0) shouldBe 10.0
+        LootRules.shielded(10.0, false, 0.0) shouldBe 10.0
+        // A blast does all of its damage at the middle and none outside its reach.
+        LootRules.blast(0.0, 4.0) shouldBe 1.0
+        LootRules.blast(4.0, 4.0) shouldBe 0.0
+        (LootRules.blast(2.0, 4.0) in 0.5..0.7) shouldBe true
+        // Food is what it is in the game; cooked is better than raw.
+        LootRules.food("COOKED_BEEF") shouldBe 8
+        LootRules.food("BEEF") shouldBe 3
+        LootRules.food("DIRT") shouldBe 0
+    }
+
+    "Skywars and Survival Games play every kit weaker; the normal game and Domination are as they were" {
+        for (mode in listOf(OtherMode.SKYWARS, OtherMode.SURVIVAL_GAMES)) {
+            mode.cooldownScale shouldBe 2.0
+            mode.damageScale shouldBe 0.9
+            mode.knockbackScale shouldBe 0.8
+            mode.chargeScale shouldBe 0.5
+            mode.toolNotes.joinToString(" ").let { (("2x cooldown" in it) && ("-10% damage" in it) && ("-20% knockback" in it)) shouldBe true }
+        }
+        OtherMode.DOMINATION.let { listOf(it.cooldownScale, it.damageScale, it.knockbackScale, it.chargeScale) shouldBe listOf(1.0, 1.0, 1.0, 1.0); it.toolNotes shouldBe emptyList() }
+        // The players picked in Game Settings are a share of the mode, and the menu says which.
+        listOf(2, 4, 8, 16).map { OtherMode.percent(it) } shouldBe listOf(25, 50, 75, 100)
     }
 
     "a bridge always has something underfoot: each block shares a side with the one before" {
@@ -71,14 +160,32 @@ class ChestRulesTest : StringSpec({
         ChestRules.borderAt(100_000, 700.0) shouldBe ChestRules.BORDER_END
         // A map smaller than where the border ends is never made wider.
         ChestRules.borderAt(100_000, 30.0) shouldBe 30.0
-        // Skywars: later, and only down to the middle island.
-        ChestRules.borderAt(200, 190.0, ChestRules.SKY_BORDER_HOLDS, ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe 190.0
-        ChestRules.borderAt(900, 190.0, ChestRules.SKY_BORDER_HOLDS, ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe ChestRules.SKY_BORDER_END
-        // With two left in Skywars it starts in from that second: two bots on islands of their own are not left there five minutes.
-        ChestRules.skyHolds(-1) shouldBe ChestRules.SKY_BORDER_HOLDS
-        ChestRules.skyHolds(116) shouldBe 116
-        ChestRules.skyHolds(400) shouldBe ChestRules.SKY_BORDER_HOLDS
-        ChestRules.borderAt(116 + ChestRules.SKY_BORDER_CLOSES, 190.0, ChestRules.skyHolds(116), ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe ChestRules.SKY_BORDER_END
+        // The timer on the sidebar is the user's five hundred seconds.
+        ChestRules.BORDER_HOLDS shouldBe 500
+    }
+
+    "Skywars ends by the map going from the outside in: after the same five hundred seconds, down to the middle" {
+        ChestRules.CORRUPT_AFTER shouldBe 500
+        ChestRules.corruptFrom(-1) shouldBe 500
+        // With two left it does not wait: half a minute from then (two on islands of their own are not left there eight minutes).
+        ChestRules.corruptFrom(116) shouldBe 116 + ChestRules.DUEL_GRACE
+        ChestRules.corruptFrom(490) shouldBe 500
+        ChestRules.corruptReach(0, 96.0) shouldBe 96.0
+        ChestRules.corruptReach(ChestRules.CORRUPT_SECONDS / 2, 96.0) shouldBe (96.0 + ChestRules.CORRUPT_INNER) / 2
+        ChestRules.corruptReach(ChestRules.CORRUPT_SECONDS, 96.0) shouldBe ChestRules.CORRUPT_INNER
+        ChestRules.corruptReach(100_000, 96.0) shouldBe ChestRules.CORRUPT_INNER
+        // Steadily inwards, never out again.
+        (0..ChestRules.CORRUPT_SECONDS).map { ChestRules.corruptReach(it, 96.0) }.zipWithNext().all { (a, b) -> b <= a } shouldBe true
+        // The middle is what is left to fight on.
+        (ChestRules.CORRUPT_INNER >= 8.0) shouldBe true
+    }
+
+    "the sidebar says a time the way the user's picture does" {
+        ChestRules.clock(162.0) shouldBe "2.7 Minutes"
+        ChestRules.clock(21.2) shouldBe "21.2 Seconds"
+        ChestRules.clock(500.0) shouldBe "8.3 Minutes"
+        ChestRules.clock(59.9) shouldBe "59.9 Seconds"
+        ChestRules.clock(-3.0) shouldBe "0.0 Seconds"
     }
 
     "a runner in Survival Games makes for a chest straight out from where it started, well clear of the ring" {

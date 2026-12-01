@@ -68,7 +68,7 @@ class CorruptedArrowPassive(player: Player) : BrawlPassive("corrupted_arrow", pl
                 finishCharging()
 
                 val newChargeRunnable =
-                    repeatingTask(chargeDelayTicks, chargeRateTicks) {
+                    repeatingTask((chargeDelayTicks / modeCharge).toLong(), (chargeRateTicks / modeCharge).toLong()) {
                         if(!player.isHandRaised || player.inventory.itemInMainHand.type!=Material.BOW) {finishCharging();return@repeatingTask}
                         if (charge < maxCharge) {
                             incrementCharge()

@@ -1,5 +1,5 @@
 name: Tropia
 size: large
 new map: yes
-icon: note block
+icon: jungle leaves
 mode: sg

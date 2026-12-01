@@ -26,7 +26,12 @@ object ModeTools {
         val tag = mode?.toolTag ?: return item
         val golden = gold(item.type)
         val dressed = if (golden == item.type) item else item.withType(golden)
-        dressed.editMeta { meta -> meta.customName()?.let { meta.customName(tagged(it, tag)) } }
+        dressed.editMeta { meta ->
+            meta.customName()?.let { meta.customName(tagged(it, tag)) }
+            // What the mode does to the kit, under the ability's own line (the user, 2026-12-01: "it should say this in the tooltip").
+            if (mode.toolNotes.isNotEmpty()) meta.lore((meta.lore() ?: emptyList()) +
+                mode.toolNotes.map { Component.text(it, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false) })
+        }
         return dressed
     }
 }

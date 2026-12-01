@@ -44,9 +44,11 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
     override val objective = "Hold the beacons to drain the other team!"
     override val respawnSeconds get() = DominationRules.RESPAWN_SECONDS
 
-    /** One beacon: its letter, the middle of the floor over it, its blocks in the order they turn, and whose it is. */
+    /** One beacon: its name ("Aqua Station"; a letter on a map that names none), the middle of the floor over it, its blocks in the order they turn, and whose it is. */
     class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val rule: DominationRules.Point) {
         var announced: TeamSide? = null
+        /** Steps since anybody was last turning it: "is being captured" is said when somebody starts, not at every block. */
+        var quiet = QUIET_STEPS
     }
 
     val health = HashMap<TeamSide, Double>().apply { TeamSide.entries.forEach { put(it, DominationRules.TEAM_HEALTH) } }
@@ -91,7 +93,9 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         val blueHome = middle(first)
         val redHome = middle(second)
 
-        // Beacons are lettered from the Blue base to the Red one.
+        // Beacons go from the Blue base to the Red one. Each has the name its map gives it (the user,
+        // 2026-12-01: "each beacon is supposed to have a name not just A B C D"), or a letter.
+        val named = map.beacons.withIndex().associate { (i, b) -> Triple(b.x.toInt(), b.y.toInt(), b.z.toInt()) to (map.beaconNames.getOrNull(i) ?: "") }
         val along = map.beacons.sortedBy { b -> hypot(b.x - blueHome.first, b.z - blueHome.second) - hypot(b.x - redHome.first, b.z - redHome.second) }
         along.forEachIndexed { index, b ->
             val bx = b.x.toInt(); val by = b.y.toInt(); val bz = b.z.toInt()
@@ -106,7 +110,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             // From the outside in, the glass over the beacon last: the beam is the last to take a colour.
             cells.sortWith(compareByDescending<Block> { maxOf(abs(it.x - bx), abs(it.z - bz)) }.thenBy { it.y }.thenBy { it.x }.thenBy { it.z })
             val floor = if (cells.any { it.y == by + 1 }) by + 2.0 else by + 1.0
-            val beacon = Beacon(('A' + index).toString(), Location(world, bx + .5, floor, bz + .5), cells, DominationRules.Point(cells.size))
+            val name = named[Triple(bx, by, bz)]?.takeIf { it.isNotBlank() } ?: "Beacon ${'A' + index}"
+            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, DominationRules.Point(cells.size))
             cells.forEach { paint(it, null) }
             beacons += beacon
             if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${cells.size} blocks, floor ${floor.toInt()}")
@@ -173,20 +178,38 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             val blue = on.count { game.sideOf(it) == TeamSide.BLUE }
             val red = on.count { game.sideOf(it) == TeamSide.RED }
             val changed = beacon.rule.step(blue, red, seconds)
+            // All of this is as the user's video of 2026-12-01 has it (Domination on the server these
+            // kits come from): a block that turns breaks into bits of its new colour, somebody starting
+            // on a point is said in chat, and a point taken is a line across the screen and a firework.
             for (i in changed) {
-                paint(beacon.blocks[i], beacon.rule.cells[i])
-                world.playSound(beacon.blocks[i].location, Sound.BLOCK_NOTE_BLOCK_HAT, 0.5f, 1.4f)
+                val to = beacon.rule.cells[i]
+                paint(beacon.blocks[i], to)
+                world.playEffect(beacon.blocks[i].location, org.bukkit.Effect.STEP_SOUND,
+                    when (to) { TeamSide.RED -> Material.REDSTONE_BLOCK; TeamSide.BLUE -> Material.LAPIS_BLOCK; null -> Material.WHITE_WOOL })
             }
+            val taking = beacon.rule.taking
+            if (taking != null && changed.isNotEmpty()) {
+                if (beacon.quiet >= QUIET_STEPS) {
+                    val line = Component.text("${beacon.name} is being captured...", NamedTextColor.WHITE).decoration(TextDecoration.BOLD, true)
+                    fighters().forEach { it.sendMessage(line) }
+                    if (BotManager.debug) plugin.logger.info("[dom] ${beacon.name} is being captured by ${taking.label}")
+                }
+                beacon.quiet = 0
+            } else beacon.quiet++
             val owner = beacon.rule.owner
             if (owner != beacon.announced) {
                 val lost = beacon.announced
                 beacon.announced = owner
                 if (owner != null) {
-                    say(Component.text(owner.label, owner.color).append(Component.text(" captured Beacon ${beacon.name}!", NamedTextColor.WHITE)))
-                    fighters().forEach { it.playSound(it.location, Sound.BLOCK_BEACON_ACTIVATE, 0.8f, if (game.sideOf(it) == owner) 1.3f else 0.7f) }
+                    val line = Component.text("${owner.label.substringBefore(' ')} captured ${beacon.name}", owner.color)
+                    val title = Title.title(Component.empty(), line, Title.Times.times(Duration.ofMillis(250), Duration.ofSeconds(2), Duration.ofMillis(250)))
+                    fighters().forEach { it.showTitle(title); it.playSound(it.location, Sound.BLOCK_BEACON_ACTIVATE, 0.8f, if (game.sideOf(it) == owner) 1.3f else 0.7f) }
+                    dev.betrix.superSmashMobsBrawl.utils.ClassicEffects.fireworkBurst(beacon.centre.clone().add(0.0, 2.5, 0.0),
+                        if (owner == TeamSide.RED) org.bukkit.Color.RED else org.bukkit.Color.BLUE)
+                    if (BotManager.debug) plugin.logger.info("[dom] ${owner.label} captured ${beacon.name}")
                 } else if (lost != null) {
-                    say(Component.text(lost.label, lost.color).append(Component.text(" lost Beacon ${beacon.name}!", NamedTextColor.WHITE)))
                     fighters().forEach { it.playSound(it.location, Sound.BLOCK_BEACON_DEACTIVATE, 0.8f, 1f) }
+                    if (BotManager.debug) plugin.logger.info("[dom] ${lost.label} lost ${beacon.name}")
                 }
             }
         }
@@ -329,24 +352,29 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
 
     // ------------------------------------------------------------------ what is shown
 
+    /**
+     * The sidebar as the user's video of 2026-12-01 has it: what the match is played to, each
+     * team's name with its number under it (here the health it has left), and the points by name,
+     * each in the colour of the team that holds it and white while nobody does. One that somebody
+     * is turning blinks between what it is and their colour.
+     */
     override fun sidebar(viewer: Player?): List<Component> {
-        fun plain(text: String, color: NamedTextColor, bold: Boolean = false) = Component.text(text, color).decoration(TextDecoration.BOLD, bold)
+        fun plain(text: String, color: NamedTextColor) = Component.text(text, color)
         val lines = ArrayList<Component>()
-        for (side in TeamSide.entries) lines += plain("${side.label}: ", side.color, true)
-            .append(plain(DominationRules.healthText(health.getValue(side)), if (health.getValue(side) > 0.0) NamedTextColor.WHITE else NamedTextColor.DARK_GRAY))
-        lines += plain("Beacons", NamedTextColor.YELLOW, true)
-        for (b in beacons) {
-            val owner = b.rule.owner
-            // What the platform looks like: whose colour is on it and how much of it, or that both teams are standing on it.
-            val shown = TeamSide.entries.firstOrNull { b.rule.held(it) > 0 }
-            val state = when {
-                b.rule.contested -> plain("Contested", NamedTextColor.GOLD)
-                shown == null -> plain("Neutral", NamedTextColor.GRAY)
-                b.rule.held(shown) == b.rule.size -> plain(shown.label.substringBefore(' '), shown.color)
-                else -> plain("${shown.label.substringBefore(' ')} ${(b.rule.share(shown) * 100).toInt()}%", shown.color)
-            }
-            lines += plain("${b.name} ", owner?.color ?: NamedTextColor.WHITE, true).append(state)
+        lines += plain("First to 0 loses", NamedTextColor.WHITE)
+        for (side in listOf(TeamSide.RED, TeamSide.BLUE)) {
+            lines += Component.empty()
+            lines += plain(side.label, if (side == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED)
+            lines += plain(kotlin.math.ceil(health.getValue(side).coerceAtLeast(0.0)).toInt().toString(), if (health.getValue(side) > 0.0) NamedTextColor.WHITE else NamedTextColor.DARK_GRAY)
         }
+        lines += Component.empty()
+        val blink = (ticks / 10) % 2 == 0L
+        for (b in beacons) {
+            val held = b.rule.owner?.let { if (it == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED } ?: NamedTextColor.WHITE
+            val taking = b.rule.taking?.let { if (it == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED }
+            lines += plain(b.name, if (taking != null && blink) taking else held)
+        }
+        lines += Component.empty()
         return lines
     }
 
@@ -371,5 +399,7 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         const val PLATFORM_REACH = 2.8
         /** Somebody of the other side this near a beacon is at it. */
         const val FOE_NEAR = 12.0
+        /** Steps (a quarter second each) with nobody turning a point after which the next to start on it is news. */
+        const val QUIET_STEPS = 12
     }
 }

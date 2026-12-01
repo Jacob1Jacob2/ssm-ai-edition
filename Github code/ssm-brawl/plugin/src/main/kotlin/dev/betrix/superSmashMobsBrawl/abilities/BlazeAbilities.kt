@@ -25,7 +25,7 @@ class InfernoAbility(player: Player) : ClassicKitAbility("inferno", player) {
         if (borrowed == null) player.addPotionEffect(PotionEffect(PotionEffectType.SPEED, Int.MAX_VALUE, 0, false, false))
         runnables.add(repeatingTask(1) {
             if (game?.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) return@repeatingTask
-            val regen = metadata.double("energyRegenPerTick") ?: 0.025
+            val regen = (metadata.double("energyRegenPerTick") ?: 0.025) * modeCharge
             val empowered = dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"blaze:2") &&
                 ((ownerKit?.getAbility("firefly") as? FireflyAbility)?.isFlyingNow() == true ||
                     dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.powers?.get("blaze:1")?.active == true)

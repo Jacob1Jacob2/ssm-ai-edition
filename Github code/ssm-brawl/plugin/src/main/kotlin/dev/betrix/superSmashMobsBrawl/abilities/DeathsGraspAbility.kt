@@ -166,8 +166,9 @@ class DeathsGraspAbility(player: Player) : BrawlAbility("deaths_grasp", player) 
             }
         )
 
-        setCooldown(System.currentTimeMillis() - (abilityData.cooldown * 1000L).toLong() +
-            (rechargeTime * 1000L).toLong())
+        // (Both halves by what the mode does to cooldowns: in the normal game that is times one.)
+        setCooldown(System.currentTimeMillis() - (abilityData.cooldown * 1000L * modeCooldown).toLong() +
+            (rechargeTime * 1000L * modeCooldown).toLong())
     }
 
     private fun handleArrowDamageMultiplier(event: BrawlDamageEvent) {

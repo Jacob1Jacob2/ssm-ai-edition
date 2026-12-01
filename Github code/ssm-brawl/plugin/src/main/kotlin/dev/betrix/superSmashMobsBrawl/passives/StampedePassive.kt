@@ -13,7 +13,7 @@ import org.bukkit.potion.PotionEffectType
 
 class StampedePassive(player: Player) : BrawlPassive("stampede", player) {
 
-    private val stackIncreaseTimeMs get() = ((metadata.long("stackIncreaseTimeMs") ?: 3000) / if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"cow:0")) 1.5 else 1.0).toLong()
+    private val stackIncreaseTimeMs get() = ((metadata.long("stackIncreaseTimeMs") ?: 3000) / modeCharge / if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"cow:0")) 1.5 else 1.0).toLong()
     private val maxStacks = metadata.int("maxStacks") ?: 3
     private val stopSprintDamage = metadata.int("stopSprintDamage") ?: 3
 

@@ -98,12 +98,15 @@ object OtherGamemodes : KoinComponent {
      * picture, for as long as a map is not installed yet: its block is there, dark.
      */
     private val PLANNED: Map<OtherMode, List<Pair<String, Material>>> = mapOf(
-        OtherMode.DOMINATION to listOf("Civilization" to Material.TERRACOTTA, "Gulley Revamp" to Material.GRASS_BLOCK, "Old Village" to Material.MYCELIUM,
+        // (Six of these are the user's corrections of 2026-12-01 to what I had read off the picture:
+        // Old Village jungle planks, Roots stone, Spire birch planks, Fallout bricks, Riverton Castle
+        // stone bricks, Tropia jungle leaves. A map's own "map info.txt" says the same.)
+        OtherMode.DOMINATION to listOf("Civilization" to Material.TERRACOTTA, "Gulley Revamp" to Material.GRASS_BLOCK, "Old Village" to Material.JUNGLE_PLANKS,
             "Pyramid Remastered" to Material.SANDSTONE, "Twin Peaks Extreme" to Material.SNOW_BLOCK),
         OtherMode.SKYWARS to listOf("Aztec" to Material.POLISHED_ANDESITE, "Domes" to Material.QUARTZ_BLOCK, "Refuge" to Material.DARK_PRISMARINE,
-            "Roots" to Material.COBBLESTONE, "Spire" to Material.STONE_BRICKS),
-        OtherMode.SURVIVAL_GAMES to listOf("Aztec Islands" to Material.LAVA, "Fallout" to Material.SMOOTH_STONE, "Riverton Castle" to Material.BRICKS,
-            "Shattered Kingdom" to Material.OAK_PLANKS, "Tropia" to Material.NOTE_BLOCK),
+            "Roots" to Material.STONE, "Spire" to Material.BIRCH_PLANKS),
+        OtherMode.SURVIVAL_GAMES to listOf("Aztec Islands" to Material.LAVA, "Fallout" to Material.BRICKS, "Riverton Castle" to Material.STONE_BRICKS,
+            "Shattered Kingdom" to Material.OAK_PLANKS, "Tropia" to Material.JUNGLE_LEAVES),
     )
 
     private fun plain(text: String, color: NamedTextColor) = Component.text(text, color).decoration(TextDecoration.ITALIC, false)
@@ -155,8 +158,13 @@ object OtherGamemodes : KoinComponent {
                     }
                     continue
                 }
+                // (How many will play, and that it is the Players row of Game Settings that says so.)
+                val sized = GameSetupService.setupOf(player).let { s ->
+                    if (s.playersRandom) listOf(plain("Players: 25% to 100% of ${mode.players}", NamedTextColor.YELLOW))
+                    else listOf(plain("Players: ${mode.playersFor(s.players)} of ${mode.players} (${OtherMode.percent(s.players)}%)", NamedTextColor.YELLOW))
+                } + gray("Set by Players in Game Settings")
                 set(row + MODE_COLUMN, item(mode.icon, mode.label, NamedTextColor.AQUA,
-                    mode.about.map(::gray) + footer(current, "Selected", "Click to select"), current)) { pick(player, mode, choice.maps[mode]) }
+                    mode.about.map(::gray) + sized + footer(current, "Selected", "Click to select"), current)) { pick(player, mode, choice.maps[mode]) }
                 set(row + RANDOM_COLUMN, randomItem("Random Map", NamedTextColor.LIGHT_PURPLE,
                     listOf(gray("Any ${mode.label} map")) + footer(current && picked == null, "Chosen", "Click to choose"), current && picked == null)) { pick(player, mode, null) }
                 maps.forEachIndexed { index, map ->

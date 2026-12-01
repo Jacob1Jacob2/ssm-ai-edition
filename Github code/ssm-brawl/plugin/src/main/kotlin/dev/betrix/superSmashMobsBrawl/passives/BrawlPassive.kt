@@ -28,6 +28,14 @@ abstract class BrawlPassive(val id: String, val player: Player) : Manageable(), 
         return@lazy minigame.minigameDef
     }
 
+    /**
+     * How fast an XP bar that fills by itself, or by holding something, fills in this match: half
+     * as fast in Skywars and Survival Games (the user, 2026-12-01: "XP bars take 2x longer to
+     * charge up execpt for ones that represent something like magma cube kills"), as it always
+     * was anywhere else. A bar that counts something (kills, stacks, shield) is not touched.
+     */
+    protected val modeCharge: Double by lazy { minigameService.getMinigameForPlayer(player)?.mode?.chargeScale ?: 1.0 }
+
     protected val kitData by lazy {
         val kitId = kitService.getKitForPlayer(player)?.id ?: return@lazy null
 

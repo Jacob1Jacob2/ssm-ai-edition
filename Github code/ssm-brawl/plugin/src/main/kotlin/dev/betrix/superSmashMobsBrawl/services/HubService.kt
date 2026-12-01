@@ -163,6 +163,12 @@ object HubService : KoinComponent {
             }
             giveHubPassives(player)
             if (!dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player)) LobbyService.announce(player)
+            // Their own settings are a command now, not a button of Game Settings: said at every join,
+            // a moment after the lines everybody gets, so that it is the last thing on the screen.
+            if (!dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player)) {
+                val joined = player
+                plugin.server.scheduler.runTaskLater(plugin, Runnable { if (joined.isOnline) joined.sendMessage(MiscSettings.JOIN_LINE) }, 40L)
+            }
             if (!dev.betrix.superSmashMobsBrawl.bots.BotManager.isBot(player)) {
                 val message = lang.t("messages.players.joinServer") { "playerName" to player.name }
                 plugin.server.onlinePlayers.filter { LobbyService.sameChannel(player.uniqueId, it.uniqueId) }.forEach { it.sendMessage(message) }

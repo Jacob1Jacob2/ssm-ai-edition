@@ -30,7 +30,7 @@ import org.koin.core.component.inject
  *
  * A kit with anything better than normal is Buffed: it plays, but its wins and kills stay off the
  * leaderboard. A kit that is only worse is Nerfed: it still counts. The tool of a changed ability
- * turns to wood (better) or gold (worse) and says so in its name; that is looks only. Bots always
+ * turns to ruby (better) or gold (worse) and says so in its name; that is looks only. Bots always
  * play the normal kit.
  */
 object KitStatsService : KoinComponent {
@@ -126,7 +126,7 @@ object KitStatsService : KoinComponent {
     }
 
     /**
-     * Shows on the ability tool that the kit is not the normal one: wood for Buffed, gold for
+     * Shows on the ability tool that the kit is not the normal one: ruby for Buffed, gold for
      * Nerfed, and the word at the end of the tooltip. Only the look changes; damage and cooldowns
      * come from the kit, never from the tool.
      */
@@ -135,11 +135,23 @@ object KitStatsService : KoinComponent {
         val kit = data.getKit(kitId) ?: return item
         // Each tool answers for its own cooldown; the first one also for the stats of the whole kit.
         val verdict = statsOf(player.uniqueId, kit).toolVerdict(base(kit), abilityId, kit.abilities.firstOrNull()?.id == abilityId)
+        return look(item, verdict, ResourcePackService.hasPack(player))
+    }
+
+    /** [item] as the tool of a kit with this [verdict], for a player with the resource pack ([pack]) or without. */
+    fun look(item: ItemStack, verdict: KitVerdict, pack: Boolean): ItemStack {
         if (verdict == KitVerdict.NORMAL) return item
         val buffed = verdict == KitVerdict.BUFFED
         val tag = plain("[${verdict.label}]", if (buffed) NamedTextColor.RED else NamedTextColor.GOLD)
-        val tool = TOOL.matchEntire(item.type.name)?.let { Material.matchMaterial((if (buffed) "WOODEN_" else "GOLDEN_") + it.groupValues[1]) }
+        // Gold is a weaker tool wherever it is seen (a Nerfed kit, and every kit in Skywars and
+        // Survival Games); a Buffed kit's is ruby, which the resource pack draws on the iron tool.
+        // (It was wood until 2026-12-01, and still is for somebody playing without the pack, who
+        // would see a missing model.)
+        val ruby = if (buffed && pack) TOOL.matchEntire(item.type.name)
+            ?.let { Material.matchMaterial("IRON_" + it.groupValues[1]) }?.let { iron -> ResourcePackService.rubyModel(iron)?.let { iron to it } } else null
+        val tool = ruby?.first ?: TOOL.matchEntire(item.type.name)?.let { Material.matchMaterial((if (buffed) "WOODEN_" else "GOLDEN_") + it.groupValues[1]) }
         return (if (tool != null) item.withType(tool) else item.clone()).apply {
+            ruby?.let { setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, it.second) }
             editMeta { meta ->
                 // The name is what shows above the hotbar when the tool is selected.
                 meta.customName()?.let { name -> meta.customName(name.append(Component.text(" ")).append(tag)) }
@@ -165,7 +177,7 @@ object KitStatsService : KoinComponent {
             org.bukkit.attribute.AttributeModifier(ARMOR_KEY, bonus * 2, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER))
     }
 
-    /** The tools a player carries around the lobby show the same wood or gold as in a match. */
+    /** The tools a player carries around the lobby show the same ruby or gold as in a match. */
     private fun refreshPreview(player: Player) {
         if (minigames.isPlayerInMinigame(player) || KitService.isRandomSelected(player)) return
         if (player.inventory.contents.none { KitPresentation.isPreview(it) }) return

@@ -51,6 +51,8 @@ data class GameMapDef(
     val mode: String = "",
     /** Domination: the beacons to capture (the beacon block itself; its platform is one above). */
     val beacons: List<SpawnPoint> = emptyList(),
+    /** Domination: what each of [beacons] is called, in the same order ("map info.txt": `beacon x y z: Name`); blank for one with no name. */
+    val beaconNames: List<String> = emptyList(),
     /** Domination: where a villager stands with whom the kit can be changed. */
     val kitSpots: List<SpawnPoint> = emptyList(),
     /** Skywars and Survival Games: every chest of the map (the block). */

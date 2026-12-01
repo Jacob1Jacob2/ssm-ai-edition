@@ -1,6 +1,5 @@
 package dev.betrix.superSmashMobsBrawl.minigames
 
-import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -13,51 +12,19 @@ import kotlin.random.Random
  * The quicker the items were set to come, the fuller the chests.
  */
 object ChestRules {
-    /** No chest holds more of the arena's items than this. */
-    const val MOST_IN_A_CHEST = 3
+    // (What is in a chest, and how much of it, is [LootRules]: the arena's own items were in them
+    // until 2026-12-01, a handful to a map, and the user found "hardly any items in there".)
 
-    /**
-     * The arena's items a chest holds on average, for the item interval picked in Game Settings
-     * ([seconds], or less than 0 for Random, which is one of the four drawn for the match).
-     * None at all with items off.
-     */
-    fun itemsAChest(items: Boolean, seconds: Int, random: Random = Random.Default): Double {
-        if (!items) return 0.0
-        val picked = if (seconds < 0) listOf(3, 12, 30, 120).random(random) else seconds
-        return when {
-            picked <= 3 -> 2.0
-            picked <= 12 -> 1.25
-            picked <= 30 -> 0.75
-            else -> 0.4
-        }
-    }
-
-    /**
-     * How many of [total] items go into each of [chests] chests: dealt out one at a time to a chest
-     * picked by chance that is not full yet, so the map's total is what the setting says and where
-     * they are is different every match. More than the chests can hold is left out.
-     */
-    fun spread(chests: Int, total: Int, random: Random = Random.Default): IntArray {
-        val counts = IntArray(chests)
-        if (chests == 0) return counts
-        repeat(total.coerceAtMost(chests * MOST_IN_A_CHEST)) {
-            val open = (0 until chests).filter { counts[it] < MOST_IN_A_CHEST }
-            counts[open.random(random)]++
-        }
-        return counts
-    }
-
-    fun total(chests: Int, aChest: Double): Int = (chests * aChest).roundToInt()
+    /** A time as the sidebar of these modes says it, the way the server these kits come from did: "2.7 Minutes", "21.2 Seconds". */
+    fun clock(seconds: Double): String = if (seconds >= 60) "%.1f Minutes".format(java.util.Locale.ROOT, seconds / 60) else "%.1f Seconds".format(java.util.Locale.ROOT, seconds.coerceAtLeast(0.0))
 
     // ------------------------------------------------------------------ Skywars
 
     /** Blocks in the chest nearest each island a fighter starts on: enough to build to the next island and on. */
     const val ISLAND_BLOCKS = 32
-    /** Blocks in a stack in any other chest that has them, and how often one has. */
+    /** With items off, blocks are all a chest of Skywars holds: a stack this big, this often. */
     const val BLOCK_STACK = 16
     const val BLOCK_CHANCE = 0.6
-    /** How often a chest away from the starting islands holds an ender pearl. */
-    const val PEARL_CHANCE = 0.2
 
     /** Blocks a bot wants in hand before it sets out across the void: the gap ahead and a few to spare. */
     fun blocksFor(gap: Int): Int = gap + 3
@@ -65,26 +32,44 @@ object ChestRules {
     // ------------------------------------------------------------------ Survival Games
 
     /**
-     * Seconds into a match of Survival Games before the world border starts to close. (Two and a
-     * half minutes at first, with matches of bots over in three; the user, 2026-11-30: "yes
-     * survival games should be longer". A match nobody ends is now over in twelve minutes.)
+     * Seconds into a match of Survival Games before the world border starts to close: the timer
+     * at the foot of its sidebar (the user, 2026-12-01: "the timer for when the boarders start
+     * closing in which is 500 seconds"). It was two and a half minutes at first, then five.
      */
-    const val BORDER_HOLDS = 300
+    const val BORDER_HOLDS = 500
     /** Seconds it then takes to close to [BORDER_END] blocks across. */
     const val BORDER_CLOSES = 420
     const val BORDER_END = 50.0
     /** The share of a fighter's health the far side of the border takes every second. */
     const val BORDER_HURTS = 0.12
 
-    /** Skywars: the same, later and quicker. It is only there so that a match nobody is ending ends: by then most are over. */
-    const val SKY_BORDER_HOLDS = 300
-    const val SKY_BORDER_CLOSES = 150
-    const val SKY_BORDER_END = 44.0
-    /** With two left the border of Skywars starts in at once, though not in the first minute of a match. */
+    /**
+     * Skywars ends another way (the same message): "instead of boarders closing in the the entire
+     * map will start corrupting. This will start at the outer edges, and work inwards". It starts
+     * after the same [CORRUPT_AFTER] seconds, takes [CORRUPT_SECONDS] to get from the edge of the
+     * map to [CORRUPT_INNER] blocks from its middle, and stops there: the middle is what is left
+     * to fight on. See [Corruption].
+     */
+    const val CORRUPT_AFTER = 500
+    const val CORRUPT_SECONDS = 150
+    const val CORRUPT_INNER = 11.0
+    /**
+     * With two left it does not wait: [DUEL_GRACE] seconds from then, though never in the first
+     * [DUEL_AFTER] of a match. (Two bots on islands of their own with nothing to build with stood
+     * there until the end came, 2026-11-30; two players would too.)
+     */
     const val DUEL_AFTER = 60
+    const val DUEL_GRACE = 30
 
-    /** When the border of a match of Skywars starts to close: after [SKY_BORDER_HOLDS], or from the second only two were left ([duelFrom], below zero for not yet) if that came first. */
-    fun skyHolds(duelFrom: Int): Int = if (duelFrom < 0) SKY_BORDER_HOLDS else minOf(duelFrom, SKY_BORDER_HOLDS)
+    /** The second the corruption of a match of Skywars starts: [CORRUPT_AFTER], or [DUEL_GRACE] after only two were left ([duelFrom], below zero for not yet) if that comes first. */
+    fun corruptFrom(duelFrom: Int): Int = if (duelFrom < 0) CORRUPT_AFTER else minOf(duelFrom + DUEL_GRACE, CORRUPT_AFTER)
+
+    /** How far out from the middle the map still stands, [since] seconds after the corruption started on a map that reached [outer] blocks out. */
+    fun corruptReach(since: Int, outer: Double): Double = when {
+        since <= 0 -> outer
+        since >= CORRUPT_SECONDS -> minOf(outer, CORRUPT_INNER)
+        else -> outer - (outer - minOf(outer, CORRUPT_INNER)) * since / CORRUPT_SECONDS
+    }
 
     /** How wide the border of a match is [seconds] in, on a map whose border starts [full] wide. */
     fun borderAt(seconds: Int, full: Double, holds: Int = BORDER_HOLDS, closes: Int = BORDER_CLOSES, end: Double = BORDER_END): Double = when {

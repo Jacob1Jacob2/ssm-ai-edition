@@ -50,16 +50,31 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
         player.exp = 1f
     }
 
+    /** The other mode this kit is being played in (Domination, Skywars, Survival Games), or null in the normal game. */
+    val mode: dev.betrix.superSmashMobsBrawl.services.OtherMode? get() = minigameInstance?.mode
+
     private fun art() = (getAbility("villager_arts") as? VillagerArtsAbility)?.activeArt
     private fun fuel() = getPassive("fuel_the_fire") as? FuelTheFirePassive
     fun getArmor(): Double {
-        val kitArmor = if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3") && player.health<10) 10.0 else (if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3")) 7.5 else if ((getPassive("nether_pig") as? NetherPigPassive)?.active==true) 7.5 else if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 7.5 else art()?.armor ?: kitData.armor) + (fuel()?.armorBonus ?: 0.0) + (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.armorBonus() ?: 0.0)
+        // A kit's armor is what its mob wears (a Skeleton's chainmail is six icons). Where armor is
+        // found in chests and can be put on and taken off (Skywars, Survival Games), it is what the
+        // fighter is wearing right now, piece by piece: the kit's own set gives the kit's own number.
+        val worn = if (mode?.weakened == true) dev.betrix.superSmashMobsBrawl.minigames.LootRules.armorIcons(
+            player.inventory.armorContents.map { it?.type?.name }) + (kitData.armor - kitSetIcons) else null
+        val kitArmor = if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3") && player.health<10) 10.0 else (if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3")) 7.5 else if ((getPassive("nether_pig") as? NetherPigPassive)?.active==true) 7.5 else if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 7.5 else art()?.armor ?: worn ?: kitData.armor) + (fuel()?.armorBonus ?: 0.0) + (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.armorBonus() ?: 0.0)
         return kitArmor + dev.betrix.superSmashMobsBrawl.items.DiamondHelmet.armorBonus(player) + dev.betrix.superSmashMobsBrawl.services.KitStatsService.armorBonus(player, kitData)
+    }
+
+    /** The icons the kit's own pieces add up to. A kit whose number is not what its pieces say (one with no pieces at all) keeps the difference whatever it puts on. */
+    private val kitSetIcons: Double by lazy {
+        dev.betrix.superSmashMobsBrawl.minigames.LootRules.armorIcons(kitData.armorItems?.let { listOf(it.helmet, it.chestplate, it.leggings, it.boots) } ?: emptyList())
     }
 
     fun getHurtSound(): org.bukkit.Sound = kitData.hurtSound ?: org.bukkit.Sound.ENTITY_PLAYER_HURT
 
-    fun getMeleeDamage(): Double = (if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 7.0 else art()?.damage ?: kitData.meleeDamage) +
+    fun getMeleeDamage(): Double = (if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 7.0 else art()?.damage ?: kitData.meleeDamage)
+        // (A sword or an axe out of a chest hits as hard as it does anywhere, if that is harder than the mob's own.)
+        .let { own -> if (mode?.weakened == true) maxOf(own, dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.weaponDamage(player)) else own } +
         (if ((getAbility("goated_ram") as? GoatedRamAbility)?.boosted == true) 1.0 else 0.0) + ((getPassive("ravage") as? RavagePassive)?.bonus() ?: 0.0) + (fuel()?.stacks ?: 0) + (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.meleeBonus() ?: 0.0) + dev.betrix.superSmashMobsBrawl.services.KitStatsService.damageBonus(player, kitData)
 
     fun getOutgoingKnockbackMultiplier(): Double = (if ((getAbility("goated_ram") as? GoatedRamAbility)?.boosted == true) 1.6 else 1.0) * (if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:1")) 1.3 else 1.0) * if (art() == VillagerArt.BUTCHER && !dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 0.75 else 1.0

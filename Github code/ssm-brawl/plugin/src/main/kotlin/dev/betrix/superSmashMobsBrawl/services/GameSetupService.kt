@@ -300,10 +300,15 @@ object GameSetupService : KoinComponent {
             set(1, menuItem(Material.BARRIER, "No Players", NamedTextColor.RED, listOf("Sandbox: the arena to yourself,", "to try out items and smashes"),
                 "Players" in chosen && !s.playersRandom && s.sandbox)) { choosePlayers(player, s, 1) }
             PLAYER_COUNTS.forEachIndexed { i, count ->
-                set(CHOICE_COLUMNS[i], menuItem(WOOLS[i], "$count Players", CHOICE_COLORS[i], listOf("You vs ${count - 1} bot${if (count == 2) "" else "s"}"),
+                // (The second line is for Other Gamemodes, whose matches are bigger than sixteen: there the
+                // number is a share of the mode. The user, 2026-12-01: "you still didnt make it so players
+                // know that selecting a certain number of players count as a % towards the other gamemodes".)
+                set(CHOICE_COLUMNS[i], menuItem(WOOLS[i], "$count Players", CHOICE_COLORS[i], listOf("You vs ${count - 1} bot${if (count == 2) "" else "s"}",
+                    "Other Gamemodes: ${OtherMode.percent(count)}% of the players"),
                     "Players" in chosen && !s.playersRandom && s.players == count).apply { amount = count }) { choosePlayers(player, s, count) }
             }
-            set(CHOICE_COLUMNS[4], menuItem(WOOLS[4], "Random", CHOICE_COLORS[4], listOf("2, 4, 8 or 16 players,", "rolled again for every match"),
+            set(CHOICE_COLUMNS[4], menuItem(WOOLS[4], "Random", CHOICE_COLORS[4], listOf("2, 4, 8 or 16 players,", "rolled again for every match",
+                "Other Gamemodes: 25% to 100%"),
                 "Players" in chosen && s.playersRandom)) {
                 s.playersRandom = true
                 rollPlayers(player, s)
@@ -436,7 +441,8 @@ object GameSetupService : KoinComponent {
             // (At the foot of the white column: the other games these kits and settings can be played as.)
             set(51, menuItem(Material.BEACON, "Other Gamemodes", NamedTextColor.LIGHT_PURPLE, listOf("Domination, Skywars,", "Survival Games"))) { OtherGamemodes.openMenu(player) }
             // (Beside it since 2026-11-30, when Other Gamemodes took its place: the odds and ends that are not about the match itself.)
-            set(52, menuItem(Material.COMPARATOR, "Misc Settings", lore = listOf("Auto L, rage quits, resource pack,", "bot chat"))) { MiscSettings.openMenu(player) }
+            // (Misc Settings was here, in slot 52. The user, 2026-12-01: "hide the settings menu in the
+            // game menu and make it so its /settings": it is a command now, said in chat at every join.)
             set(53, menuItem(Material.CREEPER_HEAD, "Choose Kit", lore = listOf("Choose your mob"))) {
                 KitService.openKitSelectionGui(player)
             }

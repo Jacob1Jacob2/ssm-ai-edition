@@ -158,8 +158,13 @@ class DefaultCombatManager(private val minigame: BrawlMinigame) :
                 }
 
                 val startingHealth = victimPlayer.health
+                // Skywars and Survival Games: whatever one fighter does to another does a tenth less
+                // (the user, 2026-12-01). Not what the game itself does: the border, starving, the void.
+                val dealt = if (damager is Damager.DamagerLivingEntity) damage * (minigame.mode?.damageScale ?: 1.0) else damage
+                // (A shield held up to the hit takes its share first: see ChestLoot.)
+                val shielded = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.shielded(minigame, victimPlayer, this, dealt)
                 val finalDamage = dev.betrix.superSmashMobsBrawl.utils.ClassicCombat.damageAfterArmor(
-                    damage, if (ignoreArmor) 0.0 else victimKit?.getArmor() ?: 0.0)
+                    shielded, if (ignoreArmor) 0.0 else victimKit?.getArmor() ?: 0.0)
                 if (finalDamage <= 0.0) return@event
                 val absorbed = minOf(victimPlayer.absorptionAmount, finalDamage)
                 val newHealth = (startingHealth - (finalDamage - absorbed)).coerceAtLeast(0.0)

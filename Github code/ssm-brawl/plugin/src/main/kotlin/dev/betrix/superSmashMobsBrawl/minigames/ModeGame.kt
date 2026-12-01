@@ -34,8 +34,15 @@ interface ModeGame {
     /** Water is somewhere to wade and swim, not the end of a life as it is in an arena. */
     val waterIsSafe: Boolean get() = true
 
-    /** The lines of the sidebar under the settings, or null for the normal list of fighters. */
+    /**
+     * The lines of the sidebar as [viewer] sees it (their own kills are on it), or null for the
+     * normal one. A mode's sidebar is all its own: the settings lines are not over it (the user's
+     * picture and video of 2026-12-01 have none).
+     */
     fun sidebar(viewer: Player?): List<Component>? = null
+
+    /** What the sidebar is headed, in capitals, or null for the game's own name. */
+    val sidebarTitle: String? get() = null
 
     /** Which of the [free] pickup places (indexes into [places]) the next item should lie at, or null for any. */
     fun itemPlace(places: List<Location>, free: List<Int>): Int? = null

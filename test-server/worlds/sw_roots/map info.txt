@@ -1,5 +1,5 @@
 name: Roots
 size: large
 new map: yes
-icon: cobblestone
+icon: stone
 mode: sw

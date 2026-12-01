@@ -41,9 +41,13 @@ class FlapPassive(player: Player) : EnergyDoubleJumpPassive("flap", player) {
     private val maxEnergy: Float
         get() = (metadata.double("maxEnergy") ?: 100.0).toFloat()
 
-    /** Ticks on the ground for an empty bar to fill: a flap comes back as fast there as it does in the normal game, so two take a quarter of the time eight do. */
+    /**
+     * Ticks on the ground for an empty bar to fill: a flap came back as fast there as it does in
+     * the normal game, so two took a quarter of the time eight do; since 2026-12-01 every bar that
+     * fills takes twice as long in those two modes ([modeCharge]), this one with them.
+     */
     private val rechargeTicks: Float
-        get() = ((metadata.double("rechargeSeconds") ?: 3.0) * 20 * (if (grounded) GROUNDED_FLAPS * classicEnergyPerFlap / maxEnergy else 1f)).toFloat().coerceAtLeast(1f)
+        get() = ((metadata.double("rechargeSeconds") ?: 3.0) * 20 * (if (grounded) GROUNDED_FLAPS * classicEnergyPerFlap / maxEnergy else 1f) / modeCharge).toFloat().coerceAtLeast(1f)
 
     /**
      * How many flaps there are between one landing and the next. All the bar pays for in the

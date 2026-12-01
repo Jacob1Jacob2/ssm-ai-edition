@@ -23,8 +23,11 @@ object HotbarService : Manageable(), KoinComponent {
 
     override fun setup() {
         MatchCompass.setup()
+        // (In Skywars and Survival Games the inventory is the player's own to arrange once the match
+        // is on: what may not be moved there, an ability's tool, is seen to by the mode. See ChestLoot.)
         fun locked(player: Player) = !LobbyBuildService.isBuilding(player) &&
-            (HubService.isPlayerInHub(player) || isHotbarControlled(player))
+            (HubService.isPlayerInHub(player) || isHotbarControlled(player)) &&
+            !dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.freeInventory(player)
         listeners.add(event<org.bukkit.event.inventory.InventoryClickEvent> {
             val player = whoClicked as? Player ?: return@event
             if (locked(player)) isCancelled = true

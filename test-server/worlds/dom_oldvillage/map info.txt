@@ -1,5 +1,10 @@
 name: Old Village
 size: large
 new map: yes
-icon: mycelium
+icon: jungle planks
 mode: dom
+beacon -8 8 -2: Town Square
+beacon 39 13 -3: Watchtower
+beacon -55 13 1: Lookout
+beacon 39 3 -46: Mill
+beacon -55 3 44: Farm

@@ -2,6 +2,8 @@ package dev.betrix.superSmashMobsBrawl.items
 
 import dev.betrix.superSmashMobsBrawl.gui.brawlGui
 import dev.betrix.superSmashMobsBrawl.gui.BrawlGui.Companion.openInventory
+import dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+import dev.betrix.superSmashMobsBrawl.minigames.LootRules
 import dev.betrix.superSmashMobsBrawl.services.GameSetupService
 import dev.betrix.superSmashMobsBrawl.services.GuideMenus
 import dev.betrix.superSmashMobsBrawl.services.SelectionIcons
@@ -78,7 +80,13 @@ object ItemMenus {
                     }
                 }
             }
-            set(ItemMenuLayout.BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) {
+            // Carl's guide has a second page: what is in the chests of Skywars and Survival Games (the
+            // user, 2026-12-01: "carl the item guide instead of the close button its the next page button").
+            if (mode == Mode.GUIDE) set(ItemMenuLayout.BACK, ItemStack.of(Material.ARROW).apply { editMeta {
+                it.displayName(plain("Next Page", YELLOW))
+                it.lore(listOf(plain("Skywars and Survival Games items", GRAY)))
+            } }) { click(player); chestItems(player) }
+            else set(ItemMenuLayout.BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) {
                 click(player)
                 if (choosing) GameSetupService.openMenu(player) else player.closeInventory()
             }
@@ -86,5 +94,47 @@ object ItemMenus {
         if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug)
             ItemService.plugin.logger.info("[menu] ${player.name}: ${mode.title} open, ${settings.enabledItems.size}/${ArenaItem.entries.size} items enabled")
     }
+    /** Where the page of chest items has the way back, and the glass that says what each pair of rows is. */
+    const val CHEST_BACK = 45
+    private val RARITY_GLASS = mapOf(
+        LootRules.Rarity.COMMON to (Material.WHITE_STAINED_GLASS to Material.WHITE_STAINED_GLASS_PANE),
+        LootRules.Rarity.UNCOMMON to (Material.LIME_STAINED_GLASS to Material.LIME_STAINED_GLASS_PANE),
+        LootRules.Rarity.RARE to (Material.BLUE_STAINED_GLASS to null))
+
+    /**
+     * The second page of Carl's guide: what the chests of Skywars and Survival Games hold, laid out
+     * as the user drew it (2026-12-01, `bot-testing\chest-items-mockup.webp`): two rows a rarity
+     * behind its glass, the special items along the bottom, the redstone block to go back.
+     */
+    fun chestItems(player: Player) {
+        player.openInventory(brawlGui(Component.text("Skywars & Survival Games Items"), 54) {
+            onClick { isCancelled = true }
+            for (rarity in LootRules.Rarity.entries) {
+                val (block, pane) = RARITY_GLASS.getValue(rarity)
+                val row = rarity.ordinal * 18
+                set(row, ItemStack.of(block).apply { editMeta {
+                    it.displayName(plain(rarity.label, ChestLoot.color(rarity)))
+                    it.lore(listOf(plain("${rarity.weight}% of what is in a chest", GRAY)))
+                } })
+                if (pane != null) set(row + 9, GuideMenus.item(pane, ""))
+            }
+            for (loot in LootRules.Loot.entries) {
+                val icon = ChestLoot.stack(loot, loot.about)
+                icon.editMeta { meta ->
+                    // (What is shown is a picture of it, not the thing: it has no mark to be used by.)
+                    meta.persistentDataContainer.remove(ChestLoot.KEY)
+                    if (loot.title == null) meta.displayName(plain(loot.id.split('_').joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }, ChestLoot.color(loot.rarity)))
+                    meta.lore((meta.lore() ?: emptyList()) +
+                        (if (loot.about > 1) listOf(plain("About ${loot.about} at a time", GRAY)) else emptyList()) +
+                        (if (loot.skywarsOnly) listOf(plain("Skywars only", YELLOW)) else emptyList()))
+                }
+                set(loot.guideSlot, icon)
+            }
+            set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) { click(player); open(player) }
+        })
+        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug)
+            ItemService.plugin.logger.info("[menu] ${player.name}: chest items page open, ${LootRules.Loot.entries.size} things")
+    }
+
     private fun click(player: Player) = player.playSound(player.location, Sound.BLOCK_WOODEN_BUTTON_CLICK_ON, .5f, 1f)
 }

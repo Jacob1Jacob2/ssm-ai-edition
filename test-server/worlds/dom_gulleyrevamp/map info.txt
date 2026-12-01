@@ -3,3 +3,8 @@ size: large
 new map: yes
 icon: grass block
 mode: dom
+beacon 66 29 114: Aqua Station
+beacon 96 44 83: Rocky Peak
+beacon 38 44 145: Forest
+beacon 35 34 64: Mountain Camp
+beacon 99 34 164: Fortress

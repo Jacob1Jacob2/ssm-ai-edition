@@ -3,3 +3,8 @@ size: large
 new map: yes
 icon: sandstone
 mode: dom
+beacon -61 5 -66: Pyramid
+beacon -122 2 -66: Oasis
+beacon -8 8 -66: Dune Ridge
+beacon -119 2 -120: Bazaar
+beacon -8 2 -8: Ruins
