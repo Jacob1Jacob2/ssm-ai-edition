@@ -177,6 +177,8 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
         val lent = borrowed
         hotbarItemStack = if (lent != null) MysteryAbility.tool(lent, id) else (kitData?.id ?: "hub").let { kit -> dev.betrix.superSmashMobsBrawl.services.KitStatsService.dress(player, kit, id,
             dev.betrix.superSmashMobsBrawl.services.KitPresentation.abilityItem(kit, id)) }
+            // (Skywars and Survival Games: the tool in gold, with the mode's name at the end of its own.)
+            .let { dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(minigameService.getMinigameForPlayer(player)?.mode, it) }
 
         val hotBarItemSlot =
             if (lent != null) lent.slot else when (player.inventory.getItem(abilityData.itemSlot)) {

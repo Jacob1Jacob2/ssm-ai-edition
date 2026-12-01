@@ -1,0 +1,5 @@
+name: Spire
+size: large
+new map: yes
+icon: stone bricks
+mode: sw

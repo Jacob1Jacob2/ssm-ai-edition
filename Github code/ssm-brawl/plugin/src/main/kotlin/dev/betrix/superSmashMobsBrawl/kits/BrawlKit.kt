@@ -105,7 +105,7 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
                 return@forEach
             }
 
-            passives.add(
+            val made: BrawlPassive =
                 when (it.id) {
                     "goated_leap" -> GoatedLeapPassive(player)
                     "ender_teleport" -> EnderTeleportPassive(player)
@@ -137,7 +137,11 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
                         return@forEach
                     }
                 }
-            )
+            // Skywars and Survival Games have no double jump of any kind (the user, 2026-11-30:
+            // "double jumping would break the gamemode"), except the Chicken, which has no other
+            // way back and keeps two flaps (FlapPassive counts them).
+            if (minigameInstance?.mode?.grounded == true && made is DoubleJumpPassive && made !is FlapPassive) return@forEach
+            passives.add(made)
         }
 
         player.clearActivePotionEffects()

@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Address,
     [int]$GamePort = 25565,
     [int]$PackPort = 25566,
-    [int]$ExpectedMapPictures = 50
+    [int]$ExpectedMapPictures = 60
 )
 $ErrorActionPreference = 'Stop'
 

@@ -1044,6 +1044,16 @@ class BotsCommand : KoinComponent {
             val world = game.worldManager.getWorld()
             plugin.logger.info("[mode] ${game.mode?.label} on ${world?.data?.id}, ${game.getState()}, tick time ${"%.1f".format(org.bukkit.Bukkit.getAverageTickTime())} ms")
             (game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame)?.let { plugin.logger.info("[mode] ${it.status()}") }
+            (game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame)?.let { chests ->
+                plugin.logger.info("[mode] ${chests.status()}")
+                // What one fighter holds, as its game shows it: the gold tools and their names, whether it can double jump.
+                val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL }.take(2).forEach { p ->
+                    val kit = dev.betrix.superSmashMobsBrawl.services.KitService.getKitForPlayer(p)
+                    plugin.logger.info("[mode] ${BotManager.displayNameOf(p)} plays ${kit?.id}: air jump ${kit?.jumpPassive()?.let { it::class.simpleName } ?: "none"}, may fly ${p.allowFlight}, hotbar " +
+                        (0..8).mapNotNull { slot -> p.inventory.getItem(slot)?.let { "${it.type.name.lowercase()}${if (it.amount > 1) " x${it.amount}" else ""} '${it.itemMeta?.customName()?.let(plainText::serialize) ?: it.itemMeta?.displayName()?.let(plainText::serialize) ?: ""}'" } })
+                }
+            }
             game.allPlayers().mapNotNull { it.player }.forEach { p ->
                 val goal = game.modeGame?.botGoal(p)
                 plugin.logger.info("[mode] ${BotManager.displayNameOf(p)} ${game.sideOf(p)?.name?.lowercase() ?: ""} ${p.gameMode.name.lowercase()} at " +
@@ -1111,6 +1121,45 @@ class BotsCommand : KoinComponent {
             val was = kits.getKitForPlayer(other)?.id
             kits.playerSelectKit(other, def)
             plugin.logger.info("[mode] ${BotManager.displayNameOf(other)}, ${"%.0f".format(other.location.distance(villager.location))} blocks from the villager, picked ${def.id}: still ${kits.getKitForPlayer(other)?.id} (was $was)")
+        }
+    }
+
+    @Execute(name = "chesttest")
+    @Description("Debug: in every Skywars or Survival Games match a fighter does what a player would with a chest and with blocks (right-clicks the nearest full chest, clicks what is in it, breaks a block, puts one down, tries a chest and a block out of bounds); what the game allowed is logged as [mode]")
+    fun chestTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        for (game in minigameService.activeMinigames()) {
+            val mode = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame ?: continue
+            val world = game.worldManager.getWorld() ?: continue
+            val fighter = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            fun log(text: String) = plugin.logger.info("[mode] chest test, ${BotManager.displayNameOf(fighter)} on ${world.data.id}: $text")
+            fun hotbar() = (0..8).mapNotNull { slot -> fighter.inventory.getItem(slot)?.let { "${it.type.name.lowercase()}${if (it.amount > 1) " x${it.amount}" else ""}" } }
+            runCatching {
+                // The nearest chest of the map that is still a chest in the world.
+                val chest = mode.fullChests().minByOrNull { it.location.distanceSquared(fighter.location) } ?: return@runCatching log("no chest with anything in it")
+                if (chest.type != org.bukkit.Material.CHEST && chest.type != org.bukkit.Material.TRAPPED_CHEST) log("the block at ${chest.x} ${chest.y} ${chest.z} is ${chest.type.name.lowercase()}, not a chest")
+                fighter.closeInventory()
+                val click = org.bukkit.event.player.PlayerInteractEvent(fighter, org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK, fighter.inventory.itemInMainHand,
+                    chest, org.bukkit.block.BlockFace.UP, org.bukkit.inventory.EquipmentSlot.HAND)
+                org.bukkit.Bukkit.getPluginManager().callEvent(click)
+                val top = fighter.openInventory.topInventory
+                val inside = (0 until top.size).mapNotNull { slot -> top.getItem(slot)?.let { slot to "${it.type.name.lowercase()}${if (it.amount > 1) " x${it.amount}" else ""} '${it.itemMeta?.displayName()?.let(plainText::serialize) ?: ""}'" } }
+                log("right-clicked the chest at ${chest.x} ${chest.y} ${chest.z} -> '${plainText.serialize(fighter.openInventory.title())}' (${top.size} slots) holding ${inside.map { it.second }}; hotbar before ${hotbar()}")
+                for ((slot, _) in inside) org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.inventory.InventoryClickEvent(
+                    fighter.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
+                    org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL))
+                log("clicked everything in it -> left in the menu ${(0 until top.size).count { top.getItem(it) != null }}; hotbar now ${hotbar()}")
+                fighter.closeInventory()
+                // A block of the island underfoot, the chest itself, and a block put down beside the fighter and far over the build limit.
+                val ground = fighter.location.clone().add(0.0, -0.5, 0.0).block
+                fun breaks(block: org.bukkit.block.Block) = org.bukkit.event.block.BlockBreakEvent(block, fighter).also { org.bukkit.Bukkit.getPluginManager().callEvent(it) }.isCancelled.not()
+                fun places(block: org.bukkit.block.Block) = org.bukkit.event.block.BlockPlaceEvent(block, block.state, block.getRelative(org.bukkit.block.BlockFace.DOWN),
+                    org.bukkit.inventory.ItemStack.of(org.bukkit.Material.OAK_PLANKS), fighter, true, org.bukkit.inventory.EquipmentSlot.HAND)
+                    .also { org.bukkit.Bukkit.getPluginManager().callEvent(it) }.isCancelled.not()
+                log("may break the ${ground.type.name.lowercase()} underfoot: ${breaks(ground)}; may break the chest: ${breaks(chest)}; " +
+                    "may put a block beside it: ${places(fighter.location.clone().add(1.0, 0.0, 0.0).block)}; 200 blocks up: ${places(fighter.location.clone().add(0.0, 200.0, 0.0).block)}; hotbar after breaking ${hotbar()}")
+            }.onFailure { log("FAILED: $it"); it.printStackTrace() }
         }
     }
 

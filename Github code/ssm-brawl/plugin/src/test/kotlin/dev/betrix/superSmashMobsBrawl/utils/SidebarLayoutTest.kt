@@ -28,6 +28,24 @@ class SidebarLayoutTest : StringSpec({
         }
     }
 
+    "Survival Games starts with twenty-four: names take the settings' lines, and the last few are a count until some are out" {
+        val most = SidebarLayout.LINES + SidebarLayout.MAX_OVERFLOW
+        for (fighters in 17..24) {
+            val shape = SidebarLayout.of(fighters)
+            shape.settings shouldBe false
+            // Never more than a screen has lines for, and never a line left empty while somebody is uncounted.
+            shape.rows(fighters) shouldBeLessThanOrEqual most
+            shape.overflow shouldBe shape.rows(fighters) - SidebarLayout.LINES
+            if (shape.unnamed > 0) shape.rows(fighters) shouldBe most
+        }
+        for (fighters in 17..21) SidebarLayout.of(fighters).unnamed shouldBe 0
+        // Twenty names, "+4 more", and the heading and the footer.
+        SidebarLayout.of(24) shouldBe SidebarLayout.Shape(false, 8, settings = false, unnamed = 4)
+        SidebarLayout.of(22).unnamed shouldBe 2
+        // Sixteen is the board as it always was.
+        SidebarLayout.of(16) shouldBe SidebarLayout.Shape(false, 8)
+    }
+
     "lines under the box start where the box's lines start, on a strip exactly as wide as the box" {
         val names = listOf("3 Butterbloom", "3 Charlie_Skirk", "2 _EternalHorror_", "2 iii", "AI Edition J9IhcC0r")
         val box = 133

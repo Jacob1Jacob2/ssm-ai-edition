@@ -302,18 +302,22 @@ object ScoreboardService : KoinComponent {
         fun entry(row: Row): Component = cell(row, Bukkit.getPlayerExact(row.name)?.let { BotManager.displayNameOf(it) } ?: row.name)
         val all = ArrayList<Line>()
         // The four settings one to a line, like the fighters: two to a line made the board twice as wide.
-        listOf(items, smash, difficulty, mode).forEach { all += Line(it, EnergyHud.widthOf(it)) }
-        all += Line(text(ClassicSidebar.DIVIDER, NamedTextColor.GREEN).let { if (pack) it.append(Component.text("\uEFFF")) else it },
-            EnergyHud.dividerWidth(ClassicSidebar.DIVIDER.length), ResourcePackService.SIDEBAR_DIVIDER_FONT)
         // One of the other modes may have lines of its own in place of the list of fighters (the
         // user, 2026-11-30: Domination shows both teams' health and whose each beacon is).
         val own = game.modeGame?.sidebar(null)
+        // (More names than a screen has lines for, the twenty-four of Survival Games: the settings make way.)
+        if (own != null || shape.settings) {
+            listOf(items, smash, difficulty, mode).forEach { all += Line(it, EnergyHud.widthOf(it)) }
+            all += Line(text(ClassicSidebar.DIVIDER, NamedTextColor.GREEN).let { if (pack) it.append(Component.text("\uEFFF")) else it },
+                EnergyHud.dividerWidth(ClassicSidebar.DIVIDER.length), ResourcePackService.SIDEBAR_DIVIDER_FONT)
+        }
         if (own != null) own.forEach { all += Line(it, EnergyHud.widthOf(it)) }
         else {
             val heading = text("Players", NamedTextColor.YELLOW, bold = true)
             all += Line(heading, EnergyHud.widthOf(heading), ResourcePackService.SIDEBAR_HEADING_FONT)
             if (shape.blanks) all += Line(Component.empty(), 0)
-            for (row in rows) entry(row).let { all += Line(it, EnergyHud.widthOf(it), ResourcePackService.SIDEBAR_PLAYER_FONT) }
+            for (row in rows.dropLast(shape.unnamed)) entry(row).let { all += Line(it, EnergyHud.widthOf(it), ResourcePackService.SIDEBAR_PLAYER_FONT) }
+            if (shape.unnamed > 0) text("+${shape.unnamed} more", NamedTextColor.GRAY).let { all += Line(it, EnergyHud.widthOf(it)) }
             if (shape.blanks) all += Line(Component.empty(), 0)
         }
         val footer = text(FOOTER, NamedTextColor.GOLD).append(text(" ${game.displayCode}", NamedTextColor.DARK_GRAY))

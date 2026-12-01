@@ -81,10 +81,28 @@ data class Mobility(val up: Double, val across: Double, val climb: Double = 0.0,
          * both get it back standing still for a few seconds, and the bot waits for that at the
          * foot of the climb rather than deciding there is no way up.
          */
-        fun of(kitId: String?, airJump: Boolean): Mobility = when (kitId) {
-            "chicken" -> FLIER
-            "spider" -> CLIMBER
-            else -> if (!airJump) WALKER else when (kitId) {
+        /**
+         * Everybody else in Skywars and Survival Games: no air jump, and none to put a missed hop
+         * right with either. A running jump across three blocks is a route in an arena, where the
+         * double jump saves the one that comes up short; here it was how eleven bots of twelve went
+         * into the void in the first minute of a match (2026-11-30, over the stepping stones of
+         * Domes). So only the hop across a one-block gap is planned on, and the rest is bridged.
+         */
+        val CAREFUL = Mobility(1.25, 2.0)
+        /** The chicken in Skywars and Survival Games: two flaps and no more. */
+        val TWO_FLAPS = Mobility(7.0, 7.0, jumps = JumpKind.FLAPS)
+        /** The spider there: its leap is gone with everybody's air jump, its walls are still floor. */
+        val WALL_WALKER = Mobility(1.25, 3.0, 48.0, JumpKind.SPIDER)
+
+        /**
+         * [grounded] is a match of Skywars or Survival Games, where nobody has an air jump: a
+         * chicken has two flaps there and a spider only its walls. (In the normal game both are
+         * what they are whether or not they have the breath for it just now: see above.)
+         */
+        fun of(kitId: String?, airJump: Boolean, grounded: Boolean = false): Mobility = when (kitId) {
+            "chicken" -> if (grounded) TWO_FLAPS else FLIER
+            "spider" -> if (grounded) WALL_WALKER else CLIMBER
+            else -> if (grounded) CAREFUL else if (!airJump) WALKER else when (kitId) {
                 "slime", "magma_cube" -> BOUNCER
                 "wolf" -> POUNCER
                 "goat" -> LEAPER

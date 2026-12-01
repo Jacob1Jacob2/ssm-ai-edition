@@ -282,7 +282,10 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * is back. (Planning from mid-air with the jump just spent used to find "no way" to places
      * the bot had every way to, and it then sat that out for fifteen seconds.)
      */
-    private fun mobility() = KitService.getKitForPlayer(player).let { Mobility.of(it?.id, it?.jumpPassive() != null) }
+    private fun mobility() = KitService.getKitForPlayer(player).let {
+        // (Skywars and Survival Games have no air jump: the map being played says which mode it is.)
+        Mobility.of(it?.id, it?.jumpPassive() != null, dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.grounded == true)
+    }
 
     /** The tick a step of the route last asked for a goat's leap to be charged. */
     private var wantCharge = -100L
@@ -1562,7 +1565,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         ) {
             // While the match counts down, work out how the arena can be walked, so the first
             // route of the fight is ready the moment it is needed.
-            game?.worldManager?.getWorld()?.takeIf { it.world == player.world }?.let { warmNav(it.world, it.data) }
+            game?.worldManager?.getWorld()?.takeIf { it.world == player.world }?.let { lastMap = it.data; warmNav(it.world, it.data) }
             // What it learned by dying lasts the match: through its respawns, not into the next game.
             if (game == null || game.getState() != MinigameState.IN_PROGRESS) forgetDeaths()
             target = null
@@ -2742,7 +2745,13 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val goal = mode.botGoal(player) ?: return false
         val here = player.location
         if (goal.at.world != here.world) return false
-        if (t != null) {
+        // (Minding its own business is over when somebody who has just hit it is still on it. Not
+        // for a hit taken on the way out of a crowd: every bot that ran from the middle of
+        // Survival Games had taken one, turned round the moment it was clear, and went back in.)
+        if (goal.peaceful && CombatLogService.recentAttackers(player, PEACE_BROKEN_MS).any { id ->
+                org.bukkit.Bukkit.getPlayer(id)?.takeIf { it.world == here.world && it.gameMode == GameMode.SURVIVAL }
+                    ?.location?.let { it.distanceSquared(here) < PEACE_PRESSED * PEACE_PRESSED } == true }) return false
+        if (t != null && !goal.urgent && !goal.peaceful) {
             val foe = whereIs(t)
             if (foe.distanceSquared(here) < OBJECTIVE_PRESSED * OBJECTIVE_PRESSED) return false
             if (foe.distanceSquared(goal.at) < OBJECTIVE_GUARD * OBJECTIVE_GUARD && here.distanceSquared(goal.at) < OBJECTIVE_NEAR * OBJECTIVE_NEAR) return false
@@ -2758,6 +2767,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         if (tick - objectiveSaidTick > 100) { objectiveSaidTick = tick; dbg("objective: ${goal.key}, ${"%.0f".format(gap)} blocks to go") }
         if (objectiveKey == goal.key) objectiveKey = null
         travel(goal.at, map) {
+            // (Somewhere it is running to past everybody: no standing about to see whether there is a way after all. The mode names another place.)
+            if (goal.urgent) { dbg("objective: no way to ${goal.key}"); mode.botCannotReach(player, goal); return@travel }
             // One search coming up empty may be the moment it was made in: twice running there is no way from here.
             if (objectiveMissFor != goal.key) { objectiveMissFor = goal.key; objectiveMisses = 0 }
             if (++objectiveMisses < 2) objectiveUnreachableUntil = tick + 30
@@ -6631,6 +6642,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         /** Enough to search a whole arena; the cached graph makes each step cheap. */
         const val ROUTE_LIMIT = 20000
         /** One of the other modes: an opponent this near is fought before anything the mode wants done. */
+        /** A bot that was leaving everybody alone fights whoever hit it this lately and is still this near. */
+        const val PEACE_BROKEN_MS = 3000L
+        const val PEACE_PRESSED = 8.0
         const val OBJECTIVE_PRESSED = 6.0
         /** ... and one this near the place it is going to is fought too, once it is itself within [OBJECTIVE_NEAR] of it. */
         const val OBJECTIVE_GUARD = 9.0

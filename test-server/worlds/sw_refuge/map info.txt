@@ -1,0 +1,5 @@
+name: Refuge
+size: large
+new map: yes
+icon: dark prismarine
+mode: sw

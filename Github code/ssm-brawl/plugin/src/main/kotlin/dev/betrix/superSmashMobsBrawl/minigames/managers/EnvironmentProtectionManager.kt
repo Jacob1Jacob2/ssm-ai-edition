@@ -41,6 +41,9 @@ class DefaultEnvironmentProtectionManager(private val minigame: BrawlMinigame) :
         listeners.add(
             event<BlockBreakEvent> {
                 if (isPlayerInMinigame(player) && !player.isCreativeMode()) {
+                    // (Skywars is played with blocks: the mode says which may go.)
+                    if (minigame.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS &&
+                        minigame.modeGame?.mayBreak(player, block) == true) { isDropItems = false; expToDrop = 0; return@event }
                     isCancelled = true
                 }
             }
@@ -50,6 +53,8 @@ class DefaultEnvironmentProtectionManager(private val minigame: BrawlMinigame) :
         listeners.add(
             event<BlockPlaceEvent> {
                 if (isPlayerInMinigame(player) && !player.isCreativeMode()) {
+                    if (minigame.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS &&
+                        minigame.modeGame?.mayPlace(player, block) == true) return@event
                     isCancelled = true
                 }
             }

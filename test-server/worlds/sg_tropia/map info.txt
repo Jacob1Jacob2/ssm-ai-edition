@@ -1,0 +1,5 @@
+name: Tropia
+size: large
+new map: yes
+icon: note block
+mode: sg

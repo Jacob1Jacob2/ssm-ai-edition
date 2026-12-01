@@ -1,0 +1,5 @@
+name: Roots
+size: large
+new map: yes
+icon: cobblestone
+mode: sw

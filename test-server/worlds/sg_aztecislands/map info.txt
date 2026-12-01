@@ -1,0 +1,5 @@
+name: Aztec Islands
+size: large
+new map: yes
+icon: lava
+mode: sg

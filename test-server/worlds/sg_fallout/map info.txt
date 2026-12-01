@@ -1,0 +1,5 @@
+name: Fallout
+size: large
+new map: yes
+icon: smooth stone
+mode: sg

@@ -1,0 +1,5 @@
+name: Aztec
+size: large
+new map: yes
+icon: polished andesite
+mode: sw

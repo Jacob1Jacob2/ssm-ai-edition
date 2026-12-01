@@ -1,0 +1,32 @@
+package dev.betrix.superSmashMobsBrawl.services
+
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.Material
+import org.bukkit.inventory.ItemStack
+
+/**
+ * How a kit's ability tools look in Skywars and Survival Games: gold, with the mode's name in
+ * square brackets at the end of their own (the user, 2026-11-30: "your ability tools will appear
+ * gold that says [Skywars] or [Survival games] at the end"). It is a look and a name: the ability
+ * on the tool is the same one, found by what is written into the item and not by what it is made of.
+ */
+object ModeTools {
+    /** The gold tool an iron one becomes; anything that is not an iron tool (a bow, a feather) is itself. */
+    fun gold(material: Material): Material =
+        if (material.name.startsWith("IRON_")) Material.matchMaterial("GOLDEN_" + material.name.removePrefix("IRON_")) ?: material else material
+
+    /** [name] with the mode's tag after it, in gold. */
+    fun tagged(name: Component, tag: String): Component =
+        name.append(Component.text(" $tag", NamedTextColor.GOLD).decoration(TextDecoration.BOLD, false).decoration(TextDecoration.ITALIC, false))
+
+    /** An ability tool as [mode] has it: untouched in the normal game and in Domination. */
+    fun dress(mode: OtherMode?, item: ItemStack): ItemStack {
+        val tag = mode?.toolTag ?: return item
+        val golden = gold(item.type)
+        val dressed = if (golden == item.type) item else item.withType(golden)
+        dressed.editMeta { meta -> meta.customName()?.let { meta.customName(tagged(it, tag)) } }
+        return dressed
+    }
+}

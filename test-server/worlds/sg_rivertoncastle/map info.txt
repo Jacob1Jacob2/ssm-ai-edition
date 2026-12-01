@@ -1,0 +1,5 @@
+name: Riverton Castle
+size: large
+new map: yes
+icon: bricks
+mode: sg

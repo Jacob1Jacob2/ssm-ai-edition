@@ -1,0 +1,5 @@
+name: Shattered Kingdom
+size: large
+new map: yes
+icon: oak planks
+mode: sg

@@ -1,0 +1,5 @@
+name: Domes
+size: large
+new map: yes
+icon: quartz block
+mode: sw

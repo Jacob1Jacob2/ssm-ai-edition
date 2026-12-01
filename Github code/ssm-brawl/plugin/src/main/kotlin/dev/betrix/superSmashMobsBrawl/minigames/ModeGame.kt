@@ -43,6 +43,12 @@ interface ModeGame {
     /** Somewhere this bot should be for the mode's sake, with nobody to fight where it stands; null when there is nothing of the kind. */
     fun botGoal(bot: Player): BotGoal? = null
 
+    /** May [player] break this block? (Skywars: yes, as in any Skywars.) What it gives them is the mode's own affair. */
+    fun mayBreak(player: Player, block: org.bukkit.block.Block): Boolean = false
+
+    /** May [player] put a block here? */
+    fun mayPlace(player: Player, block: org.bukkit.block.Block): Boolean = false
+
     /** [player] has picked another kit while the match is on. True when the mode saw to it. */
     fun kitPicked(player: Player): Boolean = false
 
@@ -61,10 +67,16 @@ interface ModeGame {
     companion object {
         fun of(game: BrawlMinigame): ModeGame? = when (game.settings.mode) {
             OtherMode.DOMINATION -> DominationGame(game)
-            else -> null
+            OtherMode.SKYWARS, OtherMode.SURVIVAL_GAMES -> ChestGame(game, game.settings.mode!!)
+            null -> null
         }
     }
 }
 
-/** A place a mode wants a bot to go and stay: within [radius] of [at] counts as there. [key] says which (a beacon's letter). */
-data class BotGoal(val at: Location, val radius: Double, val key: String)
+/**
+ * A place a mode wants a bot to go and stay: within [radius] of [at] counts as there. [key] says
+ * which (a beacon's letter). [urgent] is one it goes to past anybody, a fight at hand included
+ * (running clear of the middle as Survival Games starts); [peaceful] is one it goes to past
+ * anybody who is leaving it alone (the first minute there, when everybody is after chests).
+ */
+data class BotGoal(val at: Location, val radius: Double, val key: String, val urgent: Boolean = false, val peaceful: Boolean = false)
