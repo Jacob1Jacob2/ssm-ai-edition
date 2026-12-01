@@ -59,9 +59,93 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
         rebuild()
         SmashFeedback.activated(player,spec,arena.game.allPlayers().mapNotNull { it.player })
     }
+    /**
+     * SSM Skywars and SSM Survival Games, where the inventory is the player's own to arrange: what
+     * came out of chests is in the hotbar beside the kit's tools, and all of it is moved about.
+     *
+     * The normal game puts the nine hotbar slots back as they were when the first crystal of the
+     * life was used ([original]), every time a power starts or ends. There that is exactly right:
+     * nothing in a hotbar changes but by the game's own hand. Here it brought back a thing since
+     * moved to the backpack (now there twice) or eaten, and wrote over whatever had been put in
+     * the hotbar meanwhile. So here the session keeps no picture of the hotbar. It takes out only
+     * what it has to and puts that back where it was: the kit's tool a crystal's tool stands in
+     * for ([replaced]), and the hotbar for as long as a form lasts ([stash]). Anything put in a
+     * slot one of those comes back to makes way for it ([makeRoom]); nothing is lost or copied.
+     */
+    private val loose=!strictHotbar && arena.game.mode?.weakened==true
+    /** The hotbar as it was when a form began, put away until the form is over. */
+    private var stash:Array<ItemStack?>?=null
+    /** By a power's key: the slot and the kit's own tool that the power's tool is standing in for. */
+    private val replaced=linkedMapOf<String,Pair<Int,ItemStack>>()
+    private fun isPower(item:ItemStack?)=item?.itemMeta?.persistentDataContainer?.has(SmashItems.POWER,PersistentDataType.STRING)==true
+    private fun empty(slot:Int)=player.inventory.getItem(slot).let {it==null || it.type.isAir}
+    private fun free(item:ItemStack?)=dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.free(item)
+    /** Is the kit's tool for [ability] put away just now, with a crystal's tool in its place? (A found sword does not do that ability meanwhile.) */
+    fun replaces(ability:String)=replaced.keys.any {powers[it]?.spec?.ability==ability}
+    /**
+     * Whatever is in [slot] goes to a free slot. With none free, a thing out of a chest lies at the
+     * player's feet to make one: that, if it is such a thing, or one from the far end of the backpack.
+     */
+    private fun makeRoom(slot:Int) {
+        val inv=player.inventory
+        val there=inv.getItem(slot)?.takeIf {!it.type.isAir} ?: return
+        fun drop(item:ItemStack) {player.world.dropItemNaturally(player.location.add(0.0,0.5,0.0),item)}
+        val to=(0..35).firstOrNull {it!=slot && empty(it)}
+        if(to!=null) {inv.setItem(to,there);inv.setItem(slot,null);return}
+        if(free(there)) {drop(there);inv.setItem(slot,null);return}
+        val spare=(35 downTo 0).firstOrNull {it!=slot && free(inv.getItem(it))} ?: return
+        drop(inv.getItem(spare)!!);inv.setItem(spare,there);inv.setItem(slot,null)
+    }
+    private fun putBack(slot:Int,item:ItemStack) {makeRoom(slot);player.inventory.setItem(slot,item)}
+    /** Everything the session has put away is back in the inventory, and its own tools are out of it. Its player has died (what they carried is about to be dropped where they fell) or the session is over. */
+    fun settle() {
+        if(!loose)return
+        val inv=player.inventory
+        inv.contents.forEachIndexed {i,item->if(isPower(item))inv.setItem(i,null)}
+        replaced.values.forEach {(slot,item)->putBack(slot,item)};replaced.clear()
+        stash?.let {kept->stash=null;kept.forEachIndexed {i,item->if(item!=null)putBack(i,item)}}
+    }
+    private fun rebuildLoose() {
+        val inv=player.inventory
+        // The crystal's tools out, wherever they have been moved to, and what each stood in for back where it was.
+        for(i in 0..35)if(isPower(inv.getItem(i)))inv.setItem(i,null)
+        replaced.values.forEach {(slot,item)->putBack(slot,item)};replaced.clear()
+        val form=form()
+        if(form!=null) {
+            // A form has empty hands, as in the normal game: the hotbar is put away until it is over.
+            if(stash==null)stash=Array(9) {i->inv.getItem(i)?.takeIf {!it.type.isAir}?.clone().also {inv.setItem(i,null)}}
+            inv.heldItemSlot=0
+            if(form.spec.key in setOf("squid:3","witch:3")) {makeRoom(0);inv.setItem(0,SmashItems.tool(form))}
+            return
+        }
+        stash?.let {kept->stash=null;kept.forEachIndexed {i,item->if(item!=null)putBack(i,item)}}
+        val abilityKey=NamespacedKey("super-smash-mobs-brawl","abilityid")
+        // The kit's own tool for an ability: not a sword out of a chest that does the same (ChestLoot.stampTools).
+        fun kitTool(item:ItemStack?,ability:String?)=item!=null && dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.of(item)==null &&
+            item.itemMeta?.persistentDataContainer?.get(abilityKey,PersistentDataType.STRING).let {if(ability==null)it!=null else it==ability}
+        powers.values.filter {it.spec.kind==SmashKind.TOOL || it.spec.kind==SmashKind.SUMMON}.forEach {power->
+            val stands=power.spec.ability?.let {ability->
+                (0..35).firstOrNull {kitTool(inv.getItem(it),ability)}
+                    ?: if(power.spec.material in setOf(Material.BOW,Material.CROSSBOW))(0..35).firstOrNull {inv.getItem(it)?.type==Material.BOW && kitTool(inv.getItem(it),null)} else null
+            }
+            if(stands!=null) {
+                replaced[power.spec.key]=stands to inv.getItem(stands)!!.clone()
+                // In the kit tool's own slot; or, if that had been put in the backpack, in a free slot of the hotbar: a crystal's tool is to be at hand.
+                val at=if(stands<=8)stands else (8 downTo 0).firstOrNull {empty(it)} ?: stands
+                inv.setItem(stands,null);inv.setItem(at,SmashItems.tool(power))
+            }
+            // One that stands in for nothing is at the right of the hotbar, where the normal game has it.
+            else {val slot=(8 downTo 0).firstOrNull {empty(it)} ?: 8.also {makeRoom(8)};inv.setItem(slot,SmashItems.tool(power))}
+        }
+    }
     fun rebuild() {
         (player as org.bukkit.craftbukkit.entity.CraftPlayer).handle.stopUsingItem()
         (KitService.getKitForPlayer(player)?.getPassive("barrage") as? dev.betrix.superSmashMobsBrawl.passives.BarragePassive)?.cancelCharge()
+        if(loose) {
+            rebuildLoose()
+            if(has("villager:3"))(KitService.getKitForPlayer(player)?.getAbility("villager_arts") as? dev.betrix.superSmashMobsBrawl.abilities.VillagerArtsAbility)?.perfection()
+            return
+        }
         val held=player.inventory.heldItemSlot
         for(i in 0..8)player.inventory.getItem(i)?.takeIf {it.itemMeta?.persistentDataContainer?.has(SmashItems.FOOD,PersistentDataType.BYTE)==true}?.let {savedFood+=it.clone()}
         val star=player.inventory.contents.firstOrNull { it?.itemMeta?.persistentDataContainer?.has(SmashItems.STAR,PersistentDataType.INTEGER)==true }?.clone()
@@ -88,7 +172,8 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
         }
     }
     fun refreshTool(power:SmashPower) {
-        for(slot in 0..8) {
+        // (Where the hotbar is the player's own the tool may have been moved to the backpack.)
+        for(slot in 0..(if(loose)35 else 8)) {
             val item=player.inventory.getItem(slot) ?: continue
             if(item.itemMeta?.persistentDataContainer?.get(SmashItems.POWER,PersistentDataType.STRING)!=power.spec.key)continue
             if(power.spec.uses>0) {
@@ -210,7 +295,8 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
         (player as org.bukkit.craftbukkit.entity.CraftPlayer).handle.stopUsingItem()
         powers.values.forEach {moves.end(it);it.summons.toList().forEach {mob->mob.remove()}};powers.clear()
         (player.disguise as? dev.betrix.superSmashMobsBrawl.disguises.SlimeDisguise)?.let {it.setSize(it.getSize())}
-        if(restore)for(i in 0..8)player.inventory.setItem(i,original[i])
+        if(loose)settle()
+        else if(restore)for(i in 0..8)player.inventory.setItem(i,original[i])
         else player.inventory.contents.forEachIndexed {i,item->if(item?.itemMeta?.persistentDataContainer?.has(SmashItems.POWER,PersistentDataType.STRING)==true)player.inventory.setItem(i,null)}
         player.isFlying=false;player.allowFlight=flight;player.walkSpeed=walkSpeed
         player.getAttribute(Attribute.MAX_HEALTH)?.baseValue=maxHealth
@@ -221,5 +307,9 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
         player.resetPlayerTime();player.removePotionEffect(PotionEffectType.DARKNESS)
         SmashLooks.restore(player)
         SmashXpColor.clear(player)
+    }
+    companion object {
+        /** A test's switch: sessions begun while it is on keep the hotbar by slot everywhere, as they did in Skywars and Survival Games until 2026-12-01 ("bots crystaltest old"). */
+        @Volatile var strictHotbar=false
     }
 }

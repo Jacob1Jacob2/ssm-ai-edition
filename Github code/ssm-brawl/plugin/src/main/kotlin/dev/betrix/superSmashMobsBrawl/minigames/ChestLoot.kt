@@ -155,7 +155,8 @@ object ChestLoot : KoinComponent {
             val item = inventory.getItem(slot) ?: continue
             val kind = LootRules.toolKind(item.type.name) ?: continue
             val loot = of(item) ?: continue
-            val ability = if (bot) null else kit?.abilityOn(kind)
+            // (Not while a Smash Crystal's tool stands in for the kit's own: the found one is not a second, plain one beside it.)
+            val ability = if (bot) null else kit?.abilityOn(kind)?.takeIf { SmashService.session(player)?.replaces(it.id) != true }
             val had = item.itemMeta?.persistentDataContainer?.get(abilityKey, PersistentDataType.STRING)
             if (had == ability?.id) continue
             item.editMeta { meta ->
@@ -321,6 +322,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         // What somebody had on them lies where they fell, as in any Skywars or Survival Games.
         listeners.add(event<BrawlDeathEvent>(priority = EventPriority.LOWEST) {
             if (!mine(player) || player.world != world) return@event
+            // (What a Smash Crystal had put away for them, the hotbar under a form, is theirs to drop too.)
+            SmashService.session(player)?.settle()
             val voidLevel = game.worldManager.getWorld()?.data?.voidLevel ?: -64.0
             val inventory = player.inventory
             for (slot in 0 until inventory.size) {

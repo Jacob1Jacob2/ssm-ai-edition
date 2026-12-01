@@ -1404,6 +1404,83 @@ class BotsCommand : KoinComponent {
         }
     }
 
+    @Execute(name = "crystaltest")
+    @Description("Debug: in every Skywars or Survival Games match each living bot's inventory is arranged as a player might have it (a found sword and steak in the hotbar, its first ability tool in the backpack), then each of its kit's four Smash Crystals is used and ended in turn, with the steak moved and one eaten and something new put in the hotbar meanwhile; what was lost, copied or out of place afterwards is logged as [mode]. 'old' as the mode: the hotbar kept by slot, as it was")
+    fun crystalTest(@Context sender: CommandSender, @Arg how: String) {
+        if (!allowed(sender)) return
+        val smash = dev.betrix.superSmashMobsBrawl.smash.SmashService
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        val key = org.bukkit.NamespacedKey(plugin, "abilityId")
+        val string = org.bukkit.persistence.PersistentDataType.STRING
+        dev.betrix.superSmashMobsBrawl.smash.SmashSession.strictHotbar = how.equals("old", true)
+        try {
+            for (game in minigameService.activeMinigames()) {
+                if (game.modeGame !is dev.betrix.superSmashMobsBrawl.minigames.ChestGame || game.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) continue
+                val where = "${game.mode?.label} on ${game.worldManager.getWorld()?.data?.id}${if (how.equals("old", true)) " (the hotbar kept by slot, as it was)" else ""}"
+                var used = 0; var wrong = 0
+                val kinds = java.util.TreeMap<String, Int>()
+                for (fighter in game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }) runCatching {
+                    val kit = dev.betrix.superSmashMobsBrawl.services.KitService.getKitForPlayer(fighter) ?: return@runCatching
+                    val inv = fighter.inventory
+                    smash.clear(fighter)
+                    // What a thing is, for counting: a found thing by its name, a tool by its ability, a crystal's tool by its power.
+                    fun what(item: org.bukkit.inventory.ItemStack): String {
+                        val data = item.itemMeta?.persistentDataContainer
+                        return chestLoot.of(item)?.let { "found ${it.id}" } ?: data?.get(dev.betrix.superSmashMobsBrawl.smash.SmashItems.POWER, string)?.let { "crystal tool $it" }
+                            ?: data?.get(key, string)?.let { "tool $it" } ?: item.type.name.lowercase()
+                    }
+                    fun layout(): Map<Int, org.bukkit.inventory.ItemStack> = (0..35).mapNotNull { slot -> inv.getItem(slot)?.takeIf { !it.type.isAir }?.let { slot to it.clone() } }.toMap()
+                    fun totals(of: Map<Int, org.bukkit.inventory.ItemStack>) = of.values.groupBy(::what).mapValues { (_, items) -> items.sumOf { it.amount } }
+                    // As a player might have it: four slots cleared for the test, then a sword and steak in the hotbar and the first tool in the backpack.
+                    for (slot in listOf(5, 6, 7, 20, 21)) inv.getItem(slot)?.takeIf { !it.type.isAir }?.let { item ->
+                        val to = (9..35).firstOrNull { it != 20 && it != 21 && inv.getItem(it).let { i -> i == null || i.type.isAir } } ?: return@runCatching
+                        inv.setItem(to, item); inv.setItem(slot, null)
+                    }
+                    inv.setItem(5, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.DIAMOND_SWORD))
+                    (0..8).firstOrNull { slot -> inv.getItem(slot)?.let { chestLoot.of(it) == null && it.itemMeta?.persistentDataContainer?.has(key, string) == true } == true }
+                        ?.let { slot -> inv.setItem(20, inv.getItem(slot)); inv.setItem(slot, null) }
+                    for (tier in dev.betrix.superSmashMobsBrawl.smash.SmashTier.entries) {
+                        (0..35).forEach { slot -> if (chestLoot.of(inv.getItem(slot)) in setOf(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.SNOWBALLS)) inv.setItem(slot, null) }
+                        if (inv.getItem(6).let { it != null && !it.type.isAir }) continue
+                        inv.setItem(6, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF, 4))
+                        val before = layout()
+                        if (!smash.activate(fighter, tier)) continue
+                        val session = smash.session(fighter) ?: continue
+                        val spec = dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.get(kit.id, tier)
+                        used++; kinds.merge(spec.kind.name.lowercase(), 1, Int::plus)
+                        val during = layout()
+                        // Meanwhile: the steak, if it is to be seen, goes to the backpack with one of it eaten; and something new comes into the hotbar.
+                        val expected = HashMap(totals(before))
+                        (0..35).firstOrNull { chestLoot.of(inv.getItem(it)) == dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF }?.let { slot ->
+                            inv.setItem(slot, null); inv.setItem(21, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF, 3)); expected["found cooked_beef"] = 3
+                        }
+                        // (Into the compass's slot if a form has emptied it, so that the compass has to come back to a slot that is taken; else any free one.)
+                        fun open(slot: Int) = inv.getItem(slot).let { i -> i == null || i.type.isAir }
+                        val newAt = before.entries.firstOrNull { it.value.type == org.bukkit.Material.COMPASS }?.key?.takeIf { it in 0..8 && open(it) } ?: (0..8).firstOrNull(::open)
+                        if (newAt != null) { inv.setItem(newAt, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.SNOWBALLS, 3)); expected["found snowballs"] = 3 }
+                        // The power ends, as it does when its time or its uses are up.
+                        session.powers.values.toList().forEach { power -> session.moves.end(power); power.summons.toList().forEach { it.remove() }; session.powers.remove(power.spec.key) }
+                        session.rebuild()
+                        val after = layout()
+                        val now = totals(after)
+                        val lost = expected.filter { (thing, count) -> (now[thing] ?: 0) < count }.map { (thing, count) -> "$thing ${now[thing] ?: 0} of $count" }
+                        val extra = now.filter { (thing, count) -> count > (expected[thing] ?: 0) }.map { (thing, count) -> "$thing $count for ${expected[thing] ?: 0}" }
+                        // The kit's own things are where the player had them.
+                        val moved = before.filter { (slot, item) -> chestLoot.of(item) == null && after[slot]?.let(::what) != what(item) }.map { (slot, item) -> "${what(item)} not in slot $slot" }
+                        if (lost.isNotEmpty() || extra.isNotEmpty() || moved.isNotEmpty()) {
+                            wrong++
+                            plugin.logger.info("[mode] crystal test, $where: ${BotManager.displayNameOf(fighter)} (${kit.id}) after its ${tier.name.lowercase()} crystal (${spec.name}, ${spec.kind.name.lowercase()}): " +
+                                "lost $lost; too many $extra; out of place $moved; hotbar while it lasted ${(0..8).map { during[it]?.let(::what) ?: "-" }}")
+                        } else if (used <= 4) plugin.logger.info("[mode] crystal test, $where: ${BotManager.displayNameOf(fighter)} (${kit.id}), ${tier.name.lowercase()} crystal (${spec.name}, ${spec.kind.name.lowercase()}): " +
+                            "hotbar before ${(0..8).map { before[it]?.let(::what) ?: "-" }}, while it lasted ${(0..8).map { during[it]?.let(::what) ?: "-" }}, after ${(0..8).map { after[it]?.let(::what) ?: "-" }}; backpack after ${after.filterKeys { it > 8 }.map { (slot, item) -> "$slot ${what(item)}${if (item.amount > 1) " x${item.amount}" else ""}" }}")
+                    }
+                    smash.clear(fighter)
+                }.onFailure { plugin.logger.info("[mode] crystal test, $where: FAILED for ${BotManager.displayNameOf(fighter)}: $it"); it.printStackTrace() }
+                plugin.logger.info("[mode] crystal test, $where: $used crystals used and ended ($kinds); $wrong of them left something lost, copied or out of place")
+            }
+        } finally { dev.betrix.superSmashMobsBrawl.smash.SmashSession.strictHotbar = false }
+    }
+
     @Execute(name = "settingscmd")
     @Description("Debug: a bot in the lobby types /settings; what is open half a second later, and the line a player is told when they join, are logged as [misctest]")
     fun settingsCommand(@Context sender: CommandSender) {
