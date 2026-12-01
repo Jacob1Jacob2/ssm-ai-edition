@@ -64,10 +64,14 @@ object ChestRules {
 
     // ------------------------------------------------------------------ Survival Games
 
-    /** Seconds into a match of Survival Games before the world border starts to close. */
-    const val BORDER_HOLDS = 150
+    /**
+     * Seconds into a match of Survival Games before the world border starts to close. (Two and a
+     * half minutes at first, with matches of bots over in three; the user, 2026-11-30: "yes
+     * survival games should be longer". A match nobody ends is now over in twelve minutes.)
+     */
+    const val BORDER_HOLDS = 300
     /** Seconds it then takes to close to [BORDER_END] blocks across. */
-    const val BORDER_CLOSES = 360
+    const val BORDER_CLOSES = 420
     const val BORDER_END = 50.0
     /** The share of a fighter's health the far side of the border takes every second. */
     const val BORDER_HURTS = 0.12
@@ -76,6 +80,11 @@ object ChestRules {
     const val SKY_BORDER_HOLDS = 300
     const val SKY_BORDER_CLOSES = 150
     const val SKY_BORDER_END = 44.0
+    /** With two left the border of Skywars starts in at once, though not in the first minute of a match. */
+    const val DUEL_AFTER = 60
+
+    /** When the border of a match of Skywars starts to close: after [SKY_BORDER_HOLDS], or from the second only two were left ([duelFrom], below zero for not yet) if that came first. */
+    fun skyHolds(duelFrom: Int): Int = if (duelFrom < 0) SKY_BORDER_HOLDS else minOf(duelFrom, SKY_BORDER_HOLDS)
 
     /** How wide the border of a match is [seconds] in, on a map whose border starts [full] wide. */
     fun borderAt(seconds: Int, full: Double, holds: Int = BORDER_HOLDS, closes: Int = BORDER_CLOSES, end: Double = BORDER_END): Double = when {
@@ -91,7 +100,9 @@ object ChestRules {
      * them inside the ring). Players do what players of Survival Games do: some go for the middle
      * and fight over it, most run for the chests further out and meet again later.
      */
-    const val RUSH_SHARE = 0.33
+    const val RUSH_SHARE = 0.25
+    /** Seconds for which whoever went for the middle is going for its chests, and fights only somebody who is fighting them. */
+    const val RUSH_SECONDS = 8
     /** A chest a runner makes for is this far from the middle, and no more than [AWAY_SPREAD] (radians) round from straight out. */
     const val AWAY_NEAR = 28.0
     const val AWAY_FAR = 60.0
@@ -109,10 +120,11 @@ object ChestRules {
      * For about this long whoever ran is after chests and nobody: a fight is one somebody else
      * started. After it, they have what they came for and go looking for the others. Not the same
      * moment for everybody: with one time for all, the match was quiet for a minute and a half
-     * and then over in thirty seconds.
+     * and then over in thirty seconds. (75 to 165 seconds at first, and matches of two and a half
+     * to five minutes; longer was asked for.)
      */
-    const val EARLY_FROM = 75
-    const val EARLY_TO = 165
+    const val EARLY_FROM = 120
+    const val EARLY_TO = 420
 
     fun earlyEnd(random: Random = Random.Default): Int = random.nextInt(EARLY_FROM, EARLY_TO + 1)
 

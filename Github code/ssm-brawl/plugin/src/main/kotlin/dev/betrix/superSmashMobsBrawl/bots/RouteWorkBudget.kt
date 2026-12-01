@@ -9,12 +9,31 @@ object RouteWorkBudget {
     private var serverTick = -1
     private var nanos = 0L
 
+    /**
+     * A match of one of the other modes is on (its bots say so every tick). Twenty or twenty-four
+     * bots on a map several times the size of an arena all want their first way at once, and at
+     * six milliseconds a tick the last in line stood at their base for half a minute waiting for
+     * theirs (Gulley, 2026-11-30). Such a match gets what the server has to spare instead: up to
+     * [CROWD_MOST] while ticks are short, the usual six when they are not.
+     */
+    private const val CROWD_MOST = 20_000_000L
+    private const val CROWD_HEADROOM = 15.0
+    private var crowdTick = -100
+    private var perTick = PER_TICK
+    fun crowded() { crowdTick = Bukkit.getCurrentTick() }
+
     private fun left(): Long {
         val now = Bukkit.getCurrentTick()
-        if(now != serverTick) { serverTick=now; nanos=0 }
-        return PER_TICK - nanos
+        if(now != serverTick) {
+            serverTick=now; nanos=0
+            perTick = if (now - crowdTick > 2) PER_TICK
+                else ((50.0 - CROWD_HEADROOM - Bukkit.getAverageTickTime()) * 1_000_000).toLong().coerceIn(PER_TICK, CROWD_MOST)
+        }
+        return perTick - nanos
     }
     fun available(): Boolean = left() > 0
+    /** Is more than half of this tick's allowance still there? (Working the graph out ahead of need leaves the other half to the searches.) */
+    fun plenty(): Boolean = left() > perTick / 2
 
     /** Nanoseconds one search may use right now: a few bots can finish a route this tick, the rest wait a tick. */
     fun slice(): Long = left().coerceIn(0, PER_SEARCH)

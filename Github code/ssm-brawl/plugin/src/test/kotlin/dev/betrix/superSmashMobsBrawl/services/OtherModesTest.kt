@@ -5,7 +5,20 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 
 class OtherModesTest : StringSpec({
-    "each mode has its own number of players, whatever Game Settings says" {
+    "the players picked in Game Settings are a share of the mode's own size: 16 all of it, 8 three quarters, 4 half, 2 a quarter" {
+        OtherMode.SURVIVAL_GAMES.let { listOf(16, 8, 4, 2).map(it::playersFor) shouldBe listOf(24, 18, 12, 6) }
+        OtherMode.SKYWARS.let { listOf(16, 8, 4, 2).map(it::playersFor) shouldBe listOf(12, 9, 6, 3) }
+        // Domination is two teams of the same size: fifteen is sixteen, five is six.
+        OtherMode.DOMINATION.let { listOf(16, 8, 4, 2).map(it::playersFor) shouldBe listOf(20, 16, 10, 6) }
+        // "Just You" is the smallest match there is, and nothing is ever more than the mode holds.
+        for (mode in OtherMode.entries) {
+            mode.playersFor(1) shouldBe mode.playersFor(2)
+            mode.playersFor(100) shouldBe mode.players
+            (1..16).map(mode::playersFor).let { it shouldBe it.sorted() }
+        }
+    }
+
+    "each mode has its own number of players when it is full" {
         OtherMode.DOMINATION.players shouldBe 20
         OtherMode.SKYWARS.players shouldBe 12
         OtherMode.SURVIVAL_GAMES.players shouldBe 24
@@ -33,9 +46,9 @@ class OtherModesTest : StringSpec({
         }
     }
 
-    "a match of another mode keeps the Game Settings but has the mode's players, its map, and what the mode fixes" {
-        val mine = GameSetupService.Setup(players = 4, items = true, itemIntervalSeconds = 30, lives = 6, reverseMap = true,
-            mapScale = MapScale.BIG, reflectMode = ReflectMode.LEFT, playersRandom = true)
+    "a match of another mode keeps the Game Settings but has the mode's share of players, its map, and what the mode fixes" {
+        val mine = GameSetupService.Setup(players = 16, items = true, itemIntervalSeconds = 30, lives = 6, reverseMap = true,
+            mapScale = MapScale.BIG, reflectMode = ReflectMode.LEFT)
         val dom = OtherGamemodes.setupFor(mine, OtherMode.DOMINATION, "dom_civilization")
         dom.mode shouldBe OtherMode.DOMINATION
         dom.modeMap shouldBe "dom_civilization"
@@ -44,6 +57,14 @@ class OtherModesTest : StringSpec({
         dom.matchMode shouldBe MatchMode.TEAMS
         dom.teamGame shouldBe true
         dom.teammateSlots shouldBe 9
+        // Fewer picked, fewer in it; a random number is one of the four sizes.
+        OtherGamemodes.setupFor(mine.copy(players = 4), OtherMode.DOMINATION, null).let { it.players shouldBe 10; it.teammateSlots shouldBe 4 }
+        OtherGamemodes.setupFor(mine.copy(players = 8), OtherMode.SURVIVAL_GAMES, null).players shouldBe 18
+        repeat(20) { seed ->
+            val rolled = OtherGamemodes.setupFor(mine.copy(playersRandom = true), OtherMode.SKYWARS, null, kotlin.random.Random(seed))
+            (rolled.players in listOf(3, 6, 9, 12)) shouldBe true
+            rolled.playersRandom shouldBe false
+        }
         dom.items shouldBe true
         dom.itemIntervalSeconds shouldBe 30
         dom.lives shouldBe 6
@@ -51,7 +72,7 @@ class OtherModesTest : StringSpec({
         dom.resolveTransform().active shouldBe false
         // And the player's own setup is as it was.
         mine.mode shouldBe null
-        mine.players shouldBe 4
+        mine.players shouldBe 16
         mine.reverseMap shouldBe true
 
         val sg = OtherGamemodes.setupFor(mine, OtherMode.SURVIVAL_GAMES, null)

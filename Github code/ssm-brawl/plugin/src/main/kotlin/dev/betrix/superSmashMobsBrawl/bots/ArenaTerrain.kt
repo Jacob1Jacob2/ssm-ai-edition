@@ -667,6 +667,16 @@ class ArenaTerrain(private val world: World, private val voidY: Int, private val
         private val kinds = HashMap<BlockData, Shape>()
         /** The same for a world to wade in ([wadeWorlds]): water there is nothing to bump into and nothing to fear. */
         private val wadingKinds = HashMap<BlockData, Shape>()
+        /**
+         * One shape for every kind of block that is the same to walk into. A change of a block is
+         * news to the bots when its shape is not the one their picture had ([differs] compares the
+         * two as objects), and with a shape of its own for each kind of block a white wool block
+         * turning blue was news: in Domination, where a beacon's platform changes colour a block
+         * at a time for as long as it is being taken, every bot working out a way to or from that
+         * beacon began again each time, and some stood where they were for half a minute
+         * (2026-11-30; the user: "the bots just walk in a wall and get confused").
+         */
+        private val shapes = HashMap<Pair<Boolean, List<BoundingBox>>, Shape>()
         private fun kindOf(block: Block): Shape {
             val wading = wadeWorlds.isNotEmpty() && block.world.uid in wadeWorlds
             return (if (wading) wadingKinds else kinds).getOrPut(block.blockData) {
@@ -674,7 +684,7 @@ class ArenaTerrain(private val world: World, private val voidY: Int, private val
                 // (Water with something in it that does not hold a fighter up, such as coral, is still water.)
                 val hazard = if (wading) block.type in HAZARDS && block.type !in WET else block.type in HAZARDS ||
                     (boxes.isEmpty() && (block.blockData as? org.bukkit.block.data.Waterlogged)?.isWaterlogged == true)
-                if (!hazard && boxes.isEmpty()) OPEN else Shape(hazard, boxes.toTypedArray())
+                if (!hazard && boxes.isEmpty()) OPEN else shapes.getOrPut(hazard to boxes.toList()) { Shape(hazard, boxes.toTypedArray()) }
             }
         }
     }

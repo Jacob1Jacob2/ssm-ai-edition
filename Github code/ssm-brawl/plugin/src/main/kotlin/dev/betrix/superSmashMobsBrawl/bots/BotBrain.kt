@@ -369,8 +369,17 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * second and they would be inside the hillside); where they are standing is. Without it a
      * bot wrote off 46 opponents in ten matches who were standing on plain stone in front of it.
      */
-    private fun routeToward(to: Location, map: GameMapDef, passing: Boolean = false, standsAt: Location? = null,
+    private fun routeToward(to: Location, map: GameMapDef, passing: Boolean = false, standsAt: Location? = null, wide: Boolean = false,
                             unreachable: () -> Unit = { target?.let(::markUnreachable) }): RouteStep? {
+        // [wide]: somewhere a mode sends the bot, which may be the length of one of its maps away
+        // (a beacon of Domination). A way to an opponent is looked for no further than 72 blocks
+        // from the bot, so that one there is no way to is not looked for all over a big arena;
+        // with that, a beacon further off was never reached by the search at all: every search
+        // went through the whole of those 72 blocks (12,000 steps, with twenty bots a few seconds
+        // of waiting), ended at whatever stood nearest the beacon, and the bot walked there.
+        val window = if (wide) WIDE_WINDOW else 72
+        val shared = if (map.mode.isEmpty()) null else SharedBlocks.of(player.world.uid).takeIf { it.isNotEmpty() }
+        val serverTick = if (shared == null) 0 else org.bukkit.Bukkit.getCurrentTick()
         val here = player.location
         // Keep walking a usable path, but not to where the target used to be: replan once the
         // target has moved a good part of the distance still to cover.
@@ -406,12 +415,13 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                     nav.neighbours(n).filter {
                         it.node !in blockedSteps && (blockedEdges.isEmpty() || (n to it.node) !in blockedEdges) &&
                             (!it.climb || failedClimbs.none { (foot, _) -> abs(foot.x-n.x)<=3 && abs(foot.z-n.z)<=3 && abs(foot.y-n.y)<3.0 }) &&
-                            abs(it.node.x-start.x)<=72 && abs(it.node.z-start.z)<=72 &&
+                            abs(it.node.x-start.x)<=window && abs(it.node.z-start.z)<=window &&
+                            (shared == null || !SharedBlocks.blocked(shared, n, it.node, serverTick)) &&
                             (!memory.anyHops || !memory.hopBarred(n, it.node, tick)) &&
                             (zones.isEmpty() || zones.none { (zone, r) -> zone.bars(it.node, r) }.also { open -> if (!open) barred = true }) &&
                             (fences.isEmpty() || fences.none { w -> wallBars(w, it.node) }.also { open -> if (!open) walled = true })
                     }
-                }, ROUTE_LIMIT)
+                }, if (wide) WIDE_ROUTE_LIMIT else ROUTE_LIMIT)
                 searchBarred = { barred }
                 searchWalled = { walled }
                 searchFrom = here.clone()
@@ -547,7 +557,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private var noStartSaidTick = -1000L
 
     /** Spends a little of the tick's route budget working out the arena's walking graph ahead of need. */
-    private fun warmNav(world: org.bukkit.World, map: GameMapDef) {
+    private fun warmNav(world: org.bukkit.World, map: GameMapDef, inMatch: Boolean = true) {
         // The long jumps of this arena: read from disk if it has been played in this shape
         // before, otherwise worked out a few milliseconds a tick until they are all known.
         // (Whatever goes wrong in there must not stop a bot from fighting: it only costs it the long jumps.)
@@ -574,9 +584,13 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 org.bukkit.Bukkit.getLogger().warning("[super-smash-mobs-brawl] [jumps] could not work on ${world.name}: ${e.stackTraceToString().take(1500)}")
             }
         }
+        // (One of the other modes: a big map and a crowd on it. See [RouteWorkBudget.crowded].)
+        if (map.mode.isNotEmpty()) RouteWorkBudget.crowded()
         val nav = ArenaNav.of(world, map.voidLevel.toInt(), mobility())
         if (nav.warmed) return
-        val slice = RouteWorkBudget.slice().coerceAtMost(1_500_000L)
+        // (While the match is on, the searches of the bots that come after this one in the tick are not starved for it.)
+        if (inMatch && map.mode.isNotEmpty() && !RouteWorkBudget.plenty()) return
+        val slice = RouteWorkBudget.slice().coerceAtMost(if (inMatch || map.mode.isEmpty()) 1_500_000L else 4_000_000L)
         if (slice <= 0) return
         val began = System.nanoTime()
         nav.warm(map.spawnPoints.map { Location(world, it.x, it.y, it.z) }, slice)
@@ -1209,7 +1223,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             dbg("${t.name} is out of its sight: to where it last saw them, %.0f blocks off (they are %.0f from there now)".format(
                 at.distance(here), at.distance(t.location)))
         }
-        travel(at, map) { forget(t, "somewhere it has no way to") }
+        // (On a map of one of the other modes that place may be hundreds of blocks off, by its compass: the way there is looked for as far as it goes.)
+        travel(at, map, wide = map.mode.isNotEmpty()) { forget(t, "somewhere it has no way to") }
     }
 
     /**
@@ -1565,7 +1580,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         ) {
             // While the match counts down, work out how the arena can be walked, so the first
             // route of the fight is ready the moment it is needed.
-            game?.worldManager?.getWorld()?.takeIf { it.world == player.world }?.let { lastMap = it.data; warmNav(it.world, it.data) }
+            game?.worldManager?.getWorld()?.takeIf { it.world == player.world }?.let { lastMap = it.data; warmNav(it.world, it.data, inMatch = false) }
             // What it learned by dying lasts the match: through its respawns, not into the next game.
             if (game == null || game.getState() != MinigameState.IN_PROGRESS) forgetDeaths()
             target = null
@@ -2086,9 +2101,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * Follows the route to [goal] without fighting. Shared by fleeing and item collection.
      * [face] is false when something else (a shot being lined up) already decides where the bot looks.
      */
-    private fun travel(goal: Location, map: GameMapDef, face: Boolean = true, unreachable: () -> Unit) {
+    private fun travel(goal: Location, map: GameMapDef, face: Boolean = true, wide: Boolean = false, unreachable: () -> Unit) {
         val here = player.location
-        val step = routeToward(goal, map, unreachable = unreachable)
+        val step = routeToward(goal, map, wide = wide, unreachable = unreachable)
         if (face) {
             val ahead = step?.let { Location(here.world, it.node.x + .5, it.node.y + 1.6, it.node.z + .5) }
                 ?: goal.clone().add(0.0, 1.2, 0.0)
@@ -2102,11 +2117,22 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             val (f, s, j) = stepInputs(step) ?: return
             forward = f; strafe = s; jump = j
         } else if (hypot(goal.x - here.x, goal.z - here.z) > .4) {
-            val input = inputToward(goal); forward = input.first; strafe = input.second
+            // With no way worked out yet it sets off straight for the place. On the maps of the
+            // other modes (houses, walls, twenty bots waiting their turn for a way) that was often
+            // straight into a wall, and it stood there pushing at it and hopping (the user,
+            // 2026-11-30: "the bots just walk in a wall and get confused"). Up against something,
+            // it waits for the way round instead.
+            // (Not in water: pushing at the bank with the jump held is how anybody gets out of it, and a
+            // bot that waited there instead stayed in the sea off Tropia until somebody came and killed it.)
+            val swimming = player.isInWater
+            if (map.mode.isNotEmpty() && nms.horizontalCollision && !swimming && hypot(goal.x - here.x, goal.z - here.z) > 2.5) blindHoldUntil = tick + BLIND_HOLD_TICKS
+            if (tick >= blindHoldUntil || swimming) { val input = inputToward(goal); forward = input.first; strafe = input.second }
         }
         val (f, s) = applyMovement(step, forward, strafe, jump, map)
         checkStuck(true, f, s)
     }
+    private var blindHoldUntil = 0L
+    private var wanderNoWayUntil = 0L
 
     /** Standing or hanging in a cobweb, where jumps and leaps do nothing and only walking gets out. */
     private fun inWeb(): Boolean {
@@ -2469,6 +2495,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             // step long enough to find a different approach instead of repeating it.
             blockedSteps[route.first().node]=tick+200
             navStats.blocked++
+            // (On the maps of the other modes the next bot that comes this way is told: two of them
+            // were seen hopping at the same step under a low shelf one after the other.)
+            if(lastMap?.mode?.isNotEmpty()==true) routeAt?.let { from -> SharedBlocks.add(player.world.uid, from, route.first().node, org.bukkit.Bukkit.getCurrentTick()) }
             lastMap?.let { forgetTerrain(route.first().node.x,route.first().node.z,it) }
             dbg("blocked route step ${route.first().node}; finding another approach")
             route.clear();routeSearch=null;nextRouteTick=tick
@@ -2766,9 +2795,10 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         if (tick - objectiveSaidTick > 100) { objectiveSaidTick = tick; dbg("objective: ${goal.key}, ${"%.0f".format(gap)} blocks to go") }
         if (objectiveKey == goal.key) objectiveKey = null
-        travel(goal.at, map) {
+        travel(goal.at, map, wide = true) {
             // (Somewhere it is running to past everybody: no standing about to see whether there is a way after all. The mode names another place.)
-            if (goal.urgent) { dbg("objective: no way to ${goal.key}"); mode.botCannotReach(player, goal); return@travel }
+            // (Nor for a bot that is leaving everybody alone: thirty ticks without what it was going for were thirty ticks of fighting whoever was nearest.)
+            if (goal.urgent || goal.peaceful) { dbg("objective: no way to ${goal.key}"); mode.botCannotReach(player, goal); return@travel }
             // One search coming up empty may be the moment it was made in: twice running there is no way from here.
             if (objectiveMissFor != goal.key) { objectiveMissFor = goal.key; objectiveMisses = 0 }
             if (++objectiveMisses < 2) objectiveUnreachableUntil = tick + 30
@@ -6457,6 +6487,13 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val middle = Location(here.world, cx, here.y + 1.6, cz)
         val (yaw, _) = lookAngles(player.eyeLocation, middle)
         turnTowards(wrapDegrees(yaw + swing), 0f, d.turnSpeed)
+        // On the maps of the other modes the middle may be hundreds of blocks off behind a town:
+        // it goes there by a way worked out, like anywhere else, and not in a straight line into
+        // the first wall. (Where there is no way, the islands of Skywars, it is as it was.)
+        if (map.mode.isNotEmpty() && map.mode != dev.betrix.superSmashMobsBrawl.services.OtherMode.SKYWARS.id && tick >= wanderNoWayUntil) {
+            travel(Location(here.world, cx, map.spawnPoints.map { it.y }.average(), cz), map, face = false, wide = true) { wanderNoWayUntil = tick + 200 }
+            return
+        }
         if (!looking) {
             val forward = if (nms.onGround() && !groundAhead(0.6f, 0f)) 0f else 0.6f
             return setInputs(forward, 0f, nms.horizontalCollision && nms.onGround())
@@ -6641,6 +6678,11 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private companion object {
         /** Enough to search a whole arena; the cached graph makes each step cheap. */
         const val ROUTE_LIMIT = 20000
+        /** A way to where a mode sends a bot: looked for this far from where it stands (the whole of a Domination map), and this many steps. */
+        const val WIDE_WINDOW = 400
+        const val WIDE_ROUTE_LIMIT = 40000
+        /** Ticks a bot that walked into something with no way worked out yet stands and waits for one. */
+        const val BLIND_HOLD_TICKS = 20L
         /** One of the other modes: an opponent this near is fought before anything the mode wants done. */
         /** A bot that was leaving everybody alone fights whoever hit it this lately and is still this near. */
         const val PEACE_BROKEN_MS = 3000L

@@ -83,8 +83,15 @@ class HungerPassive(player: Player) : BrawlPassive("hunger", player), KoinCompon
         super.setup()
     }
 
-    /** The clock runs in a match that is on. Not in the sandbox: there is nobody there to hit for food. */
-    private fun live() = minigameService.getMinigameForPlayer(player)?.let { it.getState() == MinigameState.IN_PROGRESS && !it.sandbox } == true
+    /**
+     * The clock runs in a match that is on. Not in the sandbox: there is nobody there to hit for
+     * food. And not in Skywars or Survival Games, which are minutes of looting and of looking for
+     * somebody on a map hundreds of blocks across: a fighter who hits nobody for two and a half
+     * minutes starves, and in a test of Survival Games a dozen bots that had been going from chest
+     * to chest all over the map died of it within four seconds of each other (2026-11-30; the
+     * user had asked for longer matches there, and would have starved the same way).
+     */
+    private fun live() = minigameService.getMinigameForPlayer(player)?.let { it.getState() == MinigameState.IN_PROGRESS && !it.sandbox && it.mode?.grounded != true } == true
 
     private fun mask() {
         player.sendHealthUpdate(player.health, HungerRules.SPRINT_FLOOR + 1, 0f)

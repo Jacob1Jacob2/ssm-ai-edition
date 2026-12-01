@@ -26,7 +26,8 @@ import org.koin.core.component.inject
  * It is laid out as the user drew it (a "Large Chest" of 2026-11-30): a row a mode, the mode's own
  * item in the second slot, an eye of ender for "any map" in the fourth and its five maps after
  * that; a redstone block to go back and an emerald block to play. Everything picked in Game
- * Settings goes for these too, except the number of players, which is each mode's own.
+ * Settings goes for these too; the number of players picked there is a share of the mode's own
+ * size ([OtherMode.playersFor]).
  *
  * What a player picked here (the mode, and a map for each mode) is kept apart from their game
  * setup, in other-gamemodes.properties.
@@ -169,7 +170,7 @@ object OtherGamemodes : KoinComponent {
             val playable = mapsOf(mode).isNotEmpty()
             if (playable) set(PLAY_SLOT, item(Material.EMERALD_BLOCK, "Play", NamedTextColor.GREEN, listOf(
                 gray("${mode.label}: ${pickedMap(player.uniqueId, mode)?.let { it.displayName ?: it.id } ?: "random map"}"),
-                gray("${mode.players} players, your Game Settings")))) {
+                gray(GameSetupService.setupOf(player).let { s -> if (s.playersRandom) "A random number of players" else "${mode.playersFor(s.players)} of ${mode.players} players" })))) {
                 player.closeInventory()
                 start(player)
             } else set(PLAY_SLOT, MenuIcons.dark(item(Material.EMERALD_BLOCK, "Play", NamedTextColor.DARK_GRAY, listOf(gray("No maps installed"))))) { unavailable(player) }
@@ -210,11 +211,12 @@ object OtherGamemodes : KoinComponent {
      * Domination, one life in the other two). The map modifiers stay off: these maps are played as
      * built (the user, 2026-11-30: "Off for now").
      */
-    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?): GameSetupService.Setup = base.copy().apply {
+    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?, random: kotlin.random.Random = kotlin.random.Random.Default): GameSetupService.Setup = base.copy().apply {
         this.mode = mode
         modeMap = map
+        // The number picked in Game Settings is a share of the mode's own size; Random is any of the four.
+        players = mode.playersFor(if (base.playersRandom) GameSetupService.PLAYER_COUNTS.random(random) else base.players)
         playersRandom = false
-        players = mode.players
         if (mode.oneLife) lives = 1
         if (mode.alwaysTeams) matchMode = MatchMode.TEAMS
         reverseMap = false; reverseRandom = false

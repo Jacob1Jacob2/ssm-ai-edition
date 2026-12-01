@@ -96,6 +96,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         along.forEachIndexed { index, b ->
             val bx = b.x.toInt(); val by = b.y.toInt(); val bz = b.z.toInt()
             world.getChunkAt(bx shr 4, bz shr 4)
+            // (A beacon's beam is drawn by its block entity, which a downloaded map may lack: asking for its state gives it one.)
+            world.getBlockAt(bx, by, bz).takeIf { it.type == org.bukkit.Material.BEACON }?.state
             val cells = ArrayList<Block>()
             for (dx in -3..3) for (dz in -3..3) {
                 world.getBlockAt(bx + dx, by, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let(cells::add)

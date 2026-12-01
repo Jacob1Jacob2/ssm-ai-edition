@@ -74,6 +74,11 @@ class ChestRulesTest : StringSpec({
         // Skywars: later, and only down to the middle island.
         ChestRules.borderAt(200, 190.0, ChestRules.SKY_BORDER_HOLDS, ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe 190.0
         ChestRules.borderAt(900, 190.0, ChestRules.SKY_BORDER_HOLDS, ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe ChestRules.SKY_BORDER_END
+        // With two left in Skywars it starts in from that second: two bots on islands of their own are not left there five minutes.
+        ChestRules.skyHolds(-1) shouldBe ChestRules.SKY_BORDER_HOLDS
+        ChestRules.skyHolds(116) shouldBe 116
+        ChestRules.skyHolds(400) shouldBe ChestRules.SKY_BORDER_HOLDS
+        ChestRules.borderAt(116 + ChestRules.SKY_BORDER_CLOSES, 190.0, ChestRules.skyHolds(116), ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END) shouldBe ChestRules.SKY_BORDER_END
     }
 
     "a runner in Survival Games makes for a chest straight out from where it started, well clear of the ring" {

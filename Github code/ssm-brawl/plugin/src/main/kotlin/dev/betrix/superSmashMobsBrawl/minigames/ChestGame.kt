@@ -100,6 +100,18 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         midX = map.spawnPoints.map { it.x }.average().takeIf { !it.isNaN() } ?: map.worldBorderCenterX
         midZ = map.spawnPoints.map { it.z }.average().takeIf { !it.isNaN() } ?: map.worldBorderCenterZ
         fill()
+        // A chest is drawn by its block entity, and a downloaded map has one only for the chests
+        // its downloader was sent (the user, 2026-11-30: "all chests are invisible"). The maps
+        // were mended; this is for the next one that comes in without them: asking for a chest's
+        // state makes the game give it what it lacks, before the chunk goes out to anybody.
+        chests.values.forEach { c -> chestsByChunk.getOrPut(chunkKey(c.x shr 4, c.z shr 4)) { ArrayList() } += c }
+        world.loadedChunks.forEach(::drawChests)
+        // (A tick after it loads: asking for a block's state in the middle of its chunk's loading is asking for the chunk again.)
+        listeners.add(event<org.bukkit.event.world.ChunkLoadEvent> {
+            val loaded = chunk
+            if (loaded.world == this@ChestGame.world && chestsByChunk.containsKey(chunkKey(loaded.x, loaded.z)))
+                Bukkit.getScheduler().runTask(plugin, Runnable { if (loaded.isLoaded && game.worldManager.getWorld()?.world == loaded.world) drawChests(loaded) })
+        })
         listeners.add(event<PlayerInteractEvent> {
             val block = clickedBlock ?: return@event
             if (action != Action.RIGHT_CLICK_BLOCK || block.world != world) return@event
@@ -108,6 +120,31 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             isCancelled = true
             if (game.getState() == MinigameState.IN_PROGRESS && player.gameMode == GameMode.SURVIVAL && hand == org.bukkit.inventory.EquipmentSlot.HAND) open(player, chest)
         })
+    }
+
+    private val chestsByChunk = HashMap<Long, MutableList<Chest>>()
+    private fun chunkKey(x: Int, z: Int) = (x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
+    private fun drawChests(chunk: org.bukkit.Chunk) {
+        val list = chestsByChunk[chunkKey(chunk.x, chunk.z)] ?: return
+        val have = chunk.getTileEntities(false).map { Triple(it.x, it.y, it.z) }.toSet()
+        for (c in list) {
+            if (Triple(c.x, c.y, c.z) in have) continue
+            val block = chunk.getBlock(c.x and 15, c.y, c.z and 15)
+            // (Its state makes the game give it one; putting the state back tells whoever has the chunk already.)
+            if (block.type == Material.CHEST || block.type == Material.TRAPPED_CHEST) runCatching { block.state.update(true, false) }
+        }
+    }
+
+    /** For the log: of the chests in the part of the map that is loaded, how many have the block entity they are drawn by. */
+    private fun chestsDrawn(): Pair<Int, Int> {
+        var loaded = 0; var drawn = 0
+        for ((key, list) in chestsByChunk) {
+            val cx = (key shr 32).toInt(); val cz = key.toInt()
+            if (!world.isChunkLoaded(cx, cz)) continue
+            val have = world.getChunkAt(cx, cz).getTileEntities(false).map { Triple(it.x, it.y, it.z) }.toSet()
+            loaded += list.size; drawn += list.count { Triple(it.x, it.y, it.z) in have }
+        }
+        return drawn to loaded
     }
 
     /** Puts this match's loot into the map's chests: the arena's items as the item setting has them, and in Skywars blocks. */
@@ -194,6 +231,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
 
     override fun begin() {
         began = true
+        if (!skywars) opening()
         runnables.add(repeatingTask(STEP_TICKS.toLong()) { step() })
     }
 
@@ -205,10 +243,14 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private fun opening() {
         val random = kotlin.random.Random.Default
         val bots = alive().filter { BotManager.isBot(it) && it.uniqueId !in BotManager.standIns }
+        if (opened || bots.isEmpty()) return
+        opened = true
         for (bot in bots) {
             val away = if (random.nextDouble() < ChestRules.RUSH_SHARE) null else awayFor(bot)
             if (away == null) rushers += bot.uniqueId else { runners[bot.uniqueId] = away; earlyUntil[bot.uniqueId] = ChestRules.earlyEnd(random) }
         }
+        // (Whoever stays knows which chest it is going for from the first tick as well.)
+        for (bot in bots) if (bot.uniqueId in rushers) nextChest(bot)?.let { chestGoals[bot.uniqueId] = it }
         log("the start: ${runners.size} of ${bots.size} bots run for the chests further out, the rest go for the middle: " +
             bots.filter { it.uniqueId in rushers }.joinToString(" ") { BotManager.displayNameOf(it) })
     }
@@ -220,14 +262,33 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val from = startedAt.getOrPut(bot.uniqueId) { bot.location }
         val mine = seen[bot.uniqueId] ?: emptySet()
         val taken = runners.values.toSet()
-        val open = chests.values.filter { c -> c !in mine && c !in taken && (noLoot || c.loot.isNotEmpty()) && abs(c.y - from.y) < AWAY_RISE }
+        val all = chests.values.filter { c -> c !in mine && c !in taken && (noLoot || c.loot.isNotEmpty()) }
+        val open = all.filter { c -> abs(c.y - from.y) < AWAY_RISE }
         for ((spread, farthest) in ChestRules.AWAY_TRIES)
             open.filter { c -> ChestRules.away(midX, midZ, from.x, from.z, c.x + .5, c.z + .5, spread, farthest) }.randomOrNull()?.let { return it }
-        return null
+        // (Where everybody starts on a height, Shattered Kingdom, most of the chests further out are a
+        // long way below it: thirteen of twenty-four found none at their own level and stayed in the middle.)
+        val (widest, farthest) = ChestRules.AWAY_TRIES.last()
+        return all.filter { c -> ChestRules.away(midX, midZ, from.x, from.z, c.x + .5, c.z + .5, widest, farthest) }.randomOrNull()
     }
+
+    /**
+     * Who does what is settled the moment the match starts, not a quarter of a second in: in that
+     * quarter second every bot had turned on its neighbour and let fly, and whoever was hit then
+     * took it for a fight that had been started on them.
+     */
+    private var opened = false
 
     /** Still the first minute or two of Survival Games for this bot: it ran, and is after chests and nobody. */
     private fun early(bot: Player) = !skywars && seconds < (earlyUntil[bot.uniqueId] ?: 0)
+
+    /**
+     * The first seconds of Survival Games for a bot that went for the middle: it is going for the
+     * chests there, as whoever stays does, and not for the backs of the ones running off (five
+     * that stayed killed four that ran inside ten seconds). Whoever is in the middle with it
+     * when it gets there is another matter.
+     */
+    private fun rushing(bot: Player) = !skywars && seconds < ChestRules.RUSH_SECONDS && bot.uniqueId in rushers
     private val earlyUntil = HashMap<UUID, Int>()
 
     /** A bot on its way to a chest: how near it has been, and since when it has got no nearer. */
@@ -263,7 +324,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return
         steps++
         val standing = alive()
-        if (steps == 1 && !skywars) opening()
+        if (!opened && !skywars) opening()
         // (Nobody is building a bridge who is no longer in the fight.)
         if (bridges.isNotEmpty()) bridges.keys.retainAll(standing.map { it.uniqueId }.toSet())
         chestGoals.keys.retainAll(standing.map { it.uniqueId }.toSet())
@@ -291,7 +352,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     fun fullChests(): List<Block> = chests.values.filter { it.loot.isNotEmpty() }.map { world.getBlockAt(it.x, it.y, it.z) }
 
     /** For the log: who is left, what is left in the chests, how wide the border is. */
-    fun status(): String = "${alive().size} alive of ${fighters().size}; chests with something in them ${chests.values.count { it.loot.isNotEmpty() }} of ${chests.size}; " +
+    fun status(): String = "${alive().size} alive of ${fighters().size}; ${seconds}s in; chests with something in them ${chests.values.count { it.loot.isNotEmpty() }} of ${chests.size}; " +
+        chestsDrawn().let { (drawn, loaded) -> "chests drawn $drawn of the $loaded loaded; " } +
         "border ${world.worldBorder.size.toInt()}; bridges being built ${bridges.size}; running from the middle ${runners.size}; blocks held " +
         alive().filter { blocksOf(it) > 0 }.joinToString(" ") { "${BotManager.displayNameOf(it)}=${blocksOf(it)}" }
 
@@ -312,8 +374,17 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
 
     // ------------------------------------------------------------------ the border
 
+    /** Skywars: the second from which only two were left (below zero: not yet). */
+    private var duelFrom = -1
+    /** For the log: the step at which each bot last said why it is not building. */
+    private val digSaid = HashMap<UUID, Int>()
+
     private fun border(standing: List<Player>) {
-        val wide = if (skywars) ChestRules.borderAt(seconds, fullBorder, ChestRules.SKY_BORDER_HOLDS, ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END)
+        // Skywars, the last two: the border starts in at once. Two bots left on islands of their
+        // own with no blocks to build with sat there until it came, five minutes later (hunger
+        // used to end that, and is off here now).
+        if (skywars && duelFrom < 0 && standing.size <= 2 && fighters().size > 2 && seconds >= ChestRules.DUEL_AFTER) duelFrom = seconds
+        val wide = if (skywars) ChestRules.borderAt(seconds, fullBorder, ChestRules.skyHolds(duelFrom), ChestRules.SKY_BORDER_CLOSES, ChestRules.SKY_BORDER_END)
             else ChestRules.borderAt(seconds, fullBorder)
         val border = world.worldBorder
         if (wide < border.size - 0.01) {
@@ -374,7 +445,10 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         while (i <= minOf(length.toInt() + 6, MAX_BRIDGE + 12)) {
             val x = floor(from.x + .5 + dx / length * i).toInt(); val z = floor(from.z + .5 + dz / length * i).toInt()
             // Ground here is something solid within a few blocks of the height the line is at, with room over it.
-            val ground = (last.y + 2 downTo last.y - (if (out) DROP else 2)).firstOrNull { y -> solid(x, y, z) && !solid(x, y + 1, z) && !solid(x, y + 2, z) }
+            // (Once out over nothing, what it comes to may be a good deal higher than where it left: the island in the middle
+            // of Domes stands six blocks over the ring round it, and with only two looked at nobody on the ring had anywhere
+            // to build to. A bridge climbs a block at a time.)
+            val ground = (last.y + (if (out) RISE else 2) downTo last.y - (if (out) DROP else 2)).firstOrNull { y -> solid(x, y, z) && !solid(x, y + 1, z) && !solid(x, y + 2, z) }
             if (ground != null) {
                 val here = ChestRules.Cell(x, ground, z)
                 if (out) return last to here
@@ -424,14 +498,17 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         }
         if ((noBridgeUntil[id] ?: 0) > steps || !bot.isOnGround) return
         val have = blocksOf(bot)
-        if (have < MIN_BLOCKS) return
         // Not while there is still a chest to open here, nor with somebody to fight at arm's length.
-        if (chestGoals[id] != null || standing.any { it != bot && !game.arePlayersOnSameTeam(bot, it) && it.location.distanceSquared(bot.location) < 36.0 }) return
-        val island = ground(bot)
-        if (island.isEmpty()) return
-        // The shortest bridge these blocks pay for, of all the places worth building to.
+        val waiting = chestGoals[id]?.let { "has the chest at ${it.x} ${it.y} ${it.z} to go to" }
+            ?: "has somebody within six blocks".takeIf { standing.any { it != bot && !game.arePlayersOnSameTeam(bot, it) && it.location.distanceSquared(bot.location) < 36.0 } }
+        val island = if (waiting == null) ground(bot) else emptyList()
+        if (waiting != null || island.isEmpty()) {
+            if (steps - (digSaid[id] ?: -1000) > 80) { digSaid[id] = steps; log("${BotManager.displayNameOf(bot)} is not building: ${waiting ?: "no ground it knows under it"}") }
+            return
+        }
+        // Every place worth building to, and the bridge to it.
         val refused = badLands[id] ?: emptySet()
-        val plan = destinations(bot, standing).mapNotNull { (goal, worth) ->
+        val plans = destinations(bot, standing).mapNotNull { (goal, worth) ->
             // From the block of the ground it can walk on that is nearest the place (a line from where it
             // stands goes through whatever is in between: the wall of a dome, a tree, a house).
             val nearest = island.minByOrNull { hypot(it.x + .5 - goal.x, it.z + .5 - goal.z) } ?: return@mapNotNull null
@@ -441,13 +518,66 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             val (edge, land) = gap(from, goal) ?: return@mapNotNull null
             if (land in refused) return@mapNotNull null
             val cells = ChestRules.bridge(edge.x, edge.y, edge.z, land.x, land.y, land.z)
-            if (cells.size < MIN_BRIDGE || cells.size > MAX_BRIDGE || have < ChestRules.blocksFor(cells.size) || !overNothing(cells)) null
+            if (cells.size < MIN_BRIDGE || cells.size > MAX_BRIDGE || !overNothing(cells)) null
             else Triple(cells, edge, land) to cells.size - worth
-        }.minByOrNull { it.second }?.first
-        if (plan == null) { noBridgeUntil[id] = steps + 12; return }
+        }
+        // The shortest of them that these blocks pay for.
+        val plan = plans.filter { have >= ChestRules.blocksFor(it.first.first.size) }.minByOrNull { it.second }?.first
+        if (plan == null) {
+            // Somewhere to build to and not the blocks for it: what a player does then is dig some
+            // out of the island. (Six bots with eight to thirty-six blocks each stood on six islands
+            // for four minutes, 2026-11-30: the chests they could get to were empty, and until then
+            // hunger had ended such a match before anybody saw it.)
+            val said = steps - (digSaid[id] ?: -1000) > 80
+            if (plans.isNotEmpty()) {
+                val dug = steps % DIG_EVERY != 0 || dig(bot, standing)
+                if (!dug) noBridgeUntil[id] = steps + 40
+                if (said) { digSaid[id] = steps; log("${BotManager.displayNameOf(bot)} has $have blocks and wants ${plans.minOf { ChestRules.blocksFor(it.first.first.size) }} for the shortest of ${plans.size} bridges: ${if (dug) "digging some out of the island" else "nothing here to dig"}") }
+            } else {
+                // (Nowhere at all: a place it gave up on once is worth another look in a while.)
+                if (said) { digSaid[id] = steps; log("${BotManager.displayNameOf(bot)} has $have blocks and nowhere to build to from ${bot.location.blockX} ${bot.location.blockY} ${bot.location.blockZ} (${refused.size} places given up, island of ${island.size} blocks)") }
+                badLands.remove(id)
+                noBridgeUntil[id] = steps + 40
+            }
+            return
+        }
         val (cells, edge, land) = plan
         bridges[id] = Bridge(cells, edge, land)
         log("${BotManager.displayNameOf(bot)} starts a bridge of ${cells.size} blocks from ${edge.x} ${edge.y} ${edge.z} to ${land.x} ${land.y} ${land.z} with $have blocks")
+    }
+
+    /**
+     * A bot digs one block out of the island round it to build with. Never out of the floor: the
+     * first bots that dug took the ground from round their own feet, three blocks deep, and stood
+     * on what was left with no way off it (2026-11-30). What goes is what stands on the island
+     * (a wall of its dome, a tree's trunk) and what is under the floor with the floor still over
+     * it. Not a chest, and nothing somebody is standing on. False when there is nothing to dig.
+     */
+    private fun dig(bot: Player, standing: List<Player>): Boolean {
+        val at = bot.location
+        val feet = floor(at.y + 0.2).toInt()
+        var best: Block? = null
+        var bestScore = Double.MAX_VALUE
+        for (dx in -DIG_REACH..DIG_REACH) for (dz in -DIG_REACH..DIG_REACH) for (dy in -DIG_DEEP..DIG_HIGH) {
+            // (feet - 1 is the floor it and everybody else walks on.)
+            if (dy == -1) continue
+            val block = world.getBlockAt(at.blockX + dx, feet + dy, at.blockZ + dz)
+            val type = block.type
+            if (!type.isSolid || !type.isOccluding || !type.isItem || type in KEPT || chests.containsKey(key(block.x, block.y, block.z))) continue
+            // Under the floor only what is covered, so that the floor stays; and not the last thing between the floor and the void.
+            if (dy < -1 && (!solid(block.x, block.y + 1, block.z) || !solid(block.x, block.y - 1, block.z))) continue
+            if (standing.any { p -> abs(p.location.x - (block.x + .5)) < 0.9 && abs(p.location.z - (block.z + .5)) < 0.9 && p.location.y - block.y in 0.5..2.6 }) continue
+            val score = dx * dx + dz * dz + abs(dy) + if (dy < 0) 8.0 else 0.0
+            if (score < bestScore) { bestScore = score; best = block }
+        }
+        val block = best ?: return false
+        val type = block.type
+        world.playSound(block.location, block.blockSoundGroup.breakSound, 0.8f, 0.9f)
+        block.type = Material.AIR
+        bot.inventory.addItem(building(type, 1))
+        bot.swingMainHand()
+        islands.remove(bot.uniqueId)
+        return true
     }
 
     /** The ground a bot can walk and hop over from where it stands (its island, and whatever has been bridged to it), looked at again every few seconds. */
@@ -501,12 +631,13 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val at = bot.location
         val mine = seen[bot.uniqueId] ?: emptySet()
         // (In the first minute of Survival Games it looks in every chest it comes by, whatever it is holding: it is what everybody is doing.)
-        val carrying = !early(bot) && bot.inventory.contents.any { ItemService.kind(it)?.let { k -> !k.tool } == true }
         val early = early(bot)
+        val rushing = rushing(bot)
+        val carrying = !early && !rushing && bot.inventory.contents.any { ItemService.kind(it)?.let { k -> !k.tool } == true }
         val reach = if (skywars) SKY_CHESTS else if (early) EARLY_CHESTS else GAMES_CHESTS
         // (Whoever ran from the middle does not go back to its chests while that minute lasts: the
         // nearest chest it had not looked in was one of those, and it walked back into the fight it had left.)
-        val near = chests.values.filter { c -> c !in mine && ((noLoot && early) || c.loot.any { it.blocks != null || (it.item != null && !carrying) }) &&
+        val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || c.loot.any { it.blocks != null || (it.item != null && !carrying) }) &&
             abs(c.y - at.y) < CHEST_RISE && hypot(c.x + .5 - at.x, c.z + .5 - at.z) < reach &&
             (!early || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
         if (near.isEmpty()) return null
@@ -524,7 +655,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             return BotGoal(middle(), border.size / 2 - BORDER_KEEP - 2, "inside the border")
         bridges[bot.uniqueId]?.let { b -> return BotGoal(Location(world, b.standOn.x + .5, b.standOn.y + 1.0, b.standOn.z + .5), 0.45, "bridge") }
         runners[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", urgent = true) }
-        chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot)) }
+        chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot)) }
         return null
     }
 
@@ -540,17 +671,23 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
                 runners.remove(bot.uniqueId)
                 awayFor(bot)?.let { runners[bot.uniqueId] = it }
             }
+            // (And one that was just walking to it has the next one in mind at once: with nothing
+            // to go for it is a bot with somebody to fight, and in its first minutes it is not that.)
+            if (chest != null && chestGoals[bot.uniqueId] == chest) {
+                val next = nextChest(bot)
+                if (next == null) chestGoals.remove(bot.uniqueId) else chestGoals[bot.uniqueId] = next
+            }
         } else if (goal.key == "bridge") bridges.remove(bot.uniqueId)
     }
 
     override fun intro(): List<String> = if (skywars) listOf(
-        "${mode.players} players, one life each, no double jump",
+        "${game.allPlayers().size} players, one life each, no double jump",
         "Loot the chests and build across with blocks",
-        "The border closes in after ${ChestRules.SKY_BORDER_HOLDS / 60} minutes",
+        "The border closes in after ${ChestRules.SKY_BORDER_HOLDS / 60} minutes, or on the last two",
     ) else listOf(
-        "${mode.players} players, one life each, no double jump",
+        "${game.allPlayers().size} players, one life each, no double jump",
         "Loot the chests all over the map",
-        "The border closes in after ${ChestRules.BORDER_HOLDS / 60}:${"%02d".format(ChestRules.BORDER_HOLDS % 60)}",
+        "The border closes in after ${ChestRules.BORDER_HOLDS / 60} minutes",
     )
 
     override fun teardown() {
@@ -567,7 +704,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         const val SKY_CHESTS = 22.0
         const val GAMES_CHESTS = 32.0
         /** ... and further still in its first minute, when the next chest is all anybody who ran is after. */
-        const val EARLY_CHESTS = 70.0
+        const val EARLY_CHESTS = 140.0
         const val CHEST_RISE = 9.0
         /** A chest a runner makes for as Survival Games starts is no more than this far above or below the ring. */
         const val AWAY_RISE = 12.0
@@ -575,7 +712,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         const val HOME_CHEST = 14.0
         /** Blocks a bot wants before it thinks of building, and the longest bridge it sets out on. */
         const val MIN_BLOCKS = 8
-        const val MAX_BRIDGE = 40
+        const val MAX_BRIDGE = 64
         /** Fewer blocks than this is no bridge: a step down a slope, a way round a tree. */
         const val MIN_BRIDGE = 3
         /** With nothing solid this far under a block, it is over a drop. */
@@ -589,6 +726,13 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         const val DROP = 5
         /** Steps (a quarter second each) away from the end of its bridge after which a bot has given it up. */
         const val GIVE_UP_STEPS = 60
+        /** A bot short of blocks digs one every this many steps (two a second), from within this many blocks of its feet. */
+        /** How far above the line a bridge may come up onto ground. */
+        const val RISE = 8
+        const val DIG_EVERY = 2
+        const val DIG_REACH = 5
+        const val DIG_DEEP = 4
+        const val DIG_HIGH = 3
         /** Steps on the way to a chest without getting a block nearer to it, after which there is no way to it. */
         const val NO_NEARER_STEPS = 40
         /** A bot within this many blocks of the middle is at it. */

@@ -20,24 +20,37 @@ class FlapPassive(player: Player) : EnergyDoubleJumpPassive("flap", player) {
 
     override val doubleJumpSound: Sound = Sound.ENTITY_BAT_TAKEOFF
 
-    private val energyPerFlap: Float
+    /** Skywars or Survival Games: two flaps, and the bar is those two (see [flapsAnAir]). */
+    private val grounded: Boolean = minigameService.getMinigameForPlayer(player)?.mode?.grounded == true
+
+    /** What a flap costs in the normal game, where a full bar is eight of them. */
+    private val classicEnergyPerFlap: Float
         get() = (metadata.double("energyPerFlap") ?: 12.5).toFloat()
 
+    /**
+     * What a flap takes off the bar. With two flaps the bar is the two of them, half each (the
+     * user, 2026-11-30: "one flap is supposed to take 50% of the xp bar"); it used to go down an
+     * eighth, as if there were six more to come.
+     */
+    private val energyPerFlap: Float
+        get() = if (grounded) maxEnergy / GROUNDED_FLAPS else classicEnergyPerFlap
+
     private val minEnergyToFlap: Float
-        get() = (metadata.double("minEnergyToFlap") ?: 12.5).toFloat()
+        get() = if (grounded) maxEnergy / GROUNDED_FLAPS else (metadata.double("minEnergyToFlap") ?: 12.5).toFloat()
 
     private val maxEnergy: Float
         get() = (metadata.double("maxEnergy") ?: 100.0).toFloat()
 
+    /** Ticks on the ground for an empty bar to fill: a flap comes back as fast there as it does in the normal game, so two take a quarter of the time eight do. */
     private val rechargeTicks: Float
-        get() = ((metadata.double("rechargeSeconds") ?: 3.0) * 20).toFloat().coerceAtLeast(1f)
+        get() = ((metadata.double("rechargeSeconds") ?: 3.0) * 20 * (if (grounded) GROUNDED_FLAPS * classicEnergyPerFlap / maxEnergy else 1f)).toFloat().coerceAtLeast(1f)
 
     /**
      * How many flaps there are between one landing and the next. All the bar pays for in the
      * normal game; two in Skywars and Survival Games, where nobody else has an air jump at all
      * (the user, 2026-11-30: "except chicken that gets 2 flaps since it has no recovery ability").
      */
-    private val flapsAnAir: Int = if (minigameService.getMinigameForPlayer(player)?.mode?.grounded == true) GROUNDED_FLAPS else Int.MAX_VALUE
+    private val flapsAnAir: Int = if (grounded) GROUNDED_FLAPS else Int.MAX_VALUE
     private var flapsThisAir = 0
 
     override fun setup() {
@@ -65,6 +78,9 @@ class FlapPassive(player: Player) : EnergyDoubleJumpPassive("flap", player) {
         // A real full bar affords all eight flaps; 0.9999 prevented the eighth.
         player.exp = if (next >= 1f - 0.00001f) 1f else next
     }
+
+    /** A flap, if the game allows one this moment (for the test that reads the bar after each: `bots flaptest`). */
+    fun flapNow(): Boolean { if (!canUseJump()) return false; activate(); return true }
 
     /** Flaps a full bar pays for. Bots plan a flight by it, and wait on the ground for the bar before taking off. */
     fun capacity(): Int = minOf(flapsAnAir, ((maxEnergy + 0.0001f) / energyPerFlap).toInt())

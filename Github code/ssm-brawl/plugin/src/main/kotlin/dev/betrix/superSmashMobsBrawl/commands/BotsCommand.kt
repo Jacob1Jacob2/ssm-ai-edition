@@ -1017,7 +1017,43 @@ class BotsCommand : KoinComponent {
 
     @Execute(name = "modegame")
     @Description("Debug: a bots-only match of one of the other modes (dom, sw, sg) on one of its maps, or @random; items every <seconds> (0 for none). What the mode does is written to the log ([dom] for Domination)")
-    fun modeGame(@Context sender: CommandSender, @Arg mode: String, @Arg map: String, @Arg difficulty: String, @Arg seconds: Int) {
+    fun modeGame(@Context sender: CommandSender, @Arg mode: String, @Arg map: String, @Arg difficulty: String, @Arg seconds: Int) =
+        startModeGame(sender, mode, map, difficulty, seconds, 16)
+
+    @Execute(name = "modegameof")
+    @Description("Debug: as modegame, with the number of players picked in Game Settings (2, 4, 8 or 16): a share of the mode's own size")
+    fun modeGameOf(@Context sender: CommandSender, @Arg mode: String, @Arg map: String, @Arg difficulty: String, @Arg seconds: Int, @Arg players: Int) =
+        startModeGame(sender, mode, map, difficulty, seconds, players)
+
+    @Execute(name = "flaptest")
+    @Description("Debug: in every Skywars or Survival Games match a fighter is made a Chicken, put in the air and flaps as often as the game lets it; the bar before and after each flap is logged as [mode]")
+    fun flapTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val def = dataService.getKit("chicken") ?: return sender.sendMessage("No chicken kit")
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        for (game in minigameService.activeMinigames().filter { it.mode?.grounded == true && it.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS }) {
+            val fighter = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            fun log(text: String) = plugin.logger.info("[mode] flap test, ${BotManager.displayNameOf(fighter)}: $text")
+            runCatching {
+                kits.playerSelectKit(fighter, def)
+                (game.kitHandler as? dev.betrix.superSmashMobsBrawl.minigames.DefaultKitHandler)?.forget(fighter)
+                game.kitHandler.removeKitFromPlayer(fighter)
+                fighter.inventory.clear()
+                game.kitHandler.assignKitToPlayer(fighter)
+                kits.getKitForPlayer(fighter)?.startPassives()
+                val flap = kits.getKitForPlayer(fighter)?.jumpPassive() as? dev.betrix.superSmashMobsBrawl.passives.FlapPassive
+                    ?: return@runCatching log("is ${kits.getKitForPlayer(fighter)?.id} with ${kits.getKitForPlayer(fighter)?.jumpPassive()?.let { it::class.simpleName }}: no flaps to try")
+                fighter.exp = 1f
+                fun bar() = "bar ${"%.0f".format(fighter.exp * 100)}%, flaps left ${flap.flapsLeft()} of ${flap.capacity()}"
+                log("a Chicken in ${game.mode?.label}: ${bar()}")
+                var flaps = 0
+                while (flaps < 10 && flap.flapNow()) { flaps++; log("flap $flaps -> ${bar()}") }
+                log("no more after $flaps flaps: ${bar()}")
+            }.onFailure { log("failed: $it") }
+        }
+    }
+
+    private fun startModeGame(sender: CommandSender, mode: String, map: String, difficulty: String, seconds: Int, picked: Int) {
         if (!allowed(sender)) return
         val which = dev.betrix.superSmashMobsBrawl.services.OtherMode.of(mode) ?: return sender.sendMessage("Mode is one of dom, sw, sg")
         val def = dataService.getMinigame("super_smash_mobs") ?: return
@@ -1027,12 +1063,12 @@ class BotsCommand : KoinComponent {
                 ?: return sender.sendMessage("Maps of ${which.label}: ${maps.joinToString { it.id }.ifEmpty { "none installed" }}")
         BotManager.debug = true
         val base = dev.betrix.superSmashMobsBrawl.services.GameSetupService.Setup(
-            difficulty = if (difficulty == "any") null else BotDifficulty.parse(difficulty),
+            players = picked, difficulty = if (difficulty == "any") null else BotDifficulty.parse(difficulty),
             items = seconds > 0, crystals = false, itemIntervalSeconds = seconds.coerceAtLeast(1))
         val setup = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.setupFor(base, which, chosen?.id)
         // (Anybody on the roster, at that difficulty: one difficulty alone has too few names for a match of twenty.)
-        val bots = BotManager.startBotGame(def, which.players, setup.difficulty, null, setup = setup, anyProfile = true)
-        plugin.logger.info("[mode] ${which.label} on ${chosen?.id ?: "a random map"}: ${bots.size} bots")
+        val bots = BotManager.startBotGame(def, setup.players, setup.difficulty, null, setup = setup, anyProfile = true)
+        plugin.logger.info("[mode] ${which.label} on ${chosen?.id ?: "a random map"}: ${bots.size} bots ($picked picked of 16)")
         sender.sendMessage("${which.label} game: ${bots.size} bots")
     }
 
