@@ -439,7 +439,7 @@ object GameSetupService : KoinComponent {
             set(47, menuItem(Material.FILLED_MAP,"Choose Map",lore=listOf("Choose the arena for your next match"))) {MapVoteService.openVoteGui(player)}
             set(49, menuItem(Material.REDSTONE_BLOCK, "Close", NamedTextColor.RED)) { player.closeInventory() }
             // (At the foot of the white column: the other games these kits and settings can be played as.)
-            set(51, menuItem(Material.BEACON, "Other Gamemodes", NamedTextColor.LIGHT_PURPLE, listOf("Domination, Skywars,", "Survival Games"))) { OtherGamemodes.openMenu(player) }
+            set(51, menuItem(Material.BEACON, "Other Gamemodes", NamedTextColor.LIGHT_PURPLE, listOf("SSM Domination, SSM Skywars,", "SSM Survival Games"))) { OtherGamemodes.openMenu(player) }
             // (Beside it since 2026-11-30, when Other Gamemodes took its place: the odds and ends that are not about the match itself.)
             // (Misc Settings was here, in slot 52. The user, 2026-12-01: "hide the settings menu in the
             // game menu and make it so its /settings": it is a command now, said in chat at every join.)

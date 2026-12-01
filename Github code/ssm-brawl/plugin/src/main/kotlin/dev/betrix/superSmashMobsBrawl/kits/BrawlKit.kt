@@ -103,6 +103,9 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
         return abilities.find { it.id == id }
     }
 
+    /** The kit's ability that is on a tool of this kind ("SWORD", "AXE", "PICKAXE"), the first if there are two. */
+    fun abilityOn(kind: String): BrawlAbility? = abilities.firstOrNull { it.toolKind == kind }
+
     open fun setup() {
         dev.betrix.superSmashMobsBrawl.services.KitStatsService.wear(player, kitData.id)
         disguise = kitData.disguiseId?.let { BrawlDisguiseFactory.create(player, it) }

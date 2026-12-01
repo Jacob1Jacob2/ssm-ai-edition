@@ -14,10 +14,14 @@ import kotlin.math.max
 object DominationRules {
     const val TEAM_HEALTH = 20_000.0
 
-    /** Health a second one held beacon takes off the other team: three held empty a team in about 18 minutes, all five in 11. */
-    const val DRAIN_PER_BEACON = 6.0
+    /**
+     * Health a second one held beacon takes off the other team: three held empty a team in about
+     * nine minutes, all five in five and a half. (It was half this until the user, 2026-12-01:
+     * "Make the health drain 2x faster because the game is too long".)
+     */
+    const val DRAIN_PER_BEACON = 12.0
 
-    /** Seconds one fighter alone takes to turn a neutral platform their colour. */
+    /** Seconds one fighter alone takes to turn a platform their colour, a neutral one or the other side's. */
     const val CAPTURE_SECONDS = 8.0
 
     /** Blocks a second a platform nobody stands on goes back by: to its owner's colour, or to white if it has none. */
@@ -31,14 +35,18 @@ object DominationRules {
 
     /**
      * One beacon's platform: [cells] is the colour of each of its blocks, in the order they are
-     * turned (the block over the beacon last, so the beam is the last thing to take a colour and
-     * the first to lose it).
+     * turned. That is two layers and no more (the user, 2026-12-01: "its supposed to be layer of
+     * wool and then glass but its counting a 3rd layer of blocks so it takes longer"): the first
+     * [wool] cells are the wool floor, the rest the glass over it, the block over the beacon last,
+     * so the beam is the last thing to take a colour.
      *
-     * Standing on it alone, a side first turns the other side's blocks white, one by one, and then
-     * the white ones its own. It is the other side's until the last of their blocks is gone, and
-     * this side's from the moment every block is theirs. With both sides on it nothing moves.
+     * Standing on it alone, a side turns the blocks its own colour one by one in that order,
+     * whatever colour they were: the wool, then the glass. (Until that day the other side's blocks
+     * went white first and were turned a second time, which was the same two layers gone over
+     * twice.) It is the other side's until the last of their wool is gone, and this side's from the
+     * moment every block is theirs. With both sides on it nothing moves.
      */
-    class Point(val size: Int) {
+    class Point(val size: Int, val wool: Int = size) {
         val cells = arrayOfNulls<TeamSide>(size)
         var owner: TeamSide? = null
             private set
@@ -80,23 +88,18 @@ object DominationRules {
         }
 
         private fun advance(side: TeamSide): Int {
-            val theirs = cells.indexOfLast { it == side.other }
-            if (theirs >= 0) {
-                cells[theirs] = null
-                if (owner == side.other && cells.none { it == side.other }) owner = null
-                return theirs
-            }
-            val free = cells.indexOfFirst { it == null }
-            if (free < 0) return -1
-            cells[free] = side
+            val next = cells.indexOfFirst { it != side }
+            if (next < 0) return -1
+            cells[next] = side
+            if (owner == side.other && (0 until wool.coerceAtMost(size)).none { cells[it] == side.other }) owner = null
             if (cells.all { it == side }) owner = side
-            return free
+            return next
         }
 
+        /** Nobody on it: the last block turned goes back first, to its owner's colour or to white. */
         private fun settle(): Int {
             val o = owner
-            if (o != null) return cells.indexOfFirst { it == null }.also { if (it >= 0) cells[it] = o }
-            return cells.indexOfLast { it != null }.also { if (it >= 0) cells[it] = null }
+            return cells.indexOfLast { it != o }.also { if (it >= 0) cells[it] = o }
         }
     }
 

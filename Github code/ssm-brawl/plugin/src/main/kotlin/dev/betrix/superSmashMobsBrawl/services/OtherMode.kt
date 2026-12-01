@@ -15,9 +15,9 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     /** Two teams of ten, beacons to capture, and a team's health to drain with them ([dev.betrix.superSmashMobsBrawl.minigames.DominationGame]). */
     DOMINATION("dom", "SSM Domination", 20, Material.BEACON, listOf("Two teams: capture the beacons", "to drain the other team")),
     /** Twelve islands over the void, chests, blocks to bridge with. One life. */
-    SKYWARS("sw", "Skywars", 12, Material.FEATHER, listOf("Islands, chests and blocks", "One life, no double jump")),
+    SKYWARS("sw", "SSM Skywars", 12, Material.FEATHER, listOf("Islands, chests and blocks", "One life, no double jump")),
     /** Twenty-four round the middle of a big map, chests all over it. One life. */
-    SURVIVAL_GAMES("sg", "Survival Games", 24, Material.DIAMOND_SWORD, listOf("A big map, chests all over it", "One life, no double jump"));
+    SURVIVAL_GAMES("sg", "SSM Survival Games", 24, Material.DIAMOND_SWORD, listOf("A big map, chests all over it", "One life, no double jump"));
 
     /**
      * How many play a match of this for the number of players picked in Game Settings. These
@@ -57,7 +57,7 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     val toolNotes: List<String> get() = if (weakened) listOf("2x cooldown, XP bar fills 2x slower", "-10% damage, -20% knockback") else emptyList()
 
     /** What an ability tool's name ends in here, in gold; nothing in Domination. */
-    val toolTag: String? get() = when (this) { SKYWARS -> "[Skywars]"; SURVIVAL_GAMES -> "[Survival Games]"; DOMINATION -> null }
+    val toolTag: String? get() = if (weakened) "[$label]" else null
 
     companion object {
         fun of(id: String?): OtherMode? = entries.find { it.id.equals(id, ignoreCase = true) }

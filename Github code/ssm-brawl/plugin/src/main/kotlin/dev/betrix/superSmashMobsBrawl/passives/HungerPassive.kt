@@ -69,7 +69,7 @@ class HungerPassive(player: Player) : BrawlPassive("hunger", player), KoinCompon
         listeners.add(
             event<org.bukkit.event.player.PlayerToggleFlightEvent>(priority = EventPriority.LOWEST) {
                 if (player == this@HungerPassive.player && human && player.gameMode == GameMode.SURVIVAL &&
-                    player.foodLevel <= HungerRules.SPRINT_FLOOR) mask()
+                    shown(jumpInHand = false) != player.foodLevel) mask()
             }
         )
         // And as the last thing in every tick, after the server has sent the player whatever
@@ -105,14 +105,22 @@ class HungerPassive(player: Player) : BrawlPassive("hunger", player), KoinCompon
      * jump ended the sprint in mid-air. While the jump is out of the player's hand their client
      * is told there are three and a half bars, which is enough to keep running; the real number
      * does not change and is back on the screen as soon as the jump is.
+     *
+     * Not in Skywars or Survival Games: nobody has a double jump there, so the jump was never
+     * back in hand and the bar never read less than three and a half. There it shows what there
+     * is ([HungerRules.shown]).
      */
     private fun keepSprint() {
-        if (player.foodLevel <= HungerRules.SPRINT_FLOOR && !player.allowFlight) mask()
+        if (shown() != player.foodLevel) mask()
         else if (masked) {
             masked = false
             player.sendHealthUpdate()
         }
     }
+
+    /** The points this player's own game is told the bar holds, with the double jump in hand or not. (Asked by tests too: a bot has no game to tell.) */
+    fun shown(jumpInHand: Boolean = player.allowFlight): Int = HungerRules.shown(player.foodLevel, jumpInHand,
+        minigameService.getMinigameForPlayer(player)?.mode?.grounded == true)
 
     private fun reset() {
         player.feed()

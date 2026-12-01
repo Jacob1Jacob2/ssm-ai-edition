@@ -53,6 +53,9 @@ interface ModeGame {
     /** May [player] break this block? (Skywars: yes, as in any Skywars.) What it gives them is the mode's own affair. */
     fun mayBreak(player: Player, block: org.bukkit.block.Block): Boolean = false
 
+    /** A block of the map that is the mode's own and that nothing blows out or builds over (a Domination platform). */
+    fun keeps(block: org.bukkit.block.Block): Boolean = false
+
     /** May [player] put a block here? */
     fun mayPlace(player: Player, block: org.bukkit.block.Block): Boolean = false
 

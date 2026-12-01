@@ -51,24 +51,42 @@ class DominationRulesTest : StringSpec({
         point.held(blue) shouldBe held
     }
 
-    "taking a beacon off the other side turns their blocks white first: it is theirs until the last one is gone" {
-        val point = DominationRules.Point(49)
+    "taking a beacon off the other side is the wool and then the glass, once: theirs until their wool is gone, the taker's when the glass is too" {
+        val point = DominationRules.Point(49, wool = 24)
         point.run(1, 0, DominationRules.CAPTURE_SECONDS)
         point.owner shouldBe blue
-        point.run(0, 1, DominationRules.CAPTURE_SECONDS - 0.5)
+        // Three and a half seconds in, 21 of the 24 wool blocks are red: still Blue's.
+        point.run(0, 1, 3.5)
         point.owner shouldBe blue
-        point.held(red) shouldBe 0
+        point.held(red) shouldBe 21
+        point.taking shouldBe red
+        // The last of the wool: nobody's, with the glass still blue.
         point.run(0, 1, 0.5)
         point.owner shouldBe null
-        point.held(blue) shouldBe 0
-        point.run(0, 1, DominationRules.CAPTURE_SECONDS)
+        point.held(red) shouldBe 24
+        point.held(blue) shouldBe 25
+        // And as long as a neutral one takes in all, it is Red's: nothing was turned twice.
+        point.run(0, 1, DominationRules.CAPTURE_SECONDS - 4.5)
+        point.owner shouldBe null
+        point.run(0, 1, 0.5)
         point.owner shouldBe red
+        point.held(red) shouldBe 49
     }
 
-    "the block over the beacon is the first to lose its colour" {
+    "a beacon being taken turns in the same order as one being captured, the block over the beacon last" {
         val point = DominationRules.Point(5)
         point.run(1, 0, DominationRules.CAPTURE_SECONDS)
-        point.run(0, 1, 2.0).first() shouldBe 4
+        point.run(0, 1, DominationRules.CAPTURE_SECONDS) shouldBe listOf(0, 1, 2, 3, 4)
+    }
+
+    "the side that held a half-taken beacon turns it back from where the other started" {
+        val point = DominationRules.Point(10, wool = 5)
+        point.run(1, 0, DominationRules.CAPTURE_SECONDS)
+        point.run(0, 1, 2.5) shouldBe listOf(0, 1, 2)
+        point.owner shouldBe blue
+        point.run(1, 0, 2.5) shouldBe listOf(0, 1, 2)
+        point.held(blue) shouldBe 10
+        point.taking shouldBe null
     }
 
     "left alone, a beacon that is somebody's goes back to them and a half-taken neutral one fades" {
@@ -99,10 +117,10 @@ class DominationRulesTest : StringSpec({
     "every beacon held drains the same, and a match is about as long as it was meant to be" {
         DominationRules.drain(0, 1.0) shouldBe 0.0
         DominationRules.drain(2, 1.0) shouldBe 2 * DominationRules.DRAIN_PER_BEACON
-        // Three of five held all match: between a quarter of an hour and twenty minutes.
+        // Three of five held all match: between seven and a half and ten minutes (half what it was).
         val minutes = DominationRules.TEAM_HEALTH / DominationRules.drain(3, 60.0)
-        minutes shouldBeGreaterThan 15.0
-        minutes shouldBeLessThan 20.0
+        minutes shouldBeGreaterThan 7.5
+        minutes shouldBeLessThan 10.0
     }
 
     "items turn up evenly while the teams are level and more at the base of the one behind" {

@@ -56,6 +56,10 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
     protected lateinit var hotbarItemStack: ItemStack
         private set
 
+    /** The kind of tool this ability is on ("SWORD", "AXE", "PICKAXE"), if it is the kit's own and on one of those. */
+    val toolKind: String?
+        get() = if (borrowed == null && ::hotbarItemStack.isInitialized) dev.betrix.superSmashMobsBrawl.minigames.LootRules.toolKind(hotbarItemStack.type.name) else null
+
     /** Set before [setup] when this ability came out of a Mystery Ability instead of the player's kit. */
     var borrowed: Borrowed? = null
 

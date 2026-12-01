@@ -34,8 +34,11 @@ class OtherModesTest : StringSpec({
         OtherMode.DOMINATION.oneLife shouldBe false
         OtherMode.SKYWARS.grounded shouldBe true
         OtherMode.DOMINATION.grounded shouldBe false
-        OtherMode.SKYWARS.toolTag shouldBe "[Skywars]"
-        OtherMode.SURVIVAL_GAMES.toolTag shouldBe "[Survival Games]"
+        // (Named as the modes are: the user, 2026-12-01, "it should be named SSM Skywars instead of just skywars and SSM Survival games".)
+        OtherMode.SKYWARS.label shouldBe "SSM Skywars"
+        OtherMode.SURVIVAL_GAMES.label shouldBe "SSM Survival Games"
+        OtherMode.SKYWARS.toolTag shouldBe "[SSM Skywars]"
+        OtherMode.SURVIVAL_GAMES.toolTag shouldBe "[SSM Survival Games]"
         OtherMode.DOMINATION.toolTag shouldBe null
     }
 

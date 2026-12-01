@@ -86,6 +86,19 @@ class ChestRulesTest : StringSpec({
         (LootRules.magnetPull(4) > LootRules.magnetPull(2) && LootRules.magnetPull(2) > LootRules.magnetPull(0)) shouldBe true
     }
 
+    "a found sword, axe or pickaxe is the same kind of tool as the kit's gold one, and nothing else is a tool of a kind" {
+        LootRules.toolKind("IRON_SWORD") shouldBe "SWORD"
+        LootRules.toolKind("DIAMOND_SWORD") shouldBe LootRules.toolKind("GOLDEN_SWORD")
+        LootRules.toolKind("iron_axe") shouldBe "AXE"
+        // (A pickaxe is not an axe.)
+        LootRules.toolKind("DIAMOND_PICKAXE") shouldBe "PICKAXE"
+        LootRules.toolKind("GOLDEN_AXE") shouldBe "AXE"
+        listOf("TRIDENT", "BOW", "FISHING_ROD", "SHIELD", "IRON_SHOVEL", "COMPASS", null).forEach { LootRules.toolKind(it) shouldBe null }
+        // Every sword, axe and pickaxe the chests hold is one of the three.
+        LootRules.Loot.entries.filter { LootRules.toolKind(it.material) != null }.map { it.material }.toSet() shouldBe
+            setOf("IRON_SWORD", "DIAMOND_SWORD", "IRON_AXE", "DIAMOND_AXE", "IRON_PICKAXE", "DIAMOND_PICKAXE")
+    }
+
     "a weapon out of a chest hits as hard as it does, unless the fighter's own hit is harder; a shield halves what comes from in front" {
         LootRules.hit(5.0, "DIAMOND_SWORD") shouldBe 8.0
         LootRules.hit(7.0, "IRON_AXE") shouldBe 7.0
@@ -235,7 +248,7 @@ class ChestRulesTest : StringSpec({
         // What is not an iron tool is itself: a Skeleton's bow, a Chicken's feather.
         ModeTools.gold(Material.BOW) shouldBe Material.BOW
         ModeTools.gold(Material.FEATHER) shouldBe Material.FEATHER
-        OtherMode.SKYWARS.toolTag shouldBe "[Skywars]"
+        OtherMode.SKYWARS.toolTag shouldBe "[SSM Skywars]"
     }
 
     "without a double jump a kit is planned for as a walker; a Chicken has its two flaps and a Spider its walls" {

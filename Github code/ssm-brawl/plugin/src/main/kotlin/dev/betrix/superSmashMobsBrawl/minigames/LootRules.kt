@@ -176,6 +176,14 @@ object LootRules {
 
     fun hit(own: Double, held: String?): Double = maxOf(own, weaponDamage(held))
 
+    /**
+     * "SWORD", "AXE" or "PICKAXE" for a tool of that kind, whatever it is made of, and null for
+     * anything else. A found tool does what the kit's own tool of the same kind does (an iron sword
+     * out of a chest is used as the kit's gold one is: ChestLoot.stampTools).
+     */
+    fun toolKind(material: String?): String? = material?.uppercase()?.substringAfterLast('_')?.takeIf { it in TOOL_KINDS }
+    private val TOOL_KINDS = setOf("SWORD", "AXE", "PICKAXE")
+
     /** An arrow from a bow drawn [force] of the way (0 to 1), a crossbow's bolt, a thrown trident, a fireball. */
     fun arrowDamage(force: Double): Double = 2.0 + 4.0 * force.coerceIn(0.0, 1.0)
     const val BOLT_DAMAGE = 6.0

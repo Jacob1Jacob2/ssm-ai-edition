@@ -28,9 +28,17 @@ class SpawnCrystalCommand {
     @Execute(name = "item")
     fun arenaItem(@Context player: Player, @dev.rollczi.litecommands.annotations.join.Join("arena-item") name: String) {
         if (!player.isOp) { player.sendMessage("Only operators can spawn items."); return }
+        // "/spawn item gamemodes": the list of what the chests of SSM Skywars and SSM Survival Games
+        // hold, and a click there takes one (the user, 2026-12-01: "Add a new command when you do
+        // /spawn item gamemodes and then youll see the list of the new items from the gamemode").
+        if (name.trim().equals(GAMEMODES, true)) { dev.betrix.superSmashMobsBrawl.items.ItemMenus.chestItems(player, spawn = true); return }
         val kind = dev.betrix.superSmashMobsBrawl.items.ArenaItem.parse(name)
-        if (kind == null) { player.sendMessage("Use /spawn item <name>. Items: " + dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.joinToString { it.id }); return }
+        if (kind == null) { player.sendMessage("Use /spawn item <name>, or /spawn item $GAMEMODES for the chest items. Items: " + dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.joinToString { it.id }); return }
         player.sendMessage(dev.betrix.superSmashMobsBrawl.items.ItemService.spawnInFront(player, kind))
+    }
+    companion object {
+        /** What is typed after "/spawn item" for the chest items of the other gamemodes. */
+        const val GAMEMODES = "gamemodes"
     }
     private fun usage(player: Player) = player.sendMessage("Use /spawn crystal <blue|green|yellow|red> [item]")
     private fun run(player: Player, color: String, item: Boolean) {

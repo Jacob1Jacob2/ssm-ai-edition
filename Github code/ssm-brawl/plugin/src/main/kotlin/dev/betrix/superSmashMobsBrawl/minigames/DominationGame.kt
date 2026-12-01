@@ -44,8 +44,13 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
     override val objective = "Hold the beacons to drain the other team!"
     override val respawnSeconds get() = DominationRules.RESPAWN_SECONDS
 
-    /** One beacon: its name ("Aqua Station"; a letter on a map that names none), the middle of the floor over it, its blocks in the order they turn, and whose it is. */
-    class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val rule: DominationRules.Point) {
+    /**
+     * One beacon: its name ("Aqua Station"; a letter on a map that names none), the middle of the
+     * floor over it, its blocks in the order they turn (the wool floor, then the glass over it),
+     * and whose it is. [trim] is wool of the platform that no glass lies over (the rim of a round
+     * one): it is not counted, and takes the colour of whoever holds the beacon.
+     */
+    class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val trim: List<Block>, val rule: DominationRules.Point) {
         var announced: TeamSide? = null
         /** Steps since anybody was last turning it: "is being captured" is said when somebody starts, not at every block. */
         var quiet = QUIET_STEPS
@@ -102,19 +107,30 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             world.getChunkAt(bx shr 4, bz shr 4)
             // (A beacon's beam is drawn by its block entity, which a downloaded map may lack: asking for its state gives it one.)
             world.getBlockAt(bx, by, bz).takeIf { it.type == org.bukkit.Material.BEACON }?.state
-            val cells = ArrayList<Block>()
-            for (dx in -3..3) for (dz in -3..3) {
-                world.getBlockAt(bx + dx, by, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let(cells::add)
-                world.getBlockAt(bx + dx, by + 1, bz + dz).takeIf { it.type.name.endsWith("_STAINED_GLASS") }?.let(cells::add)
+            // The platform is two layers (all fifteen beacons of the five maps are built so): the glass
+            // that is stood on, five by five, and under it the wool round the beacon. Those are what
+            // is turned, the wool first and then the glass, each from the outside in, the glass over
+            // the beacon last: the beam is the last to take a colour. Three of the beacons have more
+            // wool on the beacon's level than the glass covers (a round floor under a square one),
+            // hidden under the platform's frame: until 2026-12-01 that was counted too, so nothing
+            // was seen to turn for the first second and a half there.
+            val order = compareByDescending<Block> { maxOf(abs(it.x - bx), abs(it.z - bz)) }.thenBy { it.x }.thenBy { it.z }
+            val glass = ArrayList<Block>(); val wool = ArrayList<Block>(); val trim = ArrayList<Block>()
+            for (dx in -3..3) for (dz in -3..3)
+                world.getBlockAt(bx + dx, by + 1, bz + dz).takeIf { it.type.name.endsWith("_STAINED_GLASS") }?.let(glass::add)
+            val covered = glass.map { it.x to it.z }.toSet()
+            for (dx in -3..3) for (dz in -3..3) world.getBlockAt(bx + dx, by, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let {
+                if (glass.isEmpty() || (it.x to it.z) in covered) wool += it else trim += it
             }
-            // From the outside in, the glass over the beacon last: the beam is the last to take a colour.
-            cells.sortWith(compareByDescending<Block> { maxOf(abs(it.x - bx), abs(it.z - bz)) }.thenBy { it.y }.thenBy { it.x }.thenBy { it.z })
-            val floor = if (cells.any { it.y == by + 1 }) by + 2.0 else by + 1.0
+            wool.sortWith(order); glass.sortWith(order)
+            val cells = wool + glass
+            val floor = if (glass.isNotEmpty()) by + 2.0 else by + 1.0
             val name = named[Triple(bx, by, bz)]?.takeIf { it.isNotBlank() } ?: "Beacon ${'A' + index}"
-            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, DominationRules.Point(cells.size))
-            cells.forEach { paint(it, null) }
+            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, trim, DominationRules.Point(cells.size, wool.size))
             beacons += beacon
-            if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${cells.size} blocks, floor ${floor.toInt()}")
+            kept += cells; kept += trim; kept += world.getBlockAt(bx, by, bz)
+            repaint(beacon)
+            if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${wool.size} wool and ${glass.size} glass to turn, ${trim.size} more wool round them, floor ${floor.toInt()}")
         }
 
         // A villager at each base to change the kit with.
@@ -151,11 +167,30 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         return near to other
     }
 
-    private fun paint(block: Block, side: TeamSide?) {
+    /** The block a cell of a platform is while it is [side]'s (white while nobody's): wool, or the glass over it. */
+    private fun paint(block: Block, wool: Boolean, side: TeamSide?) {
         val colour = when (side) { TeamSide.BLUE -> "BLUE"; TeamSide.RED -> "RED"; null -> "WHITE" }
-        val type = Material.valueOf(colour + if (block.type.name.endsWith("_WOOL")) "_WOOL" else "_STAINED_GLASS")
+        val type = Material.valueOf(colour + if (wool) "_WOOL" else "_STAINED_GLASS")
         if (block.type != type) block.setType(type, false)
     }
+
+    /**
+     * Every block of [beacon]'s platform as the game has it, whatever has happened to it since. A
+     * platform is the game's own: nothing takes a block out of it ([keeps]), and anything that
+     * changes one all the same (an ability that puts its own block there and the old one back
+     * later) is put right the next time the game looks, a quarter of a second on. Before that a
+     * tile an item had blown out came back ten seconds later as it had been when it went, white
+     * as often as not, and stayed so: the game only painted a block at the moment it turned.
+     */
+    private fun repaint(beacon: Beacon) {
+        beacon.blocks.forEachIndexed { i, block -> paint(block, i < beacon.rule.wool, beacon.rule.cells[i]) }
+        beacon.trim.forEach { paint(it, true, beacon.rule.owner) }
+    }
+
+    /** The blocks of the platforms, and the beacons under them. */
+    private val kept = HashSet<Block>()
+
+    override fun keeps(block: Block): Boolean = block in kept
 
     override fun begin() {
         began = true
@@ -183,10 +218,10 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             // on a point is said in chat, and a point taken is a line across the screen and a firework.
             for (i in changed) {
                 val to = beacon.rule.cells[i]
-                paint(beacon.blocks[i], to)
                 world.playEffect(beacon.blocks[i].location, org.bukkit.Effect.STEP_SOUND,
                     when (to) { TeamSide.RED -> Material.REDSTONE_BLOCK; TeamSide.BLUE -> Material.LAPIS_BLOCK; null -> Material.WHITE_WOOL })
             }
+            repaint(beacon)
             val taking = beacon.rule.taking
             if (taking != null && changed.isNotEmpty()) {
                 if (beacon.quiet >= QUIET_STEPS) {
@@ -356,15 +391,19 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
      * The sidebar as the user's video of 2026-12-01 has it: what the match is played to, each
      * team's name with its number under it (here the health it has left), and the points by name,
      * each in the colour of the team that holds it and white while nobody does. One that somebody
-     * is turning blinks between what it is and their colour.
+     * is turning is in bold (the user, 2026-12-01: "the text should be bold of the place name if
+     * its being taken over") and blinks between what it is and their colour. [viewer]'s own team
+     * says so after its name ("it should say (Your team) next to whatever team you are on").
      */
     override fun sidebar(viewer: Player?): List<Component> {
         fun plain(text: String, color: NamedTextColor) = Component.text(text, color)
+        val own = viewer?.let { game.sideOf(it) }
         val lines = ArrayList<Component>()
         lines += plain("First to 0 loses", NamedTextColor.WHITE)
         for (side in listOf(TeamSide.RED, TeamSide.BLUE)) {
             lines += Component.empty()
-            lines += plain(side.label, if (side == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED)
+            val name = plain(side.label, if (side == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED)
+            lines += if (side == own) name.append(plain(" (Your team)", NamedTextColor.WHITE)) else name
             lines += plain(kotlin.math.ceil(health.getValue(side).coerceAtLeast(0.0)).toInt().toString(), if (health.getValue(side) > 0.0) NamedTextColor.WHITE else NamedTextColor.DARK_GRAY)
         }
         lines += Component.empty()
@@ -372,7 +411,7 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         for (b in beacons) {
             val held = b.rule.owner?.let { if (it == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED } ?: NamedTextColor.WHITE
             val taking = b.rule.taking?.let { if (it == TeamSide.BLUE) NamedTextColor.AQUA else NamedTextColor.RED }
-            lines += plain(b.name, if (taking != null && blink) taking else held)
+            lines += plain(b.name, if (taking != null && blink) taking else held).decoration(TextDecoration.BOLD, taking != null)
         }
         lines += Component.empty()
         return lines

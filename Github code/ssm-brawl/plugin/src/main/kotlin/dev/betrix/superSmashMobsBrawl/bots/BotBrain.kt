@@ -6515,7 +6515,10 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         nms.strafeInput = strafe
         // In water it is somewhere to wade (the maps of the other modes): held up at the top of it, as a player holds the jump key.
         nms.jumpInput = jump || (player.isInWater && (forward != 0f || strafe != 0f) && ArenaTerrain.wades(player.world))
-        nms.isSprinting = forward > 0.8f && !player.isSneaking && !player.isFlying
+        // (Too hungry to run where a player would be: a player's own game stops them, a bot has to be told.)
+        nms.isSprinting = forward > 0.8f && !player.isSneaking && !player.isFlying &&
+            dev.betrix.superSmashMobsBrawl.utils.HungerRules.runs(player.foodLevel, player.allowFlight,
+                dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.grounded == true)
     }
 
     private fun releaseInputs() {

@@ -124,7 +124,7 @@ object ChestLoot : KoinComponent {
                 // (A bot counts what it can bridge with by this mark: see ChestGame.)
                 if (loot.kind == LootRules.Kind.BLOCK) meta.persistentDataContainer.set(ChestGame.BUILDING, PersistentDataType.BYTE, 1)
                 loot.title?.let { meta.customName(plain(it, color(loot.rarity)).decoration(TextDecoration.BOLD, true)) }
-                meta.lore(listOf(plain(loot.rarity.label, color(loot.rarity))) + about(loot).map { plain(it, NamedTextColor.GRAY) })
+                meta.lore(lore(loot))
                 // A sword's own tooltip gives the newer game's numbers, which are not the ones played with here.
                 if (LootRules.weaponDamage(loot.material) > 0 || loot.kind == LootRules.Kind.TOOL) meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES)
                 if (loot != Loot.FLINT_AND_STEEL && material.maxDurability > 0) { meta.isUnbreakable = true; meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE) }
@@ -132,6 +132,46 @@ object ChestLoot : KoinComponent {
             }
         }
     }
+
+    private val abilityKey by lazy { NamespacedKey(Bukkit.getPluginManager().getPlugin("super-smash-mobs-brawl")!!, "abilityId") }
+
+    /**
+     * A sword, an axe or a pickaxe out of a chest does what the kit's own tool of that kind does,
+     * as well as hitting harder: right-click it and the ability is used, with the ability's own
+     * numbers (the user, 2026-12-01: "when you get an iron sword or diamond you should still be
+     * able to use the abilities you have execpt youll do more than the standard gold sword damage
+     * ... it doesnt effect the effectivness of the ability just the sword damage"). In the game
+     * these kits come from an ability belonged to any sword or any axe; here it belongs to the one
+     * tool it is written into, so the found one has the same written into it for as long as it is
+     * in the inventory of somebody whose kit has such a tool. Looked at twice a second: it changes
+     * hands, by a chest or off the ground, and the next owner's kit is another. A bot's are left
+     * plain: it uses its kit's own tools.
+     */
+    fun stampTools(player: Player) {
+        val kit = KitService.getKitForPlayer(player)
+        val bot = BotManager.isBot(player) && player.uniqueId !in BotManager.standIns
+        val inventory = player.inventory
+        for (slot in 0 until inventory.size) {
+            val item = inventory.getItem(slot) ?: continue
+            val kind = LootRules.toolKind(item.type.name) ?: continue
+            val loot = of(item) ?: continue
+            val ability = if (bot) null else kit?.abilityOn(kind)
+            val had = item.itemMeta?.persistentDataContainer?.get(abilityKey, PersistentDataType.STRING)
+            if (had == ability?.id) continue
+            item.editMeta { meta ->
+                if (ability == null) meta.persistentDataContainer.remove(abilityKey)
+                else meta.persistentDataContainer.set(abilityKey, PersistentDataType.STRING, ability.id)
+                meta.lore(lore(loot) + if (ability == null) emptyList() else listOf(plain("Right-click: ${ability.displayName}", NamedTextColor.YELLOW)))
+            }
+            // (A sword's ability may be one that is held: that is the sword being raised, which a plain sword does not do.)
+            if (ability != null && kind == "SWORD") item.setData(io.papermc.paper.datacomponent.DataComponentTypes.BLOCKS_ATTACKS,
+                io.papermc.paper.datacomponent.item.BlocksAttacks.blocksAttacks().build())
+            else item.unsetData(io.papermc.paper.datacomponent.DataComponentTypes.BLOCKS_ATTACKS)
+            inventory.setItem(slot, item)
+        }
+    }
+
+    private fun lore(loot: Loot): List<Component> = listOf(plain(loot.rarity.label, color(loot.rarity))) + about(loot).map { plain(it, NamedTextColor.GRAY) }
 
     /** Which chest item this is, if it is one. */
     fun of(item: ItemStack?): Loot? {
@@ -142,9 +182,11 @@ object ChestLoot : KoinComponent {
     private fun building(item: ItemStack) = item.itemMeta?.persistentDataContainer?.has(ChestGame.BUILDING, PersistentDataType.BYTE) == true
 
     /**
-     * May this be moved about the inventory, taken off, put in a chest, dropped? Whatever came out
-     * of a chest, and armor (a kit's own included: the user, 2026-12-01, "same with armor and you
-     * should be able to take it off"). Not an ability's tool, the compass, a Smash Crystal.
+     * May this be taken off, put in a chest, dropped? Whatever came out of a chest, and armor (a
+     * kit's own included: the user, 2026-12-01, "same with armor and you should be able to take it
+     * off"). Not an ability's tool, the compass, a Smash Crystal: those are the fighter's for the
+     * match. They can be moved about the fighter's own inventory all the same ([LootPlay]; the
+     * user, later that day: "I change my mind about not being able to move the tools and compass").
      */
     fun free(item: ItemStack?): Boolean {
         if (item == null || item.type.isAir) return true
@@ -216,19 +258,50 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     private fun locked(item: ItemStack?) = !ChestLoot.free(item)
 
     override fun setup() {
-        // The inventory is the player's own here, all but the kit's tools (the user, 2026-12-01: "You
-        // cant move any items in your inventory you should be able to execpt your ability items").
+        // The inventory is the player's own here (the user, 2026-12-01: "You cant move any items in
+        // your inventory you should be able to"). What the kit gave, an ability's tool or the
+        // compass, goes wherever in it the player likes and nowhere else: not into a chest, not onto
+        // the ground, not on the head or into the other hand.
         listeners.add(event<InventoryClickEvent> {
             val player = whoClicked as? Player ?: return@event
             if (!mine(player) || !ChestLoot.freeInventory(player)) return@event
             // (Nothing is crafted: the planks are for building.)
             if (slotType == InventoryType.SlotType.CRAFTING || slotType == InventoryType.SlotType.RESULT) { isCancelled = true; return@event }
+            // One of the thirty-six slots of the player's own: the only place a kit's thing may be put.
+            val own = clickedInventory == player.inventory && slot in 0..35
             val swapped = when (click) {
                 ClickType.NUMBER_KEY -> player.inventory.getItem(hotbarButton)
                 ClickType.SWAP_OFFHAND -> player.inventory.itemInOffHand
                 else -> null
             }
-            if (locked(currentItem) || locked(cursor) || locked(swapped)) isCancelled = true
+            val stays = when {
+                locked(cursor) || locked(swapped) -> own
+                !locked(currentItem) -> true
+                !own -> false
+                click == ClickType.DROP || click == ClickType.CONTROL_DROP || click == ClickType.SWAP_OFFHAND -> false
+                // A shift-click sends a thing to the other half of the inventory, unless there is a chest open (then into that) or it is worn (then onto the body).
+                click.isShiftClick -> view.topInventory.type == InventoryType.CRAFTING && currentItem?.type?.equipmentSlot == EquipmentSlot.HAND
+                else -> true
+            }
+            if (!stays) isCancelled = true
+        })
+        listeners.add(event<org.bukkit.event.inventory.InventoryDragEvent> {
+            val player = whoClicked as? Player ?: return@event
+            if (!mine(player) || !ChestLoot.freeInventory(player) || !locked(oldCursor)) return@event
+            if (rawSlots.any { raw -> view.getInventory(raw) != player.inventory || view.convertSlot(raw) !in 0..35 }) isCancelled = true
+        })
+        // Shut with a kit's thing still on the cursor: the game would put it back, or drop it with the
+        // inventory full, and a tool is not dropped. It goes back in, and a found thing makes room if one must.
+        listeners.add(event<org.bukkit.event.inventory.InventoryCloseEvent> {
+            val player = player as? Player ?: return@event
+            val held = view.cursor
+            if (!mine(player) || held.type.isAir || !locked(held)) return@event
+            view.setCursor(null)
+            if (player.inventory.firstEmpty() < 0) (0..35).firstOrNull { !locked(player.inventory.getItem(it)) }?.let { slot ->
+                player.inventory.getItem(slot)?.let { player.world.dropItemNaturally(player.location.add(0.0, 0.5, 0.0), it) }
+                player.inventory.setItem(slot, null)
+            }
+            player.inventory.addItem(held)
         })
         listeners.add(event<PlayerSwapHandItemsEvent> {
             if (mine(player) && (locked(mainHandItem) || locked(offHandItem))) isCancelled = true
@@ -401,6 +474,7 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         }
         if (ticks % 5 != 0) return
         val standing = game.allPlayers().mapNotNull { it.player }.filter(::playing)
+        if (ticks % 10 == 0) standing.forEach(ChestLoot::stampTools)
         for (p in standing) {
             // Ground that will still be there: not an Ice Bridge, and not the edge of the world.
             if (p.isOnGround) {

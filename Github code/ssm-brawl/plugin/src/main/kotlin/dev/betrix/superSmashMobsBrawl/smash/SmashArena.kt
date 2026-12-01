@@ -109,7 +109,8 @@ class SmashArena(val game: BrawlMinigame) {
     fun landingLocation(): Location? = drop?.at?.clone()
     /** The unclaimed crystal's pad and how many ticks until it can be taken (0 = it has landed). */
     fun crystalLanding(): Pair<Location, Int>? = drop?.takeIf { it.claimable }?.let { it.at.clone() to it.ticksToLand }
-    fun protectsCrystal(block:org.bukkit.block.Block)=drop?.protects(block)==true
+    /** A block nothing in the arena takes out or builds over: the pad a crystal is coming down on, and what a mode calls its own (a Domination platform). */
+    fun protectsCrystal(block:org.bukkit.block.Block)=drop?.protects(block)==true || game.modeGame?.keeps(block)==true
     fun strikeCrystal(entity: Entity, attacker: Player) = drop?.strike(entity, attacker) == true
     fun botStrikeCrystal(player: Player) { drop?.botStrike(player) }
     @JvmOverloads fun changeBlock(block: org.bukkit.block.Block, material: Material, debris: Boolean = true, itemSound: Boolean = false, itemSoundVolume: Float = .65f) {

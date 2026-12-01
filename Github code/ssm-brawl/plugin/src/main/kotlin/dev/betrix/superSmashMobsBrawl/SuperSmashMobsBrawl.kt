@@ -129,7 +129,8 @@ class SuperSmashMobsBrawl : SuspendingJavaPlugin(), KoinComponent {
                 .argumentSuggestion(String::class.java, dev.rollczi.litecommands.argument.ArgumentKey.of("npc-direction"),
                     dev.rollczi.litecommands.suggestion.SuggestionResult.of(dev.betrix.superSmashMobsBrawl.services.LobbyBuildService.directions.keys))
                 .argumentSuggestion(String::class.java, dev.rollczi.litecommands.argument.ArgumentKey.of("arena-item"),
-                    dev.rollczi.litecommands.suggestion.SuggestionResult.of(dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.map { it.id }))
+                    dev.rollczi.litecommands.suggestion.SuggestionResult.of(listOf(dev.betrix.superSmashMobsBrawl.commands.SpawnCrystalCommand.GAMEMODES) +
+                        dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.map { it.id }))
                 .argumentSuggestion(String::class.java, dev.rollczi.litecommands.argument.ArgumentKey.of("crystal-color"),
                     dev.rollczi.litecommands.suggestion.SuggestionResult.of("blue", "green", "yellow", "red"))
                 .argumentSuggestion(String::class.java, dev.rollczi.litecommands.argument.ArgumentKey.of("crystal-mode"),

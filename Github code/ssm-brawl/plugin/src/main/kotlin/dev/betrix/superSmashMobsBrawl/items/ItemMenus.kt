@@ -84,7 +84,7 @@ object ItemMenus {
             // user, 2026-12-01: "carl the item guide instead of the close button its the next page button").
             if (mode == Mode.GUIDE) set(ItemMenuLayout.BACK, ItemStack.of(Material.ARROW).apply { editMeta {
                 it.displayName(plain("Next Page", YELLOW))
-                it.lore(listOf(plain("Skywars and Survival Games items", GRAY)))
+                it.lore(listOf(plain("SSM Skywars and", GRAY), plain("SSM Survival Games items", GRAY)))
             } }) { click(player); chestItems(player) }
             else set(ItemMenuLayout.BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) {
                 click(player)
@@ -99,15 +99,28 @@ object ItemMenus {
     private val RARITY_GLASS = mapOf(
         LootRules.Rarity.COMMON to (Material.WHITE_STAINED_GLASS to Material.WHITE_STAINED_GLASS_PANE),
         LootRules.Rarity.UNCOMMON to (Material.LIME_STAINED_GLASS to Material.LIME_STAINED_GLASS_PANE),
-        LootRules.Rarity.RARE to (Material.BLUE_STAINED_GLASS to null))
+        // (Cyan, as the word "Rare" is written: the user, 2026-12-01, "this glass stained glass should be cyan to match the text color". It was blue.)
+        LootRules.Rarity.RARE to (Material.CYAN_STAINED_GLASS to null))
+
+    private fun note(text: String) = Component.text("Item> ", BLUE).append(Component.text(text, GRAY))
+
+    /** A click in "/spawn item gamemodes": [loot] into the player's own inventory, in a match where it can be used. */
+    private fun take(player: Player, loot: LootRules.Loot) {
+        if (!ChestLoot.freeInventory(player)) { player.sendMessage(note("These work in a match of SSM Skywars or SSM Survival Games.")); return }
+        if (player.inventory.addItem(ChestLoot.stack(loot, loot.about)).isNotEmpty()) { player.sendMessage(note("Your inventory is full.")); return }
+        player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, .65f, 1f)
+    }
 
     /**
      * The second page of Carl's guide: what the chests of Skywars and Survival Games hold, laid out
      * as the user drew it (2026-12-01, `bot-testing\chest-items-mockup.webp`): two rows a rarity
      * behind its glass, the special items along the bottom, the redstone block to go back.
+     *
+     * With [spawn] it is what "/spawn item gamemodes" opens: the same page, and a click on a thing
+     * takes it.
      */
-    fun chestItems(player: Player) {
-        player.openInventory(brawlGui(Component.text("Skywars & Survival Games Items"), 54) {
+    fun chestItems(player: Player, spawn: Boolean = false) {
+        player.openInventory(brawlGui(Component.text(if (spawn) "Spawn Chest Items" else "Skywars & Survival Games Items"), 54) {
             onClick { isCancelled = true }
             for (rarity in LootRules.Rarity.entries) {
                 val (block, pane) = RARITY_GLASS.getValue(rarity)
@@ -126,14 +139,16 @@ object ItemMenus {
                     if (loot.title == null) meta.displayName(plain(loot.id.split('_').joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }, ChestLoot.color(loot.rarity)))
                     meta.lore((meta.lore() ?: emptyList()) +
                         (if (loot.about > 1) listOf(plain("About ${loot.about} at a time", GRAY)) else emptyList()) +
-                        (if (loot.skywarsOnly) listOf(plain("Skywars only", YELLOW)) else emptyList()))
+                        (if (loot.skywarsOnly) listOf(plain("SSM Skywars only", YELLOW)) else emptyList()) +
+                        (if (spawn) listOf(plain("Click to take it", YELLOW)) else emptyList()))
                 }
-                set(loot.guideSlot, icon)
+                set(loot.guideSlot, icon) { if (spawn) take(player, loot) }
             }
-            set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) { click(player); open(player) }
+            if (spawn) set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Close", color = RED)) { click(player); player.closeInventory() }
+            else set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) { click(player); open(player) }
         })
         if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug)
-            ItemService.plugin.logger.info("[menu] ${player.name}: chest items page open, ${LootRules.Loot.entries.size} things")
+            ItemService.plugin.logger.info("[menu] ${player.name}: chest items page open${if (spawn) " to take from" else ""}, ${LootRules.Loot.entries.size} things")
     }
 
     private fun click(player: Player) = player.playSound(player.location, Sound.BLOCK_WOODEN_BUTTON_CLICK_ON, .5f, 1f)
