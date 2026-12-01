@@ -30,12 +30,13 @@ object ItemMenus {
     /** Carl's Item Guide, or with [select] the Choose Items page of Game Settings. */
     fun open(player: Player, select: Boolean = false) = show(player, if (select) Mode.CHOOSE else Mode.GUIDE)
     /** The sandbox's item chest: every item there is, and a click puts it into the arena in front of the player. */
-    fun spawner(player: Player) = show(player, Mode.SPAWN)
+    /** With [more] it is what "/spawn item" opens: the same chest, and its last button goes on to the chest items of the other gamemodes. */
+    fun spawner(player: Player, more: Boolean = false) = show(player, Mode.SPAWN, more)
 
-    private fun show(player: Player, mode: Mode) {
+    private fun show(player: Player, mode: Mode, more: Boolean = false) {
         val settings = GameSetupService.setupOf(player)
         val choosing = mode == Mode.CHOOSE
-        fun choose(enabled: Set<ArenaItem>) { settings.enabledItems = enabled; GameSetupService.save(); click(player); show(player, mode) }
+        fun choose(enabled: Set<ArenaItem>) { settings.enabledItems = enabled; GameSetupService.save(); click(player); show(player, mode, more) }
         player.openInventory(brawlGui(Component.text(mode.title), ItemMenuLayout.SIZE, selectionEffects = choosing) {
             onClick { isCancelled = true }
             for (rarity in ItemRarity.entries) {
@@ -86,6 +87,10 @@ object ItemMenus {
                 it.displayName(plain("Next Page", YELLOW))
                 it.lore(listOf(plain("SSM Skywars and", GRAY), plain("SSM Survival Games items", GRAY)))
             } }) { click(player); chestItems(player) }
+            else if (mode == Mode.SPAWN && more) set(ItemMenuLayout.BACK, ItemStack.of(Material.ARROW).apply { editMeta {
+                it.displayName(plain("Next Page", YELLOW))
+                it.lore(listOf(plain("SSM Skywars and", GRAY), plain("SSM Survival Games items", GRAY)))
+            } }) { click(player); chestItems(player, spawn = true) }
             else set(ItemMenuLayout.BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) {
                 click(player)
                 if (choosing) GameSetupService.openMenu(player) else player.closeInventory()
@@ -144,7 +149,7 @@ object ItemMenus {
                 }
                 set(loot.guideSlot, icon) { if (spawn) take(player, loot) }
             }
-            if (spawn) set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Close", color = RED)) { click(player); player.closeInventory() }
+            if (spawn) set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) { click(player); spawner(player, more = true) }
             else set(CHEST_BACK, GuideMenus.item(Material.REDSTONE_BLOCK, "Back", color = RED)) { click(player); open(player) }
         })
         if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug)

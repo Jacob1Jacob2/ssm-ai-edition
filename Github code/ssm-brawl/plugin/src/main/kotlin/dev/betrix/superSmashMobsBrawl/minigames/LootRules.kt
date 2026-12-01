@@ -77,11 +77,11 @@ object LootRules {
         ICE_BRIDGE("PACKED_ICE", Rarity.RARE, Kind.SPECIAL, title = "Ice Bridge", text = "Click to create an ice bridge in front of you."),
         THROWABLE_TNT("TNT", Rarity.RARE, Kind.SPECIAL, title = "Throwable TNT", text = "Click to throw a TNT that explodes upon impact."),
         SAFE_TELEPORT("NETHER_STAR", Rarity.RARE, Kind.SPECIAL, title = "Safe Teleport", text = "Click to teleport where you were last touching the ground."),
-        INFERNO_STAFF("BLAZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Inferno Staff", text = "Click to send out a pulse of fire, setting alight nearby players."),
-        POCKET_TORNADO("BREEZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Pocket Tornado", text = "Click to launch nearby enemies into the air."),
+        INFERNO_STAFF("BLAZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Inferno Staff", text = "Hold right-click to shoot fire in front of you, setting players alight."),
+        POCKET_TORNADO("BREEZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Pocket Tornado", text = "Hold right-click to blow a gust in front of you that launches enemies into the air."),
         MAGNET("IRON_HORSE_ARMOR", Rarity.RARE, Kind.SPECIAL, title = "Magnet",
-            text = "Click in the direction of a nearby player to pull them towards you. The more metal armor they are wearing, the greater the force."),
-        REVERSE_MAGNET("GOLDEN_HORSE_ARMOR", Rarity.RARE, Kind.SPECIAL, title = "Reverse Magnet", text = "Click to push nearby players away from you.");
+            text = "Hold right-click in the direction of a nearby player to pull them towards you. The more metal armor they are wearing, the greater the force."),
+        REVERSE_MAGNET("GOLDEN_HORSE_ARMOR", Rarity.RARE, Kind.SPECIAL, title = "Reverse Magnet", text = "Hold right-click to push nearby players away from you.");
 
         val id: String get() = name.lowercase()
 
@@ -236,22 +236,44 @@ object LootRules {
     /** What goes off [far] blocks away within [reach] does this share of its full damage: all of it at the middle, a fifth at the edge. */
     fun blast(far: Double, reach: Double): Double = if (far >= reach) 0.0 else 1.0 - 0.8 * (far / reach).coerceIn(0.0, 1.0)
 
-    const val INFERNO_REACH = 6.0
-    const val INFERNO_DAMAGE = 2.0
-    const val INFERNO_BURNS = 5
+    /**
+     * The staff, the tornado and the two magnets are held, not clicked once (the user, 2026-12-01:
+     * they "should shoot in front of you instead of just spawning an aura and should have multiple
+     * uses like 30 that goes down the more you hold it same with the magnets"). Each has [HELD_USES]
+     * uses, shown on the item as a tool's wear is; with the button held one goes every [HOLD_TICKS]
+     * ticks, so a whole one lasts six seconds of holding. What one use does is a part of what the
+     * single click used to do.
+     */
+    val HELD: Set<Loot> = setOf(Loot.INFERNO_STAFF, Loot.POCKET_TORNADO, Loot.MAGNET, Loot.REVERSE_MAGNET)
+    const val HELD_USES = 30
+    const val HOLD_TICKS = 4
+    /** How many uses a thing has when it is found: 30 for what is held, none (it is used up one of a stack at a time) for the rest. */
+    fun uses(loot: Loot): Int = if (loot in HELD) HELD_USES else 0
+
+    /** Is somebody [far] blocks off and [angle] degrees from where the holder is looking inside what is shot [reach] blocks out and [arc] degrees to each side? */
+    fun inCone(far: Double, angle: Double, reach: Double, arc: Double): Boolean = far <= reach && (far < 1.2 || angle <= arc)
+
+    /** The staff's fire: out to [INFERNO_REACH] in front, [INFERNO_ARC] degrees to each side, this much a use to whoever is in it, alight for [INFERNO_BURNS] seconds. */
+    const val INFERNO_REACH = 8.0
+    const val INFERNO_ARC = 16.0
+    const val INFERNO_DAMAGE = 1.0
+    const val INFERNO_BURNS = 3
     /** A burning fighter loses this much a second, whatever they wear. */
     const val BURN_DAMAGE = 1.0
 
-    const val TORNADO_REACH = 5.5
-    const val TORNADO_LIFT = 1.35
+    /** The tornado's gust: whoever is in it is blown [TORNADO_PUSH] along it and [TORNADO_LIFT] up, a use. */
+    const val TORNADO_REACH = 7.0
+    const val TORNADO_ARC = 22.0
+    const val TORNADO_LIFT = 0.6
+    const val TORNADO_PUSH = 0.55
 
     const val MAGNET_REACH = 18.0
     /** A Magnet takes whoever is nearest the middle of the screen, within this many degrees of it. */
     const val MAGNET_ARC = 25.0
-    /** How hard a Magnet pulls: more for every piece of metal its target has on ("the more metal armor they are wearing the greater the force"). */
-    fun magnetPull(metalPieces: Int): Double = 0.7 + 0.2 * metalPieces.coerceIn(0, 4)
+    /** How hard a Magnet pulls, a use: more for every piece of metal its target has on ("the more metal armor they are wearing the greater the force"). */
+    fun magnetPull(metalPieces: Int): Double = 0.4 + 0.1 * metalPieces.coerceIn(0, 4)
 
     const val REPEL_REACH = 6.0
-    const val REPEL_PUSH = 1.5
-    const val REPEL_LIFT = 0.45
+    const val REPEL_PUSH = 0.75
+    const val REPEL_LIFT = 0.3
 }

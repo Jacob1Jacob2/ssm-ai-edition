@@ -130,7 +130,38 @@ object ChestLoot : KoinComponent {
                 if (loot != Loot.FLINT_AND_STEEL && material.maxDurability > 0) { meta.isUnbreakable = true; meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE) }
                 if (loot == Loot.ICE_BRIDGE) meta.setEnchantmentGlintOverride(true)
             }
+            // What is held and used up a use at a time: one to a slot, its uses shown as a tool's wear is, and raised while the button is down.
+            val uses = LootRules.uses(loot)
+            if (uses > 0) {
+                setData(io.papermc.paper.datacomponent.DataComponentTypes.MAX_STACK_SIZE, 1)
+                setData(io.papermc.paper.datacomponent.DataComponentTypes.MAX_DAMAGE, uses)
+                setData(io.papermc.paper.datacomponent.DataComponentTypes.DAMAGE, 0)
+                setData(io.papermc.paper.datacomponent.DataComponentTypes.BLOCKS_ATTACKS, io.papermc.paper.datacomponent.item.BlocksAttacks.blocksAttacks().build())
+            }
         }
+    }
+
+    /** How many uses a held thing has left (0 for what is not one). */
+    fun usesLeft(item: ItemStack?): Int {
+        val all = of(item)?.let(LootRules::uses) ?: return 0
+        return if (all <= 0) 0 else (all - (item?.getData(io.papermc.paper.datacomponent.DataComponentTypes.DAMAGE) ?: 0)).coerceAtLeast(0)
+    }
+
+    /** One use of the thing in [slot] is spent: one of a held thing's uses (gone with its last), or one off a stack. Returns what is left of it. */
+    fun spend(player: Player, slot: Int): Int {
+        val inventory = player.inventory
+        val item = inventory.getItem(slot) ?: return 0
+        val uses = of(item)?.let(LootRules::uses) ?: 0
+        if (uses > 0) {
+            val left = usesLeft(item) - 1
+            if (left <= 0) { inventory.setItem(slot, null); player.world.playSound(player.location, Sound.ENTITY_ITEM_BREAK, 0.8f, 1f); return 0 }
+            item.setData(io.papermc.paper.datacomponent.DataComponentTypes.DAMAGE, uses - left)
+            inventory.setItem(slot, item)
+            return left
+        }
+        if (item.amount <= 1) { inventory.setItem(slot, null); return 0 }
+        item.amount -= 1; inventory.setItem(slot, item)
+        return item.amount
     }
 
     private val abilityKey by lazy { NamespacedKey(Bukkit.getPluginManager().getPlugin("super-smash-mobs-brawl")!!, "abilityId") }
@@ -172,7 +203,8 @@ object ChestLoot : KoinComponent {
         }
     }
 
-    private fun lore(loot: Loot): List<Component> = listOf(plain(loot.rarity.label, color(loot.rarity))) + about(loot).map { plain(it, NamedTextColor.GRAY) }
+    private fun lore(loot: Loot): List<Component> = listOf(plain(loot.rarity.label, color(loot.rarity))) + about(loot).map { plain(it, NamedTextColor.GRAY) } +
+        (LootRules.uses(loot).takeIf { it > 0 }?.let { listOf(plain("$it uses", NamedTextColor.YELLOW)) } ?: emptyList())
 
     /** Which chest item this is, if it is one. */
     fun of(item: ItemStack?): Loot? {
@@ -246,6 +278,18 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     /** Something in the air that is moved by this class and not by the game: a thrown TNT, a fireball. */
     private class Thrown(val by: Player, var at: Location, val speed: Vector, val gravity: Double, val display: Entity, val land: (Location) -> Unit) { var age = 0 }
     private val thrown = ArrayList<Thrown>()
+    /** A thrown TNT: a real one, lit, flying by the game's own rules. [last] is where it was a tick ago (one that has stopped has met something). */
+    private class Tnt(val by: Player, val entity: org.bukkit.entity.TNTPrimed, var last: Location) { var age = 0 }
+    private val tnts = ArrayList<Tnt>()
+    /** An Ice Bridge being laid: its blocks from the near end, and how many go down a tick. */
+    private class Laying(val blocks: ArrayDeque<Block>, val aTick: Int)
+    private val laying = ArrayList<Laying>()
+    /** The blocks that are an Ice Bridge just now, and the tick each is water under the bridge again. */
+    private val iced = HashMap<Block, Int>()
+    /** A bot holding a held thing on somebody, until a tick. */
+    private class Hold(val loot: Loot, val target: Player, val until: Int)
+    private val holds = HashMap<UUID, Hold>()
+    private val told = HashMap<UUID, Int>()
     private var ticks = 0
 
     private fun mine(p: Player) = game.allPlayers().any { it.uniqueId == p.uniqueId } && !game.connectionManager.isDisconnected(p)
@@ -275,13 +319,18 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
                 ClickType.SWAP_OFFHAND -> player.inventory.itemInOffHand
                 else -> null
             }
+            // (Armor the kit put on and marked as its own, a Villager's art: it comes off and goes back on like any armor, and goes nowhere else.)
+            fun keptArmor(item: ItemStack?) = item != null && locked(item) && LootRules.armorSlot(item.type.name) >= 0
+            val onBody = clickedInventory == player.inventory && slot in 36..39
             val stays = when {
-                locked(cursor) || locked(swapped) -> own
+                locked(swapped) -> own
+                locked(cursor) -> own || (onBody && keptArmor(cursor))
                 !locked(currentItem) -> true
+                onBody && keptArmor(currentItem) -> click != ClickType.DROP && click != ClickType.CONTROL_DROP && click != ClickType.SWAP_OFFHAND
                 !own -> false
                 click == ClickType.DROP || click == ClickType.CONTROL_DROP || click == ClickType.SWAP_OFFHAND -> false
                 // A shift-click sends a thing to the other half of the inventory, unless there is a chest open (then into that) or it is worn (then onto the body).
-                click.isShiftClick -> view.topInventory.type == InventoryType.CRAFTING && currentItem?.type?.equipmentSlot == EquipmentSlot.HAND
+                click.isShiftClick -> view.topInventory.type == InventoryType.CRAFTING && (currentItem?.type?.equipmentSlot == EquipmentSlot.HAND || keptArmor(currentItem))
                 else -> true
             }
             if (!stays) isCancelled = true
@@ -341,11 +390,20 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             val held = item ?: return@event
             val loot = ChestLoot.of(held) ?: return@event
             if (loot.kind != LootRules.Kind.SPECIAL && loot != Loot.FIRE_CHARGE) return@event
+            // (A click on a chest opens the chest, whatever is in the hand: it is not a use of the thing as well.)
+            if (action == org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK && clickedBlock?.type in setOf(Material.CHEST, Material.TRAPPED_CHEST, Material.ENDER_CHEST)) return@event
             setUseInteractedBlock(org.bukkit.event.Event.Result.DENY)
-            setUseItemInHand(org.bukkit.event.Event.Result.DENY)
+            // (What is held is raised, as a kit's sword is for an ability that is held: that is how the game knows the button is still down.)
+            val keeps = loot in LootRules.HELD && action.isRightClick && playing(player)
+            setUseItemInHand(if (keeps) org.bukkit.event.Event.Result.ALLOW else org.bukkit.event.Event.Result.DENY)
             if (!action.isRightClick || !playing(player)) return@event
-            if (use(player, loot)) spend(player, held)
+            if (keeps) pulse(player, player.inventory.heldItemSlot)
+            else if (use(player, loot)) spend(player, held)
         })
+        // An Ice Bridge is ice, which melts in the light by itself: not while it is a bridge.
+        listeners.add(event<org.bukkit.event.block.BlockFadeEvent> { if (block in iced) isCancelled = true })
+        // A thrown TNT goes off when this says so, and as this says: never by its own fuse.
+        listeners.add(event<org.bukkit.event.entity.ExplosionPrimeEvent> { if (tnts.any { it.entity == entity }) isCancelled = true })
 
         // Bows and what is thrown: the arrow, ball or trident is the game's own; what it does to whoever it hits is this game's.
         listeners.add(event<EntityShootBowEvent> {
@@ -473,7 +531,51 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             t.at.add(step)
             t.speed.setY(t.speed.y - t.gravity)
             t.display.teleport(t.at)
-            if (t.gravity == 0.0) here.spawnParticle(Particle.FLAME, t.at, 2, 0.05, 0.05, 0.05, 0.0)
+            if (t.gravity == 0.0) {
+                here.spawnParticle(Particle.FLAME, t.at, 6, 0.25, 0.25, 0.25, 0.01)
+                here.spawnParticle(Particle.SMOKE, t.at, 2, 0.2, 0.2, 0.2, 0.0)
+            }
+        }
+        // A thrown TNT goes off on what it meets: the ground, a wall, somebody of the other side.
+        val lit = tnts.iterator()
+        while (lit.hasNext()) {
+            val t = lit.next()
+            t.age++
+            if (!t.entity.isValid) { lit.remove(); continue }
+            val at = t.entity.location
+            val voidLevel = game.worldManager.getWorld()?.data?.voidLevel ?: -64.0
+            if (at.y < voidLevel - 4) { t.entity.remove(); lit.remove(); continue }
+            val middle = at.toVector().add(Vector(0.0, 0.5, 0.0))
+            val stopped = t.age > 2 && at.distanceSquared(t.last) < 0.0025
+            @Suppress("DEPRECATION")
+            val met = t.entity.isOnGround || stopped || t.age > 120 ||
+                enemies(t.by).any { (it.disguise?.boundingBox ?: it.boundingBox).clone().expand(0.5).contains(middle) }
+            if (met) {
+                lit.remove(); t.entity.remove()
+                log("${BotManager.displayNameOf(t.by)}'s TNT went off after ${t.age} ticks in the air")
+                explode(t.by, at.add(0.0, 0.5, 0.0))
+                continue
+            }
+            t.last = at
+        }
+        // Ice Bridges being laid, a block or two a tick, each with ice's own sound and bits.
+        if (laying.isNotEmpty()) laying.removeIf { bridge ->
+            repeat(bridge.aTick) { bridge.blocks.removeFirstOrNull()?.let { block -> if (icy(block)) here.playEffect(block.location, org.bukkit.Effect.STEP_SOUND, Material.ICE) } }
+            bridge.blocks.isEmpty()
+        }
+        if (ticks % 20 == 0 && iced.isNotEmpty()) iced.entries.removeIf { ticks > it.value }
+        // What is held: a use every few ticks for as long as a player's button is down, or for as long as a bot means to.
+        for (p in game.allPlayers().mapNotNull { it.player }) {
+            if (!p.isHandRaised || !playing(p) || (BotManager.isBot(p) && p.uniqueId !in BotManager.standIns)) continue
+            if (ChestLoot.of(p.inventory.itemInMainHand) in LootRules.HELD) pulse(p, p.inventory.heldItemSlot)
+        }
+        if (holds.isNotEmpty()) holds.entries.removeIf { (id, hold) ->
+            val bot = Bukkit.getPlayer(id)
+            if (bot == null || !playing(bot) || !playing(hold.target) || ticks > hold.until) return@removeIf true
+            val slot = (0 until bot.inventory.size).firstOrNull { ChestLoot.of(bot.inventory.getItem(it)) == hold.loot } ?: return@removeIf true
+            val aim = hold.target.location.add(0.0, 1.0, 0.0).toVector().subtract(bot.eyeLocation.toVector())
+            pulse(bot, slot, aim.takeIf { it.lengthSquared() > 1e-4 }, hold.target)
+            false
         }
         if (ticks % 5 != 0) return
         val standing = game.allPlayers().mapNotNull { it.player }.filter(::playing)
@@ -482,7 +584,7 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             // Ground that will still be there: not an Ice Bridge, and not the edge of the world.
             if (p.isOnGround) {
                 val under = here.getBlockAt(floor(p.location.x).toInt(), floor(p.location.y - 0.2).toInt(), floor(p.location.z).toInt())
-                if (under.type.isSolid && under.type != Material.PACKED_ICE) lastGround[p.uniqueId] = p.location.clone()
+                if (under.type.isSolid && under.type != Material.ICE) lastGround[p.uniqueId] = p.location.clone()
             }
             // In a fire somebody lit.
             val fire = fires[p.location.block] ?: fires[p.location.block.getRelative(0, -1, 0)]
@@ -526,17 +628,19 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
 
     /**
      * [player] uses [loot]. False when nothing came of it and the item is kept. A bot has no
-     * crosshair to aim with: it says how a thing is thrown ([aim]: the TNT's whole throw, a
-     * fireball's direction) and who a Magnet is for ([target]).
+     * crosshair to aim with: it says how a thing is thrown or shot ([aim]: the TNT's whole throw,
+     * the way a fireball, the staff's fire or the tornado's gust goes) and who a Magnet is for
+     * ([target]).
      */
     fun use(player: Player, loot: Loot, aim: Vector? = null, target: Player? = null): Boolean {
-        if (ticks - (lastUse[player.uniqueId] ?: -100) < LootRules.USE_GAP_TICKS) return false
+        val gap = if (loot in LootRules.HELD) LootRules.HOLD_TICKS else LootRules.USE_GAP_TICKS
+        if (ticks - (lastUse[player.uniqueId] ?: -100) < gap) return false
         val used = when (loot) {
             Loot.ICE_BRIDGE -> iceBridge(player)
             Loot.SAFE_TELEPORT -> safeTeleport(player)
-            Loot.INFERNO_STAFF -> inferno(player)
+            Loot.INFERNO_STAFF -> inferno(player, aim)
             Loot.THROWABLE_TNT -> throwTnt(player, aim)
-            Loot.POCKET_TORNADO -> tornado(player)
+            Loot.POCKET_TORNADO -> tornado(player, aim)
             Loot.MAGNET -> magnet(player, target)
             Loot.REVERSE_MAGNET -> repel(player)
             Loot.FIRE_CHARGE -> fireball(player, aim)
@@ -545,51 +649,95 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         if (used) {
             lastUse[player.uniqueId] = ticks
             CombatLogService.abilityUsed(player, loot.title ?: loot.id)
-            log("${BotManager.displayNameOf(player)} used ${loot.title ?: loot.id}")
+            if (loot !in LootRules.HELD) log("${BotManager.displayNameOf(player)} used ${loot.title ?: loot.id}")
         }
         return used
     }
 
-    private fun icy(block: Block): Boolean {
-        if (protects(block) || (block.type.isSolid && block.type != Material.PACKED_ICE)) return false
-        return SmashService.arena(game).temporaryBlock(block, Material.PACKED_ICE, LootRules.ICE_SECONDS * 20)
+    /**
+     * One use of the held thing in [slot], if it is time for one: what it does, and one off what
+     * it has left. A player's goes for as long as the button is down ([tick]); a bot's for as long
+     * as it means to ([hold]).
+     */
+    private fun pulse(player: Player, slot: Int, aim: Vector? = null, target: Player? = null) {
+        val loot = ChestLoot.of(player.inventory.getItem(slot))?.takeIf { it in LootRules.HELD } ?: return
+        if (!use(player, loot, aim, target)) return
+        val left = ChestLoot.spend(player, slot)
+        if (left == LootRules.HELD_USES - 1) log("${BotManager.displayNameOf(player)} began on ${loot.title ?: loot.id}")
+        if (left == 0) log("${BotManager.displayNameOf(player)} used up ${loot.title ?: loot.id}")
+        if (!BotManager.isBot(player)) dev.betrix.superSmashMobsBrawl.services.EnergyHud.message(player,
+            Component.text("${loot.title ?: loot.id}: ", NamedTextColor.WHITE).append(Component.text(if (left > 0) "$left uses left" else "used up", NamedTextColor.YELLOW)))
     }
 
-    private fun iceBridge(player: Player): Boolean {
-        val here = world ?: return false
-        val direction = player.location.direction.setY(0)
-        if (direction.lengthSquared() < 1e-4) return false
-        direction.normalize()
-        val side = Vector(-direction.z, 0.0, direction.x)
-        val from = player.location
-        val y = floor(from.y - 0.5).toInt()
-        var placed = 0
-        for (i in 0..LootRules.ICE_LENGTH) {
-            val x = from.x + direction.x * i; val z = from.z + direction.z * i
-            // Two blocks wide, so that a line that is not square to the map has no gaps to fall through.
-            for (wide in listOf(0.0, 0.9)) {
-                val block = here.getBlockAt(floor(x + side.x * wide).toInt(), y, floor(z + side.z * wide).toInt())
-                if (i == 0 && block.type.isSolid) continue
-                if (icy(block)) placed++
-            }
-        }
-        if (placed == 0) { tell(player, "There is no room for an Ice Bridge here."); return false }
-        here.playSound(from, Sound.BLOCK_GLASS_BREAK, 1f, 1.6f)
-        here.spawnParticle(Particle.SNOWFLAKE, from.clone().add(direction.clone().multiply(3.0)), 40, 2.0, 0.3, 2.0, 0.02)
+    /** A bot holds [loot] on [target] for [forTicks]: a use every few ticks, as a player's held button gives. False if it has no such thing. */
+    fun hold(bot: Player, loot: Loot, target: Player, forTicks: Int = 32): Boolean {
+        if (loot !in LootRules.HELD || (0 until bot.inventory.size).none { ChestLoot.of(bot.inventory.getItem(it)) == loot }) return false
+        holds[bot.uniqueId] = Hold(loot, target, ticks + forTicks)
         return true
     }
 
-    /** An Ice Bridge as a bot lays one: over the blocks of the bridge it had planned. */
+    /** Where somebody shoots: where a player is looking, or where a bot says ([aim]). */
+    private fun front(player: Player, aim: Vector?): Vector = (aim ?: player.eyeLocation.direction).clone().normalize()
+
+    /** The other side's fighters inside what [player] shoots [reach] blocks out along [dir] and [arc] degrees to each side of it, in plain sight. */
+    private fun inFront(player: Player, dir: Vector, reach: Double, arc: Double): List<Player> {
+        val eye = player.eyeLocation.toVector()
+        return enemies(player).filter { enemy ->
+            val to = enemy.location.add(0.0, 1.0, 0.0).toVector().subtract(eye)
+            val far = to.length()
+            LootRules.inCone(far, if (far < 1e-3) 0.0 else Math.toDegrees(dir.angle(to).toDouble()), reach, arc) && player.hasLineOfSight(enemy)
+        }
+    }
+
+    private fun icy(block: Block): Boolean {
+        if (protects(block) || (block.type.isSolid && block.type != Material.ICE)) return false
+        if (!SmashService.arena(game).temporaryBlock(block, Material.ICE, LootRules.ICE_SECONDS * 20)) return false
+        iced[block] = ticks + LootRules.ICE_SECONDS * 20 + 5
+        return true
+    }
+
+    /**
+     * An Ice Bridge is the Snowman's Ice Path (the user, 2026-12-01: "the ice bridge is supposed to
+     * like like the ice bridge from the snowman kit"): ice, three blocks wide, laid a block at a
+     * time away from whoever made it, each breaking into being with ice's own sound and bits, along
+     * where they are looking (up or down no steeper than one in one; looking about level is level).
+     * It was packed ice, two wide, all there at once.
+     */
+    private fun iceBridge(player: Player): Boolean {
+        val from = player.location
+        val look = from.direction
+        val flat = kotlin.math.hypot(look.x, look.z)
+        if (flat < 1e-3) { tell(player, "Look where the Ice Bridge is to go."); return false }
+        val dir = Vector(look.x, if (kotlin.math.abs(from.pitch) < 15f) 0.0 else look.y.coerceIn(-flat, flat), look.z).normalize()
+        // (Three lines side by side along the map's own grid, as the Snowman's: no gaps between them whichever way it runs.)
+        val beside = if (kotlin.math.abs(look.x) > kotlin.math.abs(look.z)) Vector(0, 0, 1) else Vector(1, 0, 0)
+        val cells = LinkedHashSet<Block>()
+        for (offset in listOf(0.0, 1.0, -1.0)) {
+            val at = from.clone().add(beside.clone().multiply(offset)).subtract(0.0, 1.0, 0.0).subtract(dir.clone().multiply(2.0))
+            var far = 0.0
+            while (far < LootRules.ICE_LENGTH) {
+                far += 0.2
+                at.add(dir.clone().multiply(0.2))
+                val block = at.block
+                if (!block.type.isSolid && !protects(block)) cells += block
+            }
+        }
+        if (cells.isEmpty()) { tell(player, "There is no room for an Ice Bridge here."); return false }
+        val middle = from.clone().add(0.0, -0.5, 0.0)
+        laying += Laying(ArrayDeque(cells.sortedBy { it.location.add(.5, .5, .5).distanceSquared(middle) }), 2)
+        from.world.playSound(from, Sound.BLOCK_GLASS_BREAK, 1f, 1.6f)
+        return true
+    }
+
+    /** An Ice Bridge as a bot lays one: over the blocks of the bridge it had planned, from its end of it. */
     fun iceOver(cells: List<ChestRules.Cell>): Int {
         val here = world ?: return 0
-        var placed = 0
-        for (c in cells) {
-            if (icy(here.getBlockAt(c.x, c.y, c.z))) placed++
-            // (As wide as a player's: the block beside each, where there is nothing.)
-            icy(here.getBlockAt(c.x + 1, c.y, c.z))
-        }
+        // (As wide as a player's: the block beside each, where there is nothing.)
+        val blocks = cells.flatMap { listOf(here.getBlockAt(it.x, it.y, it.z), here.getBlockAt(it.x + 1, it.y, it.z)) }.filter { !it.type.isSolid && !protects(it) }
+        if (blocks.isEmpty()) return 0
+        laying += Laying(ArrayDeque(blocks), 4)
         cells.firstOrNull()?.let { here.playSound(Location(here, it.x + .5, it.y + 1.0, it.z + .5), Sound.BLOCK_GLASS_BREAK, 1f, 1.6f) }
-        return placed
+        return blocks.size
     }
 
     private fun safeTeleport(player: Player): Boolean {
@@ -611,37 +759,51 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     /** For a test: [player] may use the next special item at once. */
     fun rest(player: Player) { lastUse.remove(player.uniqueId) }
 
-    private fun inferno(player: Player): Boolean {
-        val at = player.location
-        for (enemy in enemies(player)) {
-            if (enemy.location.distanceSquared(at) > LootRules.INFERNO_REACH * LootRules.INFERNO_REACH) continue
-            hit(enemy, player, LootRules.INFERNO_DAMAGE, "Inferno Staff", 0.0, at)
+    /** One use of the staff: fire shot out in front, and whoever it reaches is hurt a little and alight. */
+    private fun inferno(player: Player, aim: Vector?): Boolean {
+        val dir = front(player, aim)
+        val from = player.eyeLocation.add(dir.clone().multiply(0.7)).subtract(0.0, 0.25, 0.0)
+        val random = java.util.concurrent.ThreadLocalRandom.current()
+        // (A particle sent with no count and a direction goes that way at that speed: the flames fly out as a stream.)
+        repeat(10) {
+            val way = dir.clone().add(Vector(random.nextDouble(-.13, .13), random.nextDouble(-.1, .1), random.nextDouble(-.13, .13)))
+            from.world.spawnParticle(Particle.FLAME, from, 0, way.x, way.y, way.z, random.nextDouble(0.45, 0.8))
+        }
+        from.world.spawnParticle(Particle.SMALL_FLAME, from, 3, 0.1, 0.1, 0.1, 0.02)
+        if (ticks % (LootRules.HOLD_TICKS * 2) < LootRules.HOLD_TICKS) from.world.playSound(from, Sound.ENTITY_BLAZE_SHOOT, 0.45f, 1.5f)
+        for (enemy in inFront(player, dir, LootRules.INFERNO_REACH, LootRules.INFERNO_ARC)) {
+            hit(enemy, player, LootRules.INFERNO_DAMAGE, "Inferno Staff", 0.0, player.location)
             if (playing(enemy)) ignite(enemy, LootRules.INFERNO_BURNS, player)
         }
-        for (i in 0 until 48) {
-            val angle = i * Math.PI / 24
-            for (radius in listOf(2.0, 4.0, LootRules.INFERNO_REACH))
-                at.world.spawnParticle(Particle.FLAME, at.clone().add(Math.cos(angle) * radius, 0.4, Math.sin(angle) * radius), 1, 0.0, 0.0, 0.0, 0.01)
-        }
-        at.world.playSound(at, Sound.ENTITY_BLAZE_SHOOT, 1.2f, 0.8f)
         return true
     }
 
-    private fun tornado(player: Player): Boolean {
-        val at = player.location
-        for (enemy in enemies(player)) {
-            if (enemy.location.distanceSquared(at) > LootRules.TORNADO_REACH * LootRules.TORNADO_REACH) continue
-            val out = enemy.location.toVector().subtract(at.toVector()).setY(0)
-            if (out.lengthSquared() > 1e-4) out.normalize().multiply(0.25)
+    /** One use of the tornado: a gust blown out in front, and whoever is in it goes along it and up. */
+    private fun tornado(player: Player, aim: Vector?): Boolean {
+        val dir = front(player, aim)
+        val from = player.eyeLocation.add(dir.clone().multiply(0.7)).subtract(0.0, 0.2, 0.0)
+        val right = dir.clone().crossProduct(Vector(0, 1, 0)).let { if (it.lengthSquared() < 1e-4) Vector(1, 0, 0) else it.normalize() }
+        val up = right.clone().crossProduct(dir).normalize()
+        val random = java.util.concurrent.ThreadLocalRandom.current()
+        repeat(8) {
+            val way = dir.clone().add(Vector(random.nextDouble(-.2, .2), random.nextDouble(-.12, .12), random.nextDouble(-.2, .2)))
+            from.world.spawnParticle(Particle.CLOUD, from, 0, way.x, way.y, way.z, random.nextDouble(0.35, 0.65))
+        }
+        // The twist of it: a spiral that widens as it goes out and turns with every use.
+        for (k in 1..7) {
+            val far = k * 1.0; val angle = ticks * 0.7 + k * 1.3; val wide = 0.25 + far * 0.17
+            val at = from.clone().add(dir.clone().multiply(far)).add(right.clone().multiply(Math.cos(angle) * wide)).add(up.clone().multiply(Math.sin(angle) * wide))
+            from.world.spawnParticle(Particle.CLOUD, at, 1, 0.0, 0.0, 0.0, 0.01)
+            from.world.spawnParticle(Particle.CLOUD, at.clone().subtract(right.clone().multiply(Math.cos(angle) * wide * 2)).subtract(up.clone().multiply(Math.sin(angle) * wide * 2)), 1, 0.0, 0.0, 0.0, 0.01)
+        }
+        if (ticks % (LootRules.HOLD_TICKS * 2) < LootRules.HOLD_TICKS) from.world.playSound(from, Sound.ENTITY_BREEZE_SHOOT, 0.5f, 0.8f)
+        val along = Vector(dir.x, 0.0, dir.z).let { if (it.lengthSquared() < 1e-4) Vector(0, 0, 0) else it.normalize().multiply(LootRules.TORNADO_PUSH) }
+        for (enemy in inFront(player, dir, LootRules.TORNADO_REACH, LootRules.TORNADO_ARC)) {
             CombatLogService.recordKnockback(enemy, player, "Pocket Tornado")
             enemy.fallDistance = 0f
-            enemy.velocity = out.setY(LootRules.TORNADO_LIFT)
+            enemy.velocity = along.clone().setY(LootRules.TORNADO_LIFT)
+            enemy.world.spawnParticle(Particle.CLOUD, enemy.location.add(0.0, 0.3, 0.0), 6, 0.3, 0.1, 0.3, 0.05)
         }
-        for (i in 0 until 36) {
-            val angle = i * Math.PI / 6; val up = i / 36.0 * 4
-            at.world.spawnParticle(Particle.CLOUD, at.clone().add(Math.cos(angle) * (1 + up / 2), up, Math.sin(angle) * (1 + up / 2)), 2, 0.1, 0.1, 0.1, 0.02)
-        }
-        at.world.playSound(at, Sound.ENTITY_BREEZE_SHOOT, 1.2f, 0.7f)
         return true
     }
 
@@ -654,60 +816,111 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             .filter { it.second <= LootRules.MAGNET_ARC }.minByOrNull { it.second }?.first
     }
 
+    /** Said to [player] no more than once in a couple of seconds, however long the button is held. */
+    private fun remind(player: Player, text: String) {
+        if (ticks - (told[player.uniqueId] ?: -100) < 50) return
+        told[player.uniqueId] = ticks
+        tell(player, text)
+    }
+
+    /** One use of a Magnet: whoever it is pointed at comes a step nearer, harder the more metal they wear. With nobody there it sparks at nothing and no use goes. */
     private fun magnet(player: Player, chosen: Player? = null): Boolean {
         val target = chosen ?: magnetTarget(player)
-        if (target == null) { tell(player, "There is nobody in front of you to pull."); return false }
+        val eye = player.eyeLocation
+        val here = player.world
+        if (target == null) {
+            val look = eye.direction
+            for (i in 1..7) here.spawnParticle(Particle.ELECTRIC_SPARK, eye.clone().add(look.clone().multiply(i * 0.8)), 1, 0.06, 0.06, 0.06, 0.0)
+            remind(player, "There is nobody in front of you to pull.")
+            return false
+        }
         val metal = target.inventory.armorContents.count { LootRules.metal(it?.type?.name) }
-        val pull = player.eyeLocation.toVector().subtract(target.location.toVector())
+        val pull = eye.toVector().subtract(target.location.toVector())
         if (pull.lengthSquared() < 1e-4) return false
         pull.normalize().multiply(LootRules.magnetPull(metal))
-        pull.setY(maxOf(pull.y, 0.25) + 0.15)
+        pull.setY(maxOf(pull.y, 0.12) + 0.1)
         CombatLogService.recordKnockback(target, player, "Magnet")
         target.fallDistance = 0f
-        target.velocity = pull
-        val from = target.location.add(0.0, 1.0, 0.0); val to = player.eyeLocation
-        val line = to.toVector().subtract(from.toVector())
-        for (i in 0..12) player.world.spawnParticle(Particle.CRIT, from.clone().add(line.clone().multiply(i / 12.0)), 1, 0.0, 0.0, 0.0, 0.0)
-        player.world.playSound(player.location, Sound.BLOCK_BEACON_ACTIVATE, 1f, 2f)
-        tell(target, "${BotManager.displayNameOf(player)} pulled you in with a Magnet.")
+        target.velocity = target.velocity.multiply(0.35).add(pull)
+        // The pull is seen: a line of sparks from them to the magnet, a ring round them, and a few at the magnet itself.
+        val from = target.location.add(0.0, 1.0, 0.0)
+        val line = eye.toVector().subtract(from.toVector())
+        val steps = (line.length() / 0.4).toInt().coerceIn(2, 60)
+        for (i in 0..steps) {
+            val at = from.clone().add(line.clone().multiply(i / steps.toDouble()))
+            here.spawnParticle(Particle.ELECTRIC_SPARK, at, 1, 0.04, 0.04, 0.04, 0.0)
+            if (i % 3 == 0) here.spawnParticle(Particle.CRIT, at, 1, 0.05, 0.05, 0.05, 0.0)
+        }
+        for (i in 0 until 12) {
+            val angle = i * Math.PI / 6 + ticks * 0.3
+            here.spawnParticle(Particle.ENCHANTED_HIT, from.clone().add(Math.cos(angle) * 0.8, 0.0, Math.sin(angle) * 0.8), 1, 0.0, 0.0, 0.0, 0.0)
+        }
+        here.spawnParticle(Particle.ELECTRIC_SPARK, eye.clone().add(eye.direction.multiply(0.6)), 5, 0.15, 0.15, 0.15, 0.02)
+        if (ticks % (LootRules.HOLD_TICKS * 2) < LootRules.HOLD_TICKS) here.playSound(player.location, Sound.BLOCK_BEACON_ACTIVATE, 0.4f, 2f)
+        if (ticks - (told[target.uniqueId] ?: -100) >= 60) { told[target.uniqueId] = ticks; tell(target, "${BotManager.displayNameOf(player)} is pulling you in with a Magnet.") }
         return true
     }
 
+    /** One use of a Reverse Magnet: everybody near goes a step further off. With nobody near it rings out at nothing and no use goes. */
     private fun repel(player: Player): Boolean {
         val at = player.location
-        for (enemy in enemies(player)) {
-            if (enemy.location.distanceSquared(at) > LootRules.REPEL_REACH * LootRules.REPEL_REACH) continue
+        val here = at.world
+        val near = enemies(player).filter { it.location.distanceSquared(at) <= LootRules.REPEL_REACH * LootRules.REPEL_REACH }
+        // A ring of sparks that goes outwards from use to use.
+        val radius = 1.2 + ((ticks / LootRules.HOLD_TICKS) % 4) * (LootRules.REPEL_REACH - 1.2) / 3
+        for (i in 0 until 30) {
+            val angle = i * Math.PI / 15
+            val spot = at.clone().add(Math.cos(angle) * radius, 0.9, Math.sin(angle) * radius)
+            here.spawnParticle(Particle.ELECTRIC_SPARK, spot, 1, 0.04, 0.2, 0.04, 0.0)
+            if (i % 3 == 0) here.spawnParticle(Particle.CRIT, spot, 1, 0.05, 0.1, 0.05, 0.1)
+        }
+        if (near.isEmpty()) { remind(player, "There is nobody near enough to push."); return false }
+        for (enemy in near) {
             val out = enemy.location.toVector().subtract(at.toVector()).setY(0)
             if (out.lengthSquared() < 1e-4) out.setX(1)
             CombatLogService.recordKnockback(enemy, player, "Reverse Magnet")
             enemy.fallDistance = 0f
             enemy.velocity = out.normalize().multiply(LootRules.REPEL_PUSH).setY(LootRules.REPEL_LIFT)
+            here.spawnParticle(Particle.ELECTRIC_SPARK, enemy.location.add(0.0, 1.0, 0.0), 8, 0.3, 0.5, 0.3, 0.05)
         }
-        for (i in 0 until 32) {
-            val angle = i * Math.PI / 16
-            at.world.spawnParticle(Particle.CRIT, at.clone().add(Math.cos(angle) * 2, 0.8, Math.sin(angle) * 2), 2, 0.1, 0.1, 0.1, 0.3)
-        }
-        at.world.playSound(at, Sound.BLOCK_BEACON_DEACTIVATE, 1f, 2f)
+        if (ticks % (LootRules.HOLD_TICKS * 2) < LootRules.HOLD_TICKS) here.playSound(at, Sound.BLOCK_BEACON_DEACTIVATE, 0.4f, 2f)
         return true
     }
 
-    private fun toss(player: Player, material: Material, speed: Vector, gravity: Double, land: (Location) -> Unit) {
-        val at = player.eyeLocation.add(speed.clone().normalize().multiply(0.6))
+    /** Something this class flies itself: a fireball, as big as one is ([size] times an item lying on the ground). */
+    private fun toss(player: Player, material: Material, speed: Vector, gravity: Double, size: Float, land: (Location) -> Unit) {
+        val at = player.eyeLocation.add(speed.clone().normalize().multiply(0.9))
         val display = at.world.spawn(at, ItemDisplay::class.java) {
             it.setItemStack(ItemStack.of(material))
-            it.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.GROUND
-            it.billboard = Display.Billboard.FIXED
+            it.itemDisplayTransform = ItemDisplay.ItemDisplayTransform.FIXED
+            it.transformation = org.bukkit.util.Transformation(org.joml.Vector3f(), org.joml.Quaternionf(), org.joml.Vector3f(size, size, size), org.joml.Quaternionf())
+            // (Turned to whoever looks at it, as the game's own fireballs are, and lit by itself.)
+            it.billboard = Display.Billboard.CENTER
+            it.brightness = Display.Brightness(15, 15)
             it.teleportDuration = 1
             it.isPersistent = false
         }
         thrown += Thrown(player, at, speed, gravity, display, land)
     }
 
-    /** Throws a TNT where [player] is looking, or as [lob] says (a bot's whole throw, worked out to come down on somebody). */
+    /**
+     * Throws a TNT where [player] is looking, or as [lob] says (a bot's whole throw, worked out to
+     * come down on somebody). It is a real one, lit: the white-flashing block that tumbles through
+     * the air, which is how the game these kits come from threw its TNT (and what the user meant by
+     * "the throwable tnt looks bad look into how mineplex does it": it was an item's picture moved
+     * a step a tick). There it went off when its fuse ran out; here on whatever it meets first, as
+     * its tooltip says, and by this game's own blast, never the fuse.
+     */
     private fun throwTnt(player: Player, lob: Vector?): Boolean {
-        player.world.playSound(player.location, Sound.ENTITY_TNT_PRIMED, 1f, 1.2f)
+        val here = world ?: return false
         val speed = lob ?: player.eyeLocation.direction.multiply(ChestGame.THROW_SPEED).add(Vector(0.0, 0.12, 0.0))
-        toss(player, Material.TNT, speed, ChestGame.THROW_GRAVITY) { at -> explode(player, at) }
+        val at = player.eyeLocation.add(speed.clone().normalize().multiply(0.9)).subtract(0.0, 0.5, 0.0)
+        val tnt = runCatching { here.spawn(at, org.bukkit.entity.TNTPrimed::class.java) {
+            it.fuseTicks = 600; it.source = player; it.yield = 0f; it.setIsIncendiary(false); it.isPersistent = false
+        } }.getOrNull()?.takeIf { it.isValid } ?: return false
+        tnt.velocity = speed
+        tnts += Tnt(player, tnt, at.clone())
+        here.playSound(player.location, Sound.ENTITY_TNT_PRIMED, 1f, 1.2f)
         return true
     }
 
@@ -734,7 +947,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
 
     private fun fireball(player: Player, aim: Vector?): Boolean {
         player.world.playSound(player.location, Sound.ENTITY_BLAZE_SHOOT, 1f, 1.3f)
-        toss(player, Material.FIRE_CHARGE, (aim ?: player.eyeLocation.direction).clone().normalize().multiply(1.4), 0.0) { at ->
+        // (As big as a ghast's: "the fireball is too small", the user, 2026-12-01. It was an item's picture at the size it lies on the ground.)
+        toss(player, Material.FIRE_CHARGE, (aim ?: player.eyeLocation.direction).clone().normalize().multiply(1.4), 0.0, FIREBALL_SIZE) { at ->
             at.world.spawnParticle(Particle.EXPLOSION, at, 3, 0.4, 0.4, 0.4, 0.0)
             at.world.spawnParticle(Particle.FLAME, at, 30, 0.6, 0.6, 0.6, 0.05)
             at.world.playSound(at, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 1.5f)
@@ -751,7 +965,9 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     override fun teardown() {
         super.teardown()
         thrown.forEach { it.display.remove() }
-        thrown.clear(); lastGround.clear(); lastUse.clear(); burning.clear(); fires.clear()
+        tnts.forEach { it.entity.remove() }
+        thrown.clear(); tnts.clear(); laying.clear(); iced.clear(); holds.clear(); told.clear()
+        lastGround.clear(); lastUse.clear(); burning.clear(); fires.clear()
     }
 
     companion object {
@@ -759,5 +975,7 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         const val FIRE_TICKS = 160
         /** Kits that fire does nothing to (the same three the kits' own fire leaves alone). */
         val FIREPROOF = setOf("blaze", "magma_cube", "enderman")
+        /** A fireball in the air, against an item in a frame: about a block across. */
+        const val FIREBALL_SIZE = 2.2f
     }
 }

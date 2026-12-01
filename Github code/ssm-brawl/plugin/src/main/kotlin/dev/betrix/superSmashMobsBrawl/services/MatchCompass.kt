@@ -25,7 +25,9 @@ object MatchCompass : KoinComponent {
     fun equip(player: Player, kit: KitDef) {
         if (!games.isPlayerInMinigame(player) && !HubService.isPlayerInHub(player)) return
         val weaponSlots = kit.abilities.mapNotNull { data.getAbility(it.id)?.itemSlot }.toSet()
-        val slot = (2..7).first { it !in weaponSlots && !(kit.id in setOf("skeleton", "zombie") && it == 3) }
+        // (Not the fourth slot for the kits that keep something of their own there: the bowmen's arrows,
+        // and the Villager's dye, which wrote over its compass the first time an art was prepared.)
+        val slot = (2..7).first { it !in weaponSlots && !(kit.id in setOf("skeleton", "zombie", "villager") && it == 3) }
         remove(player)
         player.inventory.setItem(slot, ItemStack.of(Material.COMPASS).apply {
             editMeta {

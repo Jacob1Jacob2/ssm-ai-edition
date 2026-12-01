@@ -92,8 +92,8 @@ class VillagerArtsAbility(player: Player) : ClassicKitAbility("villager_arts", p
     fun perfection() {
         generation++;activeArt=VillagerArt.NORMAL
         player.walkSpeed=VillagerArt.SPEEDSTER.speed
-        player.inventory.armorContents=arrayOf(Material.DIAMOND_BOOTS,Material.DIAMOND_LEGGINGS,Material.IRON_CHESTPLATE,Material.AIR).map{ItemStack.of(it)}.toTypedArray()
-        player.inventory.setItem(3,ItemStack.of(Material.MAGENTA_DYE).apply {editMeta {it.displayName(Component.text("Perfection",NamedTextColor.LIGHT_PURPLE))}})
+        wear(arrayOf(Material.DIAMOND_BOOTS,Material.DIAMOND_LEGGINGS,Material.IRON_CHESTPLATE,Material.AIR))
+        showDye(ItemStack.of(Material.MAGENTA_DYE).apply {editMeta {it.displayName(Component.text("Perfection",NamedTextColor.LIGHT_PURPLE))}})
     }
     private fun updateAppearance() {
         player.walkSpeed = activeArt.speed
@@ -103,13 +103,55 @@ class VillagerArtsAbility(player: Player) : ClassicKitAbility("villager_arts", p
             VillagerArt.BLACKSMITH -> arrayOf(Material.DIAMOND_BOOTS, Material.DIAMOND_LEGGINGS, Material.IRON_CHESTPLATE, Material.AIR)
             VillagerArt.SPEEDSTER -> arrayOf(Material.AIR, Material.AIR, Material.DIAMOND_CHESTPLATE, Material.AIR)
         }
-        player.inventory.armorContents = armor.map { ItemStack.of(it) }.toTypedArray()
+        wear(armor)
         (player.disguise as? VillagerDisguise)?.setArt(activeArt)
         indicator()
     }
 
+    /** Skywars and Survival Games, where the inventory and the armor are the player's own to arrange. */
+    private val loose get() = matchMode?.weakened == true
+    private val artKey = NamespacedKey("ssm", "villager_art")
+    private fun marked(item: ItemStack?) = item?.itemMeta?.persistentDataContainer?.has(artKey, org.bukkit.persistence.PersistentDataType.BYTE) == true
+    private fun mark(item: ItemStack) = item.apply { if (!type.isAir) editMeta { it.persistentDataContainer.set(artKey, org.bukkit.persistence.PersistentDataType.BYTE, 1) } }
+
+    /**
+     * An art's armor (boots, leggings, chestplate, helmet). In the normal game it is all the
+     * Villager wears. In Skywars and Survival Games what was found in a chest and put on stays on,
+     * and counts (the user, 2026-12-01, asked what an art should do to it: "Found armour stays"):
+     * the art changes the kit's own pieces and covers what is bare. Before that an art took a found
+     * diamond helmet off for good. The art's pieces are marked there: they come off and go on like
+     * any armor (a found piece is put on in their place), but they are the Villager's and do not
+     * leave its inventory (ChestLoot.free), and one that was taken off is gone at the next change
+     * of art, so that nobody ends up with a diamond set a piece at a time.
+     */
+    private fun wear(pieces: Array<Material>) {
+        if (!loose) { player.inventory.armorContents = pieces.map { ItemStack.of(it) }.toTypedArray(); return }
+        for (slot in 0..35) player.inventory.getItem(slot)?.let { if (marked(it) && !it.type.name.endsWith("_DYE")) player.inventory.setItem(slot, null) }
+        val worn = player.inventory.armorContents
+        player.inventory.armorContents = Array(4) { i ->
+            worn.getOrNull(i)?.takeIf { dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.of(it) != null } ?: mark(ItemStack.of(pieces[i]))
+        }
+    }
+
+    /**
+     * The dye that says which art is on. It has always been the fourth thing in the hotbar, and
+     * was written there whatever was in that slot: a Villager's compass, which was put in the same
+     * slot (it is in the next one now: MatchCompass), and in Skywars and Survival Games whatever
+     * the player had put there. Now it is one marked thing: it is changed where it lies, wherever
+     * the player has moved it to, and only before there is one does it go into the fourth slot (or,
+     * where that slot may hold something else, into a free one).
+     */
+    private fun showDye(dye: ItemStack) {
+        val inv = player.inventory
+        fun open(slot: Int) = inv.getItem(slot).let { it == null || it.type.isAir }
+        val has = (0 until inv.size).filter { marked(inv.getItem(it)) && inv.getItem(it)?.type?.name?.endsWith("_DYE") == true }
+        has.drop(1).forEach { inv.setItem(it, null) }
+        val at = has.firstOrNull() ?: 3.takeIf { !loose || open(3) } ?: (0..35).firstOrNull(::open) ?: return
+        inv.setItem(at, mark(dye))
+    }
+
     private fun indicator() {
-        player.inventory.setItem(3, ItemStack.of(activeArt.dye).apply {
+        showDye(ItemStack.of(activeArt.dye).apply {
             val meta = itemMeta
             meta.displayName(Component.text("${activeArt.title} Art", NamedTextColor.GREEN))
             meta.lore(listOf(Component.text("Prepared: ${preparedArt.title} â€” drop the shovel to activate", NamedTextColor.GRAY)))
@@ -118,7 +160,8 @@ class VillagerArtsAbility(player: Player) : ClassicKitAbility("villager_arts", p
     }
     override fun teardown() {
         player.walkSpeed = originalSpeed
-        player.inventory.setItem(3, null)
+        val inv = player.inventory
+        for (slot in 0 until inv.size) if (marked(inv.getItem(slot))) inv.setItem(slot, null)
         super.teardown()
     }
 }

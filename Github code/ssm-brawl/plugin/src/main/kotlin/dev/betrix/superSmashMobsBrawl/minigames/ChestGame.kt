@@ -583,6 +583,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
 
     /** For a test: [player] may use a special item again at once. */
     fun testRest(player: Player) = play.rest(player)
+    /** For a test: what the chest items do in this match. */
+    fun testPlay(): LootPlay = play
 
     /** For a test: what happens late in a match happens now. */
     fun testHurry(what: String): String = when (what.lowercase()) {
@@ -640,10 +642,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private val usedAt = HashMap<UUID, Int>()
     private fun slotOf(bot: Player, which: (LootRules.Loot) -> Boolean): Int? =
         (0 until bot.inventory.size).firstOrNull { slot -> ChestLoot.of(bot.inventory.getItem(slot))?.let(which) == true }
-    private fun spend(bot: Player, slot: Int) {
-        val item = bot.inventory.getItem(slot) ?: return
-        if (item.amount <= 1) bot.inventory.setItem(slot, null) else { item.amount -= 1; bot.inventory.setItem(slot, item) }
-    }
+    private fun spend(bot: Player, slot: Int) { ChestLoot.spend(bot, slot) }
 
     /**
      * A bot uses what it has, as somebody would: eats when its bar is getting low (which is what
@@ -685,7 +684,14 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             (1..24).none { solid(at.blockX, at.blockY - it, at.blockZ) } && use(LootRules.Loot.SAFE_TELEPORT)) return
         val foe = play.enemies(bot).minByOrNull { it.location.distanceSquared(at) } ?: return
         val far = foe.location.distance(at)
-        if (far <= CLOSE_USE) { for (loot in CLOSE_ITEMS) if (use(loot)) return }
+        // What is held (the staff, the tornado, the magnets) is held on them for a second and a half, as a player holds the button: LootPlay.hold.
+        fun hold(loot: LootRules.Loot): Boolean {
+            if (!play.hold(bot, loot, foe)) return false
+            usedAt[id] = steps; bot.swingMainHand()
+            log("${BotManager.displayNameOf(bot)} holds its ${loot.id} on ${BotManager.displayNameOf(foe)}, ${"%.1f".format(far)} blocks off")
+            return true
+        }
+        if (far <= CLOSE_USE && bot.hasLineOfSight(foe)) { for (loot in CLOSE_ITEMS) if (hold(loot)) return }
         else if (far <= THROW_FAR && bot.hasLineOfSight(foe)) {
             // Thrown so as to come down where they are: the flat distance at a block a tick, and the arc that goes with it.
             val flat = hypot(foe.location.x - at.x, foe.location.z - at.z).coerceAtLeast(1.0)
@@ -694,7 +700,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             val lob = org.bukkit.util.Vector((foe.location.x - at.x) / flat * THROW_SPEED, rise, (foe.location.z - at.z) / flat * THROW_SPEED)
             if (use(LootRules.Loot.THROWABLE_TNT, lob)) return
             if (use(LootRules.Loot.FIRE_CHARGE, foe.location.add(0.0, 1.0, 0.0).toVector().subtract(bot.eyeLocation.toVector()).normalize())) return
-            if (far >= MAGNET_FROM && use(LootRules.Loot.MAGNET, target = foe)) return
+            if (far >= MAGNET_FROM && hold(LootRules.Loot.MAGNET)) return
         }
     }
 
@@ -726,7 +732,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (taken > 0 && seconds % 2 == 0) going.rumble()
         // A chest that went with its island is no chest any more.
         chests.values.removeIf { c -> going.taken(c.x + .5, c.z + .5).also { gone -> if (gone) { c.inventory.viewers.toList().forEach { it.closeInventory() }; chestOf.remove(c.inventory) } } }
-        if (BotManager.debug && seconds % 15 == 0) log("corruption: the map stands ${going.reach.toInt()} blocks out, $taken blocks went this second, ${chests.size} chests left")
+        if (BotManager.debug && (seconds % 15 == 0 || (taken > 150 && seconds % 3 == 0))) log("corruption: the map stands ${going.reach.toInt()} blocks out, $taken blocks went this second (${going.fell} of them seen falling, ${world.getEntitiesByClass(org.bukkit.entity.FallingBlock::class.java).size} in the air now), ${chests.size} chests left; tick ${"%.1f".format(org.bukkit.Bukkit.getAverageTickTime())} ms")
     }
 
     private var corruptOuter = 0.0
@@ -1121,7 +1127,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         /** Steps (a quarter second each) between two things a bot uses. */
         const val USE_EVERY = 8
         /** Within this of somebody a bot uses what works at arm's length; out to [THROW_FAR] what is thrown; a Magnet from [MAGNET_FROM]. */
-        const val CLOSE_USE = 4.5
+        const val CLOSE_USE = 6.0
         const val THROW_FAR = 15.0
         const val MAGNET_FROM = 7.0
         private val CLOSE_ITEMS = listOf(LootRules.Loot.INFERNO_STAFF, LootRules.Loot.POCKET_TORNADO, LootRules.Loot.REVERSE_MAGNET)

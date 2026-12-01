@@ -65,13 +65,18 @@ class Corruption(private val world: World, private val midX: Double, private val
         while (gone - 1 >= reach && gone - 1 >= inner.toInt()) {
             gone--
             val ring = rings[gone] ?: continue
-            for (key in ring) column(key) { x, y, z ->
-                val block = world.getBlockAt(x, y, z)
-                if (!block.type.isAir) {
-                    block.setType(Material.AIR, false)
-                    // (Bots have no eyes: their picture of the map is told.)
-                    ArenaChanges.changed(block)
-                    taken++
+            for (key in ring) {
+                var fromTop = 0
+                column(key, downwards = true) { x, y, z ->
+                    val block = world.getBlockAt(x, y, z)
+                    if (!block.type.isAir) {
+                        // The top of every column and a block here and there under it are seen to fall: what the player is looking at.
+                        if (fromTop++ % FALL_EVERY == 0 && !block.isLiquid) falls += Triple(block.location.add(.5, 0.0, .5), block.blockData, 0)
+                        block.setType(Material.AIR, false)
+                        // (Bots have no eyes: their picture of the map is told.)
+                        ArenaChanges.changed(block)
+                        taken++
+                    }
                 }
             }
             // A ring going is seen and heard from wherever it is.
@@ -80,13 +85,51 @@ class Corruption(private val world: World, private val midX: Double, private val
                 world.spawnParticle(Particle.PORTAL, x + .5, world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING) + 1.5, z + .5, 6, 0.4, 0.8, 0.4, 0.4)
             }
         }
+        fall()
         return taken
     }
 
-    private inline fun column(key: Long, each: (Int, Int, Int) -> Unit) {
+    /** What is about to be seen falling: where, and as what. */
+    private val falls = ArrayList<Triple<org.bukkit.Location, org.bukkit.block.data.BlockData, Int>>()
+    /** How many blocks were seen to fall the last time the map shrank (for the log). */
+    var fell = 0
+        private set
+
+    /**
+     * The map does not vanish, it falls (the user, 2026-12-01: "when the map crumbles on skywars
+     * you gotta animate the blocks falling not just it disappearing"). The blocks themselves are
+     * gone at once, so that nobody stands on what is going; in the place of the top of every
+     * column, and of a block here and there under it, a falling block of the same kind drops into
+     * the void, each a little differently. Never more than [FALL_MOST] at a time: a wide ring is a
+     * couple of thousand blocks, and that many things falling at once is more than a player's game
+     * draws smoothly. None of them lands as a block or drops as an item, and all are gone after
+     * [FALL_TICKS] ticks.
+     */
+    private fun fall() {
+        fell = 0
+        if (falls.isEmpty()) return
+        val plugin = org.bukkit.Bukkit.getPluginManager().getPlugin("super-smash-mobs-brawl")
+        val some = if (falls.size <= FALL_MOST) falls else falls.shuffled().take(FALL_MOST)
+        val dropped = ArrayList<org.bukkit.entity.Entity>(some.size)
+        for ((at, data, _) in some) runCatching {
+            dropped += world.spawn(at, org.bukkit.entity.FallingBlock::class.java) { block ->
+                block.blockData = data
+                block.dropItem = false
+                block.cancelDrop = true
+                block.setHurtEntities(false)
+                block.isPersistent = false
+                block.velocity = org.bukkit.util.Vector(kotlin.random.Random.nextDouble(-.06, .06), kotlin.random.Random.nextDouble(-.25, .05), kotlin.random.Random.nextDouble(-.06, .06))
+            }
+        }
+        falls.clear()
+        fell = dropped.size
+        if (plugin != null && dropped.isNotEmpty()) org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable { dropped.forEach { it.remove() } }, FALL_TICKS.toLong())
+    }
+
+    private inline fun column(key: Long, downwards: Boolean = false, each: (Int, Int, Int) -> Unit) {
         val x = (key shr 32).toInt(); val z = key.toInt()
         val top = world.getHighestBlockYAt(x, z, HeightMap.WORLD_SURFACE)
-        for (y in bottom..top) each(x, y, z)
+        if (downwards) for (y in top downTo bottom) each(x, y, z) else for (y in bottom..top) each(x, y, z)
     }
 
     /** Is a block at ([x], [z]) where the map no longer is? */
@@ -98,5 +141,10 @@ class Corruption(private val world: World, private val midX: Double, private val
         /** Rings ahead of the one being taken that have turned dark already. */
         const val WARNING = 4.0
         val DARK = Material.SCULK
+        /** Of a column that goes, the top block and every this-many-th under it are seen to fall. */
+        const val FALL_EVERY = 3
+        /** The most blocks seen to fall from one second's worth of the map, and how long each is there. */
+        const val FALL_MOST = 320
+        const val FALL_TICKS = 55
     }
 }

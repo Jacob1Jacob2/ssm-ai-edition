@@ -61,7 +61,7 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
         // fighter is wearing right now, piece by piece: the kit's own set gives the kit's own number.
         val worn = if (mode?.weakened == true) dev.betrix.superSmashMobsBrawl.minigames.LootRules.armorIcons(
             player.inventory.armorContents.map { it?.type?.name }) + (kitData.armor - kitSetIcons) else null
-        val kitArmor = if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3") && player.health<10) 10.0 else (if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3")) 7.5 else if ((getPassive("nether_pig") as? NetherPigPassive)?.active==true) 7.5 else if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) 7.5 else art()?.armor ?: worn ?: kitData.armor) + (fuel()?.armorBonus ?: 0.0) + (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.armorBonus() ?: 0.0)
+        val kitArmor = if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3") && player.health<10) 10.0 else (if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"pig:3")) 7.5 else if ((getPassive("nether_pig") as? NetherPigPassive)?.active==true) 7.5 else if (dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")) (worn ?: 7.5) else worn ?: art()?.armor ?: kitData.armor) + (fuel()?.armorBonus ?: 0.0) + (dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.armorBonus() ?: 0.0)
         return kitArmor + dev.betrix.superSmashMobsBrawl.items.DiamondHelmet.armorBonus(player) + dev.betrix.superSmashMobsBrawl.services.KitStatsService.armorBonus(player, kitData)
     }
 

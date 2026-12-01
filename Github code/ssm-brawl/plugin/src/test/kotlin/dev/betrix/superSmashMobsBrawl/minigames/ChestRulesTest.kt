@@ -86,6 +86,21 @@ class ChestRulesTest : StringSpec({
         (LootRules.magnetPull(4) > LootRules.magnetPull(2) && LootRules.magnetPull(2) > LootRules.magnetPull(0)) shouldBe true
     }
 
+    "the staff, the tornado and the two magnets are held: thirty uses each, six seconds of holding, and they shoot in front" {
+        LootRules.HELD shouldBe setOf(LootRules.Loot.INFERNO_STAFF, LootRules.Loot.POCKET_TORNADO, LootRules.Loot.MAGNET, LootRules.Loot.REVERSE_MAGNET)
+        LootRules.HELD.forEach { LootRules.uses(it) shouldBe 30 }
+        listOf(LootRules.Loot.ICE_BRIDGE, LootRules.Loot.THROWABLE_TNT, LootRules.Loot.SAFE_TELEPORT, LootRules.Loot.FIRE_CHARGE, LootRules.Loot.IRON_SWORD).forEach { LootRules.uses(it) shouldBe 0 }
+        (LootRules.HELD_USES * LootRules.HOLD_TICKS / 20.0) shouldBe 6.0
+        // In front: within reach and within the arc; right on top of the holder counts whichever way they face.
+        LootRules.inCone(4.0, 10.0, LootRules.INFERNO_REACH, LootRules.INFERNO_ARC) shouldBe true
+        LootRules.inCone(4.0, 40.0, LootRules.INFERNO_REACH, LootRules.INFERNO_ARC) shouldBe false
+        LootRules.inCone(LootRules.INFERNO_REACH + 1, 0.0, LootRules.INFERNO_REACH, LootRules.INFERNO_ARC) shouldBe false
+        LootRules.inCone(0.8, 150.0, LootRules.TORNADO_REACH, LootRules.TORNADO_ARC) shouldBe true
+        // A use is a part of what the one click was: thirty of them are more, one is less.
+        (LootRules.INFERNO_DAMAGE <= 1.0 && LootRules.TORNADO_LIFT < 1.0 && LootRules.REPEL_PUSH < 1.0) shouldBe true
+        LootRules.HELD.forEach { (it.text!!.startsWith("Hold right-click")) shouldBe true }
+    }
+
     "a found sword, axe or pickaxe is the same kind of tool as the kit's gold one, and nothing else is a tool of a kind" {
         LootRules.toolKind("IRON_SWORD") shouldBe "SWORD"
         LootRules.toolKind("DIAMOND_SWORD") shouldBe LootRules.toolKind("GOLDEN_SWORD")

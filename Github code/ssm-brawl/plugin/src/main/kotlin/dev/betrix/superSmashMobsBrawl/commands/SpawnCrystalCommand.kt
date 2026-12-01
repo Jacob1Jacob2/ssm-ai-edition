@@ -25,6 +25,14 @@ class SpawnCrystalCommand {
         if (!mode.equals("item", true)) { usage(player); return }
         run(player, color, true)
     }
+    // "/spawn item" by itself: the menu of every item, a click spawns one, and its last button goes on
+    // to the chest items (the user, 2026-12-01: "when you do /spawn item it should take a menu like that
+    // for the normal items instead of doing stuff like /spawn item rocket launcher").
+    @Execute(name = "item")
+    fun itemMenu(@Context player: Player) {
+        if (!player.isOp) { player.sendMessage("Only operators can spawn items."); return }
+        dev.betrix.superSmashMobsBrawl.items.ItemMenus.spawner(player, more = true)
+    }
     @Execute(name = "item")
     fun arenaItem(@Context player: Player, @dev.rollczi.litecommands.annotations.join.Join("arena-item") name: String) {
         if (!player.isOp) { player.sendMessage("Only operators can spawn items."); return }
@@ -33,7 +41,7 @@ class SpawnCrystalCommand {
         // /spawn item gamemodes and then youll see the list of the new items from the gamemode").
         if (name.trim().equals(GAMEMODES, true)) { dev.betrix.superSmashMobsBrawl.items.ItemMenus.chestItems(player, spawn = true); return }
         val kind = dev.betrix.superSmashMobsBrawl.items.ArenaItem.parse(name)
-        if (kind == null) { player.sendMessage("Use /spawn item <name>, or /spawn item $GAMEMODES for the chest items. Items: " + dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.joinToString { it.id }); return }
+        if (kind == null) { player.sendMessage("Use /spawn item for the menu of items, or /spawn item $GAMEMODES for the chest items. By name: " + dev.betrix.superSmashMobsBrawl.items.ArenaItem.entries.joinToString { it.id }); return }
         player.sendMessage(dev.betrix.superSmashMobsBrawl.items.ItemService.spawnInFront(player, kind))
     }
     companion object {

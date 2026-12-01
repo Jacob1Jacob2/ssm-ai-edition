@@ -1065,6 +1065,153 @@ class BotsCommand : KoinComponent {
         }
     }
 
+    @Execute(name = "itemtest")
+    @Description("Debug: in every Skywars or Survival Games match (best with idle bots) one fighter uses each special item on another put in front of it, a step every two or three seconds: the staff, the tornado and the two magnets held as a bot holds them and as a player's held button does, a thrown TNT, a fireball, an Ice Bridge; what each did is logged as [mode]")
+    fun itemTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val rules = dev.betrix.superSmashMobsBrawl.minigames.LootRules
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        for (game in minigameService.activeMinigames()) {
+            val mode = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame ?: continue
+            if (game.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) continue
+            val living = game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
+            val user = living.getOrNull(0) ?: continue
+            val victim = living.getOrNull(1) ?: continue
+            val play = mode.testPlay()
+            val world = user.world
+            fun log(text: String) = plugin.logger.info("[mode] item test, ${game.mode?.label}: $text")
+            // The middle of the map is flat ground in sight of where a fighter starts: the victim is put that way.
+            val centre = world.worldBorder.center
+            val base = user.location.clone()
+            val way = org.bukkit.util.Vector(centre.x - base.x, 0.0, centre.z - base.z).let { if (it.lengthSquared() < 1.0) org.bukkit.util.Vector(1, 0, 0) else it.normalize() }
+            fun face() { val l = user.location.clone(); l.direction = way; user.teleport(l) }
+            fun put(far: Double) {
+                val x = base.x + way.x * far; val z = base.z + way.z * far
+                val y = world.getHighestBlockYAt(kotlin.math.floor(x).toInt(), kotlin.math.floor(z).toInt(), org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1.0
+                victim.teleport(org.bukkit.Location(world, x, y, z)); victim.velocity = org.bukkit.util.Vector(0, 0, 0); victim.fireTicks = 0
+                victim.health = victim.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+                victim.noDamageTicks = 0
+            }
+            fun give(loot: dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot, amount: Int = 1) { user.inventory.setItem(0, chestLoot.stack(loot, amount)); user.inventory.heldItemSlot = 0; mode.testRest(user) }
+            fun left() = chestLoot.usesLeft(user.inventory.getItem(0))
+            fun flat(a: org.bukkit.Location, b: org.bukkit.Location) = kotlin.math.hypot(a.x - b.x, a.z - b.z)
+            var when_ = 0L
+            fun step(after: Long, what: () -> Unit) { when_ += after; org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable { runCatching(what).onFailure { log("FAILED: $it"); it.printStackTrace() } }, when_) }
+            val names = "${BotManager.displayNameOf(user)} on ${BotManager.displayNameOf(victim)}"
+            var healthWas = 0.0; var highest = 0.0; var farWas = 0.0
+            step(1) { face(); put(4.0); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.INFERNO_STAFF); healthWas = victim.health
+                log("$names, 4 blocks in front. The staff as found: ${user.inventory.getItem(0)?.itemMeta?.lore()?.joinToString(" / ") { net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it) }}, ${left()} uses")
+                play.hold(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.INFERNO_STAFF, victim, 40) }
+            step(50) { log("Inferno Staff held for 2 seconds as a bot holds it: ${rules.HELD_USES - left()} uses gone, the one in front lost ${"%.1f".format(healthWas - victim.health)} health and burns for ${victim.fireTicks} more ticks") }
+            step(10) { put(4.0); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.POCKET_TORNADO); highest = victim.location.y; farWas = flat(victim.location, base); play.hold(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.POCKET_TORNADO, victim, 16) }
+            for (i in 1..6) step(4) { highest = maxOf(highest, victim.location.y) }
+            step(20) { log("Pocket Tornado held for under a second: ${rules.HELD_USES - left()} uses gone, the one in front went up to ${"%.1f".format(highest - (base.y))} blocks over the user's feet and is ${"%.1f".format(flat(victim.location, base) - farWas)} blocks further off") }
+            step(10) { put(12.0); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.MAGNET); farWas = flat(victim.location, base); play.hold(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.MAGNET, victim, 24) }
+            step(34) { log("Magnet held for a second on one 12 blocks off: ${rules.HELD_USES - left()} uses gone, they are ${"%.1f".format(farWas - flat(victim.location, base))} blocks nearer") }
+            step(10) { put(2.5); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.REVERSE_MAGNET); farWas = flat(victim.location, base); play.hold(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.REVERSE_MAGNET, victim, 12) }
+            step(30) { log("Reverse Magnet held for half a second on one 2.5 blocks off: ${rules.HELD_USES - left()} uses gone, they are ${"%.1f".format(flat(victim.location, base) - farWas)} blocks further off") }
+            // As a player: a right click, and then the button kept down (the item raised) for a second.
+            step(10) { put(30.0); face(); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.INFERNO_STAFF); BotManager.standIns.add(user.uniqueId)
+                val click = org.bukkit.event.player.PlayerInteractEvent(user, org.bukkit.event.block.Action.RIGHT_CLICK_AIR, user.inventory.itemInMainHand, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND)
+                org.bukkit.Bukkit.getPluginManager().callEvent(click)
+                val after = rules.HELD_USES - left()
+                (user as org.bukkit.craftbukkit.entity.CraftPlayer).handle.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND)
+                log("as a player: one right click with the staff took $after use; the game lets the item be raised: ${click.useItemInHand()}; raised now: ${user.isHandRaised}") }
+            step(21) { log("the button kept down for a second more: ${rules.HELD_USES - left()} uses gone in all (nobody in front: it shoots all the same)")
+                (user as org.bukkit.craftbukkit.entity.CraftPlayer).handle.stopUsingItem(); BotManager.standIns.remove(user.uniqueId) }
+            step(5) { give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.MAGNET); BotManager.standIns.add(user.uniqueId)
+                org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerInteractEvent(user, org.bukkit.event.block.Action.RIGHT_CLICK_AIR, user.inventory.itemInMainHand, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND))
+                BotManager.standIns.remove(user.uniqueId)
+                log("a Magnet clicked with nobody in front: ${rules.HELD_USES - left()} uses gone") }
+            step(10) { put(9.0); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.THROWABLE_TNT, 2); healthWas = victim.health
+                val to = victim.location; val from = user.location
+                val far = flat(to, from).coerceAtLeast(1.0); val time = far / dev.betrix.superSmashMobsBrawl.minigames.ChestGame.THROW_SPEED
+                val rise = (to.y + 0.5 - (from.y + 1.5) + 0.5 * dev.betrix.superSmashMobsBrawl.minigames.ChestGame.THROW_GRAVITY * time * time) / time
+                val lob = org.bukkit.util.Vector((to.x - from.x) / far * dev.betrix.superSmashMobsBrawl.minigames.ChestGame.THROW_SPEED, rise, (to.z - from.z) / far * dev.betrix.superSmashMobsBrawl.minigames.ChestGame.THROW_SPEED)
+                val threw = play.use(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.THROWABLE_TNT, lob)
+                log("a TNT thrown at one 9 blocks off: thrown $threw; lit TNT in the air now: ${world.getEntitiesByClass(org.bukkit.entity.TNTPrimed::class.java).size}") }
+            step(40) { log("two seconds on: lit TNT left ${world.getEntitiesByClass(org.bukkit.entity.TNTPrimed::class.java).size}, the one it was thrown at lost ${"%.1f".format(healthWas - victim.health)} health") }
+            step(10) { put(9.0); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.FIRE_CHARGE, 2); healthWas = victim.health; mode.testRest(user)
+                val threw = play.use(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.FIRE_CHARGE, victim.location.add(0.0, 1.0, 0.0).toVector().subtract(user.eyeLocation.toVector()).normalize())
+                val ball = world.getEntitiesByClass(org.bukkit.entity.ItemDisplay::class.java).firstOrNull { it.itemStack.type == org.bukkit.Material.FIRE_CHARGE }
+                log("a fireball at one 9 blocks off: shot $threw; drawn ${ball?.transformation?.scale?.x()} times the size of an item in a frame") }
+            step(30) { log("a second and a half on: the one it was shot at lost ${"%.1f".format(healthWas - victim.health)} health and burns for ${victim.fireTicks} ticks") }
+            step(10) { put(40.0); face(); give(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.ICE_BRIDGE, 2); mode.testRest(user)
+                log("an Ice Bridge: laid ${play.use(user, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.ICE_BRIDGE)}; ice within 26 blocks a tick later counted below") }
+            fun ice() = (-26..26).sumOf { dx -> (-26..26).count { dz -> (-3..1).any { dy -> world.getBlockAt(base.blockX + dx, base.blockY + dy, base.blockZ + dz).type == org.bukkit.Material.ICE } } }
+            step(5) { log("a quarter second on: ${ice()} columns of ice") }
+            step(15) { log("a second on: ${ice()} columns of ice") }
+            step(40) { log("three seconds on: ${ice()} columns of ice (it lasts ${rules.ICE_SECONDS} seconds)") }
+            step(rules.ICE_SECONDS * 20L) { log("${rules.ICE_SECONDS + 3} seconds on: ${ice()} columns of ice; item test done") }
+        }
+    }
+
+    @Execute(name = "villagertest")
+    @Description("Debug: in every match that is on a fighter is made a Villager and changes art, in Skywars and Survival Games with found armor on and its dye moved; where its compass and dye are, what it wears and what that counts for are logged as [mode]")
+    fun villagerTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val def = dataService.getKit("villager") ?: return sender.sendMessage("No villager kit")
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        val art = org.bukkit.NamespacedKey("ssm", "villager_art")
+        val byte = org.bukkit.persistence.PersistentDataType.BYTE
+        for (game in minigameService.activeMinigames().filter { it.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS }) {
+            val fighter = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            val chests = game.mode?.weakened == true
+            fun log(text: String) = plugin.logger.info("[mode] villager test, ${game.mode?.label ?: "the normal game"}, ${BotManager.displayNameOf(fighter)}: $text")
+            runCatching {
+                kits.playerSelectKit(fighter, def)
+                (game.kitHandler as? dev.betrix.superSmashMobsBrawl.minigames.DefaultKitHandler)?.forget(fighter)
+                game.kitHandler.removeKitFromPlayer(fighter)
+                fighter.inventory.clear()
+                game.kitHandler.assignKitToPlayer(fighter)
+                val kit = kits.getKitForPlayer(fighter) ?: return@runCatching log("no kit")
+                kit.startPassives()
+                val arts = kit.getAbility("villager_arts") as? dev.betrix.superSmashMobsBrawl.abilities.VillagerArtsAbility ?: return@runCatching log("is ${kit.id}: no arts")
+                val inv = fighter.inventory
+                fun what(item: org.bukkit.inventory.ItemStack?): String = if (item == null || item.type.isAir) "-" else
+                    (if (chestLoot.of(item) != null) "found " else if (item.itemMeta?.persistentDataContainer?.has(art, byte) == true) "art's " else "") + item.type.name.lowercase()
+                fun slotOf(test: (org.bukkit.inventory.ItemStack) -> Boolean) = (0..35).filter { slot -> inv.getItem(slot)?.let { !it.type.isAir && test(it) } == true }.map { it + 1 }
+                fun state() = "art ${arts.activeArt.title}; compass in slot ${slotOf { it.type == org.bukkit.Material.COMPASS }}, dye in slot ${slotOf { it.type.name.endsWith("_DYE") }} " +
+                    "(${(0..35).mapNotNull { inv.getItem(it)?.takeIf { i -> i.type.name.endsWith("_DYE") }?.type?.name?.lowercase() }}); slot 4 holds ${what(inv.getItem(3))}; " +
+                    "wears boots ${what(inv.boots)}, leggings ${what(inv.leggings)}, chestplate ${what(inv.chestplate)}, helmet ${what(inv.helmet)} = ${kit.getArmor()} armor"
+                log("as the kit is given: ${state()}")
+                arts.activateFromSmash()
+                log("an art prepared (${arts.preparedArt.title}): ${state()}")
+                if (chests) {
+                    // As a player might have it: the dye in the backpack, something found in its slot, a found helmet and chestplate on.
+                    (0..35).firstOrNull { inv.getItem(it)?.type?.name?.endsWith("_DYE") == true }?.let { slot -> inv.setItem(22, inv.getItem(slot)); inv.setItem(slot, null) }
+                    inv.setItem(3, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF, 4))
+                    inv.setHelmet(chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.DIAMOND_HELMET))
+                    inv.setChestplate(chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.DIAMOND_CHESTPLATE))
+                    log("the dye moved to slot 23, steak in slot 4, a found diamond helmet and chestplate on: ${state()}")
+                }
+                arts.applyPreparedArt()
+                log("the art used: ${state()}")
+                if (chests) {
+                    // What the game lets a player do with the art's own leggings (asked, not done), then one taken off by hand.
+                    val view = fighter.openInventory
+                    fun asks(raw: Int, type: org.bukkit.event.inventory.InventoryType.SlotType, click: org.bukkit.event.inventory.ClickType, action: org.bukkit.event.inventory.InventoryAction) =
+                        org.bukkit.event.inventory.InventoryClickEvent(view, type, raw, click, action).also { org.bukkit.Bukkit.getPluginManager().callEvent(it) }.isCancelled.not()
+                    val armorSlot = org.bukkit.event.inventory.InventoryType.SlotType.ARMOR
+                    val left = org.bukkit.event.inventory.ClickType.LEFT
+                    val takeOff = asks(7, armorSlot, left, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL)
+                    val dropIt = asks(7, armorSlot, org.bukkit.event.inventory.ClickType.DROP, org.bukkit.event.inventory.InventoryAction.DROP_ONE_SLOT)
+                    view.setCursor(inv.leggings?.clone())
+                    val backOn = asks(7, armorSlot, left, org.bukkit.event.inventory.InventoryAction.PLACE_ALL)
+                    val away = asks(-999, org.bukkit.event.inventory.InventoryType.SlotType.OUTSIDE, left, org.bukkit.event.inventory.InventoryAction.DROP_ALL_CURSOR)
+                    val pack = asks(20, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, left, org.bukkit.event.inventory.InventoryAction.PLACE_ALL)
+                    view.setCursor(null)
+                    log("the art's leggings: may be taken off $takeOff, dropped from the body $dropIt; on the cursor: back on $backOn, into the backpack $pack, thrown away $away; may be dropped as an item ${chestLoot.free(inv.leggings).not().not()}")
+                    inv.setItem(23, inv.leggings); inv.setLeggings(null)
+                    log("the art's leggings taken off into slot 24: ${state()}; slot 24 holds ${what(inv.getItem(23))}")
+                }
+                arts.perfection()
+                log("Perfection (the ultra crystal's): ${state()}${if (chests) "; slot 24 holds ${what(inv.getItem(23))}" else ""}")
+            }.onFailure { log("FAILED: $it"); it.printStackTrace() }
+        }
+    }
+
     private fun startModeGame(sender: CommandSender, mode: String, map: String, difficulty: String, seconds: Int, picked: Int) {
         if (!allowed(sender)) return
         val which = dev.betrix.superSmashMobsBrawl.services.OtherMode.of(mode) ?: return sender.sendMessage("Mode is one of dom, sw, sg")
@@ -1371,8 +1518,8 @@ class BotsCommand : KoinComponent {
                     val event = org.bukkit.event.player.PlayerInteractEvent(fighter, org.bukkit.event.block.Action.RIGHT_CLICK_AIR, fighter.inventory.itemInMainHand, null,
                         org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND)
                     org.bukkit.Bukkit.getPluginManager().callEvent(event)
-                    log("right-clicked with ${special.title ?: special.id}: ${2 - fighter.inventory.itemInMainHand.amount} used, moved ${"%.1f".format(fighter.location.distance(before))} blocks, " +
-                        "packed ice within 6 blocks ${(-6..6).sumOf { dx -> (-6..6).count { dz -> (-3..1).any { dy -> fighter.location.clone().add(dx.toDouble(), dy.toDouble(), dz.toDouble()).block.type == org.bukkit.Material.PACKED_ICE } } }}")
+                    log("right-clicked with ${special.title ?: special.id}: ${if (special in dev.betrix.superSmashMobsBrawl.minigames.LootRules.HELD) "${dev.betrix.superSmashMobsBrawl.minigames.LootRules.HELD_USES - chestLoot.usesLeft(fighter.inventory.itemInMainHand)} of its ${dev.betrix.superSmashMobsBrawl.minigames.LootRules.HELD_USES} uses gone" else "${2 - fighter.inventory.itemInMainHand.amount} used"}, moved ${"%.1f".format(fighter.location.distance(before))} blocks, " +
+                        "ice within 6 blocks ${(-6..6).sumOf { dx -> (-6..6).count { dz -> (-3..1).any { dy -> fighter.location.clone().add(dx.toDouble(), dy.toDouble(), dz.toDouble()).block.type == org.bukkit.Material.ICE } } }}")
                     mode.testRest(fighter)
                 }
                 fighter.inventory.setItemInMainHand(held)
@@ -1589,10 +1736,25 @@ class BotsCommand : KoinComponent {
                     "slot ${dev.betrix.superSmashMobsBrawl.items.ItemMenus.CHEST_BACK}: '${top.getItem(dev.betrix.superSmashMobsBrawl.items.ItemMenus.CHEST_BACK)?.itemMeta?.displayName()?.let(plainText::serialize)}'")
                 click(sword)
                 log("clicked the iron sword in the lobby: ${bot.inventory.contents.count { it != null } - had} things more in the inventory (they are for a match)")
+                click(dev.betrix.superSmashMobsBrawl.items.ItemMenus.CHEST_BACK)
+                log("clicked its Back -> '${title()}'")
             }.onFailure { log("FAILED: $it"); it.printStackTrace() }
-            bot.isOp = wasOp
             bot.closeInventory()
-            BotManager.despawn(bot)
+            // "/spawn item" by itself: the menu of the normal items, and on from it to the chest items.
+            val ranMenu = org.bukkit.Bukkit.dispatchCommand(bot, "spawn item")
+            org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                runCatching {
+                    val last = dev.betrix.superSmashMobsBrawl.items.ItemMenuLayout.BACK
+                    val top = bot.openInventory.topInventory
+                    log("an operator typed /spawn item (ran: $ranMenu) -> '${title()}', ${top.size} slots, ${(0 until top.size).count { top.getItem(it)?.itemMeta?.lore()?.any { line -> plainText.serialize(line).contains("Click to spawn") } == true }} things to click; " +
+                        "slot $last: ${top.getItem(last)?.let { "${it.type.name.lowercase()} '${it.itemMeta?.displayName()?.let(plainText::serialize)}'" }}")
+                    click(last)
+                    log("clicked it -> '${title()}'")
+                }.onFailure { log("FAILED: $it"); it.printStackTrace() }
+                bot.isOp = wasOp
+                bot.closeInventory()
+                BotManager.despawn(bot)
+            }, 10L)
         }, 10L)
     }
 
