@@ -1065,6 +1065,44 @@ class BotsCommand : KoinComponent {
         }
     }
 
+    @Execute(name = "cardtest")
+    @Description("Debug: a bot in the lobby is given a kit's tools as a player there has them and clicks each; the chat card each click prints (struck-through text marked ~so~, bold *so*) is logged as [menu]. Kit 'squid', 'blaze' and so on")
+    fun cardTest(@Context sender: CommandSender, @Arg kit: String) {
+        if (!allowed(sender)) return
+        val def = dataService.getKit(kit) ?: return sender.sendMessage("No such kit")
+        val profile = BotManager.rosterProfiles().firstOrNull() ?: return sender.sendMessage("The roster is empty")
+        val bot = BotManager.spawn(profile) ?: return sender.sendMessage("Could not spawn ${profile.name}")
+        dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
+        dev.betrix.superSmashMobsBrawl.services.HubService.tryTeleportToDefaultHub(bot)
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        val presentation = dev.betrix.superSmashMobsBrawl.services.KitPresentation
+        val was = BotManager.debug
+        BotManager.debug = true
+        runCatching {
+            presentation.equipPreview(bot, def)
+            fun shown(line: net.kyori.adventure.text.Component): String = (listOf(line) + line.children()).joinToString("") { part ->
+                val text = (part as? net.kyori.adventure.text.TextComponent)?.content() ?: ""
+                val bold = part.decoration(net.kyori.adventure.text.format.TextDecoration.BOLD) == net.kyori.adventure.text.format.TextDecoration.State.TRUE
+                val struck = part.decoration(net.kyori.adventure.text.format.TextDecoration.STRIKETHROUGH) == net.kyori.adventure.text.format.TextDecoration.State.TRUE
+                if (text.isEmpty()) "" else if (struck) "~${text.take(6)}.. x${text.length}~" else if (bold) "*$text*" else text
+            }
+            for (entry in def.abilities) {
+                val slot = dataService.getAbility(entry.id)?.itemSlot ?: continue
+                val tool = bot.inventory.getItem(slot)
+                bot.inventory.heldItemSlot = slot
+                val click = org.bukkit.event.player.PlayerInteractEvent(bot, org.bukkit.event.block.Action.RIGHT_CLICK_AIR, tool, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND)
+                org.bukkit.Bukkit.getPluginManager().callEvent(click)
+                // (A second click at once is the same click arriving twice: nothing more is said.)
+                org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerInteractEvent(bot, org.bukkit.event.block.Action.LEFT_CLICK_AIR, tool, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND))
+                plugin.logger.info("[menu] card test, ${def.id} slot ${slot + 1} (${tool?.type?.name?.lowercase()}, '${tool?.itemMeta?.customName()?.let(plainText::serialize)}'): the click was ${if (click.useItemInHand() == org.bukkit.event.Event.Result.DENY) "taken" else "let through"}; the card: " +
+                    presentation.cardLines(bot, def.id, entry.id).joinToString(" | ") { shown(it) })
+            }
+        }.onFailure { plugin.logger.info("[menu] card test FAILED: $it"); it.printStackTrace() }
+        BotManager.debug = was
+        presentation.clearPreview(bot)
+        BotManager.despawn(bot)
+    }
+
     @Execute(name = "itemtest")
     @Description("Debug: in every Skywars or Survival Games match (best with idle bots) one fighter uses each special item on another put in front of it, a step every two or three seconds: the staff, the tornado and the two magnets held as a bot holds them and as a player's held button does, a thrown TNT, a fireball, an Ice Bridge; what each did is logged as [mode]")
     fun itemTest(@Context sender: CommandSender) {

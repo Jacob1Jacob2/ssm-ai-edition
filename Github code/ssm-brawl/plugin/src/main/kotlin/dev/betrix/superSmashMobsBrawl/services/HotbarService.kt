@@ -43,7 +43,11 @@ object HotbarService : Manageable(), KoinComponent {
             if (locked(player)) isCancelled = true
         })
         listeners.add(event<org.bukkit.event.player.PlayerInteractEvent> {
-            if (KitPresentation.isPreview(item)) isCancelled = true
+            if (KitPresentation.isPreview(item)) {
+                isCancelled = true
+                // (What the lobby's copy of an ability's tool is for: a click says in chat what the ability does.)
+                if (hand == org.bukkit.inventory.EquipmentSlot.HAND && action != org.bukkit.event.block.Action.PHYSICAL) KitPresentation.card(player, item)
+            }
         })
         listeners.add(event<org.bukkit.event.entity.EntityShootBowEvent> {
             if (KitPresentation.isPreview(bow)) isCancelled = true

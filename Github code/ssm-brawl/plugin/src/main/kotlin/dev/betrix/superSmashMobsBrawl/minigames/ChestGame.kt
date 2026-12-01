@@ -1127,7 +1127,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         /** Steps (a quarter second each) between two things a bot uses. */
         const val USE_EVERY = 8
         /** Within this of somebody a bot uses what works at arm's length; out to [THROW_FAR] what is thrown; a Magnet from [MAGNET_FROM]. */
-        const val CLOSE_USE = 6.0
+        const val CLOSE_USE = 8.0
         const val THROW_FAR = 15.0
         const val MAGNET_FROM = 7.0
         private val CLOSE_ITEMS = listOf(LootRules.Loot.INFERNO_STAFF, LootRules.Loot.POCKET_TORNADO, LootRules.Loot.REVERSE_MAGNET)

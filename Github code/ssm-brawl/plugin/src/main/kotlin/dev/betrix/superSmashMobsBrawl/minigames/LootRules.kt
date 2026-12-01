@@ -254,7 +254,8 @@ object LootRules {
     fun inCone(far: Double, angle: Double, reach: Double, arc: Double): Boolean = far <= reach && (far < 1.2 || angle <= arc)
 
     /** The staff's fire: out to [INFERNO_REACH] in front, [INFERNO_ARC] degrees to each side, this much a use to whoever is in it, alight for [INFERNO_BURNS] seconds. */
-    const val INFERNO_REACH = 8.0
+    /** (Eight until the user, 2026-12-01: "make the fire staff reach 50% longer and make the torado staff the same and more effective".) */
+    const val INFERNO_REACH = 12.0
     const val INFERNO_ARC = 16.0
     const val INFERNO_DAMAGE = 1.0
     const val INFERNO_BURNS = 3
@@ -262,10 +263,10 @@ object LootRules {
     const val BURN_DAMAGE = 1.0
 
     /** The tornado's gust: whoever is in it is blown [TORNADO_PUSH] along it and [TORNADO_LIFT] up, a use. */
-    const val TORNADO_REACH = 7.0
-    const val TORNADO_ARC = 22.0
-    const val TORNADO_LIFT = 0.6
-    const val TORNADO_PUSH = 0.55
+    const val TORNADO_REACH = 10.5
+    const val TORNADO_ARC = 26.0
+    const val TORNADO_LIFT = 0.85
+    const val TORNADO_PUSH = 0.9
 
     const val MAGNET_REACH = 18.0
     /** A Magnet takes whoever is nearest the middle of the screen, within this many degrees of it. */

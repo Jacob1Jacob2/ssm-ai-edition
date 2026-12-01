@@ -548,7 +548,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             val middle = at.toVector().add(Vector(0.0, 0.5, 0.0))
             val stopped = t.age > 2 && at.distanceSquared(t.last) < 0.0025
             @Suppress("DEPRECATION")
-            val met = t.entity.isOnGround || stopped || t.age > 120 ||
+            // (Water and lava are met too: one that came down in a lake floated there until its time was up.)
+            val met = t.entity.isOnGround || stopped || t.age > 120 || t.entity.isInWater || at.block.isLiquid ||
                 enemies(t.by).any { (it.disguise?.boundingBox ?: it.boundingBox).clone().expand(0.5).contains(middle) }
             if (met) {
                 lit.remove(); t.entity.remove()
@@ -765,9 +766,9 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         val from = player.eyeLocation.add(dir.clone().multiply(0.7)).subtract(0.0, 0.25, 0.0)
         val random = java.util.concurrent.ThreadLocalRandom.current()
         // (A particle sent with no count and a direction goes that way at that speed: the flames fly out as a stream.)
-        repeat(10) {
+        repeat(12) {
             val way = dir.clone().add(Vector(random.nextDouble(-.13, .13), random.nextDouble(-.1, .1), random.nextDouble(-.13, .13)))
-            from.world.spawnParticle(Particle.FLAME, from, 0, way.x, way.y, way.z, random.nextDouble(0.45, 0.8))
+            from.world.spawnParticle(Particle.FLAME, from, 0, way.x, way.y, way.z, random.nextDouble(0.65, 1.1))
         }
         from.world.spawnParticle(Particle.SMALL_FLAME, from, 3, 0.1, 0.1, 0.1, 0.02)
         if (ticks % (LootRules.HOLD_TICKS * 2) < LootRules.HOLD_TICKS) from.world.playSound(from, Sound.ENTITY_BLAZE_SHOOT, 0.45f, 1.5f)
@@ -787,10 +788,10 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         val random = java.util.concurrent.ThreadLocalRandom.current()
         repeat(8) {
             val way = dir.clone().add(Vector(random.nextDouble(-.2, .2), random.nextDouble(-.12, .12), random.nextDouble(-.2, .2)))
-            from.world.spawnParticle(Particle.CLOUD, from, 0, way.x, way.y, way.z, random.nextDouble(0.35, 0.65))
+            from.world.spawnParticle(Particle.CLOUD, from, 0, way.x, way.y, way.z, random.nextDouble(0.5, 0.9))
         }
         // The twist of it: a spiral that widens as it goes out and turns with every use.
-        for (k in 1..7) {
+        for (k in 1..10) {
             val far = k * 1.0; val angle = ticks * 0.7 + k * 1.3; val wide = 0.25 + far * 0.17
             val at = from.clone().add(dir.clone().multiply(far)).add(right.clone().multiply(Math.cos(angle) * wide)).add(up.clone().multiply(Math.sin(angle) * wide))
             from.world.spawnParticle(Particle.CLOUD, at, 1, 0.0, 0.0, 0.0, 0.01)

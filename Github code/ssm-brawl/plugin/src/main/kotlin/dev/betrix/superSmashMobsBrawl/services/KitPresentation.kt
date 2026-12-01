@@ -45,10 +45,49 @@ object KitPresentation : KoinComponent {
                     .decoration(TextDecoration.ITALIC, false))
                 meta.lore(listOf(lang.t("messages.abilities.hotbarItemDescription") { "abilityId" to id }))
                 if (!preview) meta.persistentDataContainer.set(NamespacedKey(plugin, "abilityId"), PersistentDataType.STRING, id)
+                // (A tool in the lobby does nothing but say what it is: which, it remembers here. See [card].)
+                else meta.persistentDataContainer.set(cardKey, PersistentDataType.STRING, "$kitId:$id")
             }
             if (preview) mark(this)
             else if (type.isSword) setData(DataComponentTypes.BLOCKS_ATTACKS, BlocksAttacks.blocksAttacks().build())
         }.let(dev.betrix.superSmashMobsBrawl.utils.AbilityTools::prepare)
+    }
+
+    private val cardKey = NamespacedKey("ssm", "kit_preview_ability")
+    private val cardAt = HashMap<java.util.UUID, Pair<String, Int>>()
+    /** The abilities that run on the XP bar and have no cooldown to name (as BrawlAbility.usesEnergy has them). */
+    private val onTheBar = setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight")
+
+    /**
+     * A click with an ability's tool in the lobby says in chat what the ability does: between two
+     * green bars, how it is used and its name, what it does, and its cooldown (the user's own, if
+     * they have changed it in Change Kit Stats). Once a click: one click on a block reaches the
+     * server more than once, and a held button is a click every few ticks.
+     */
+    fun card(player: Player, item: ItemStack?) {
+        val which = item?.itemMeta?.persistentDataContainer?.get(cardKey, PersistentDataType.STRING) ?: return
+        val now = org.bukkit.Bukkit.getCurrentTick()
+        cardAt[player.uniqueId]?.let { (last, tick) -> if (last == which && now - tick < 12) return }
+        cardAt[player.uniqueId] = which to now
+        val lines = cardLines(player, which.substringBefore(':'), which.substringAfter(':'))
+        lines.forEach(player::sendMessage)
+        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug) plugin.logger.info("[menu] ${player.name} clicked the lobby tool of $which: ${lines.size} lines of chat")
+    }
+
+    /** The lines of that card (a test reads them). */
+    fun cardLines(player: Player, kitId: String, id: String): List<Component> {
+        val ability = data.getAbility(id) ?: return emptyList()
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        val rule = Component.text("=".repeat(dev.betrix.superSmashMobsBrawl.utils.CardText.RULE_LENGTH), NamedTextColor.GREEN).decorate(TextDecoration.STRIKETHROUGH)
+        val usage = if (ability.usage == AbilityUsage.LEFT_CLICK) "Left-Click" else "Right-Click"
+        val seconds = KitStatsService.cooldown(player, kitId, id) ?: ability.cooldown.toDouble()
+        return listOf(rule,
+            Component.text("Ability - ", NamedTextColor.GREEN)
+                .append(Component.text(usage, NamedTextColor.YELLOW).decorate(TextDecoration.BOLD))
+                .append(Component.text(" - ", NamedTextColor.WHITE))
+                .append(Component.text(plainText.serialize(lang.t("abilities.$id.name")), NamedTextColor.GREEN).decorate(TextDecoration.BOLD))) +
+            dev.betrix.superSmashMobsBrawl.utils.CardText.wrap(plainText.serialize(lang.t("abilities.$id.description"))).map { Component.text(it, NamedTextColor.WHITE) } +
+            listOf(Component.empty(), Component.text(dev.betrix.superSmashMobsBrawl.utils.CardText.cooldown(seconds, id in onTheBar), NamedTextColor.WHITE), rule)
     }
 
     fun equipPreview(player: Player, kit: KitDef) {
