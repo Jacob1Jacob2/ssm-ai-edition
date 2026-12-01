@@ -85,13 +85,13 @@ class HungerPassive(player: Player) : BrawlPassive("hunger", player), KoinCompon
 
     /**
      * The clock runs in a match that is on. Not in the sandbox: there is nobody there to hit for
-     * food. And not in Skywars or Survival Games, which are minutes of looting and of looking for
-     * somebody on a map hundreds of blocks across: a fighter who hits nobody for two and a half
-     * minutes starves, and in a test of Survival Games a dozen bots that had been going from chest
-     * to chest all over the map died of it within four seconds of each other (2026-11-30; the
-     * user had asked for longer matches there, and would have starved the same way).
+     * food. It runs in Skywars and Survival Games as anywhere: for an hour on 2026-11-30 it did
+     * not (a dozen bots that had been going from chest to chest starved within four seconds of
+     * each other, and I took hunger out of those two modes), and asked whether to keep it off the
+     * user said "Turn it back on". What changed instead is the bots: one that is getting hungry
+     * leaves its chests and goes to find somebody to hit ([dev.betrix.superSmashMobsBrawl.minigames.ChestGame]).
      */
-    private fun live() = minigameService.getMinigameForPlayer(player)?.let { it.getState() == MinigameState.IN_PROGRESS && !it.sandbox && it.mode?.grounded != true } == true
+    private fun live() = minigameService.getMinigameForPlayer(player)?.let { it.getState() == MinigameState.IN_PROGRESS && !it.sandbox } == true
 
     private fun mask() {
         player.sendHealthUpdate(player.health, HungerRules.SPRINT_FLOOR + 1, 0f)

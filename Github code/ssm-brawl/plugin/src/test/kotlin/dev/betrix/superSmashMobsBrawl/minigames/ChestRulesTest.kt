@@ -109,6 +109,16 @@ class ChestRulesTest : StringSpec({
         ChestRules.away(0.0, 0.0, 0.0, -12.0, 0.5, 100.0, widest, farthest) shouldBe false
     }
 
+    "hunger is on there too: a bot leaves its chests to go and hit somebody while it still has most of a minute to find them" {
+        val hunts = (0 until 40).map { ChestRules.huntAt(Random(it)) }
+        hunts.all { it in ChestRules.HUNT_FROM..ChestRules.HUNT_TO } shouldBe true
+        // Not all at the same moment.
+        (hunts.toSet().size >= 3) shouldBe true
+        // Half a minute at the least before the bar is empty (a point goes every 6.25 seconds), and it is fed well above where it set off.
+        (dev.betrix.superSmashMobsBrawl.utils.HungerRules.secondsUntilEmpty(ChestRules.HUNT_FROM) >= 30.0) shouldBe true
+        (ChestRules.FED > ChestRules.HUNT_TO) shouldBe true
+    }
+
     "an ability tool is gold in Skywars and Survival Games and what it was anywhere else" {
         ModeTools.gold(Material.IRON_AXE) shouldBe Material.GOLDEN_AXE
         ModeTools.gold(Material.IRON_SHOVEL) shouldBe Material.GOLDEN_SHOVEL

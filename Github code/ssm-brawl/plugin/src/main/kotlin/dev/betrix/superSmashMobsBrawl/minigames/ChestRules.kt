@@ -129,6 +129,20 @@ object ChestRules {
     fun earlyEnd(random: Random = Random.Default): Int = random.nextInt(EARLY_FROM, EARLY_TO + 1)
 
     /**
+     * Hunger is on in these two modes as in the normal game (the user, 2026-11-30: "Turn it back
+     * on"): a full bar of twenty points is gone in about two minutes of hitting nobody, and then
+     * the fighter starves. So a bot that is after chests goes to find somebody to hit when its
+     * bar is down to somewhere between [HUNT_FROM] and [HUNT_TO] points (its own number, so that
+     * they do not all set off in the same second), which leaves it most of a minute to find them;
+     * and with [FED] points again it has had its meal.
+     */
+    const val HUNT_FROM = 6
+    const val HUNT_TO = 10
+    const val FED = 14
+
+    fun huntAt(random: Random = Random.Default): Int = random.nextInt(HUNT_FROM, HUNT_TO + 1)
+
+    /**
      * Is ([x], [z]) somewhere a fighter who starts at ([fromX], [fromZ]) would run to from the
      * middle at ([midX], [midZ]): out the way their back is to it, and well clear of the ring.
      */

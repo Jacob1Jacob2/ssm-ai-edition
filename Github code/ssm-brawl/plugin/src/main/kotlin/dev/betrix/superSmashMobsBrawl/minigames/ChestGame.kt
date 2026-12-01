@@ -279,8 +279,23 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
      */
     private var opened = false
 
-    /** Still the first minute or two of Survival Games for this bot: it ran, and is after chests and nobody. */
-    private fun early(bot: Player) = !skywars && seconds < (earlyUntil[bot.uniqueId] ?: 0)
+    /** Still the first minute or two of Survival Games for this bot: it ran, and is after chests and nobody. Not on an empty stomach ([hungry]). */
+    private fun early(bot: Player) = !skywars && seconds < (earlyUntil[bot.uniqueId] ?: 0) && !hungry(bot)
+
+    private val huntAt = HashMap<UUID, Int>()
+    private val hunting = HashSet<UUID>()
+
+    /**
+     * Is this bot hungry enough to leave its chests and go for somebody ([ChestRules.HUNT_FROM])?
+     * It stays that until it has hit enough to be fed again. Hitting people is the only food
+     * there is, and a bot that went on looting starved two and a half minutes into the match.
+     */
+    private fun hungry(bot: Player): Boolean {
+        val id = bot.uniqueId
+        if (id in hunting) { if (bot.foodLevel >= ChestRules.FED) { hunting -= id; log("${BotManager.displayNameOf(bot)} has eaten (${bot.foodLevel} points): back to what it was doing") } }
+        else if (bot.foodLevel <= huntAt.getOrPut(id) { ChestRules.huntAt() }) { hunting += id; log("${BotManager.displayNameOf(bot)} is hungry (${bot.foodLevel} points): off to find somebody to hit") }
+        return id in hunting
+    }
 
     /**
      * The first seconds of Survival Games for a bot that went for the middle: it is going for the
@@ -331,7 +346,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         runners.keys.retainAll(standing.map { it.uniqueId }.toSet())
         for (bot in standing) if (BotManager.isBot(bot) && bot.uniqueId !in BotManager.standIns) {
             lootNear(bot)
-            (runners[bot.uniqueId] ?: chestGoals[bot.uniqueId])?.let { chest ->
+            // (A bot that has left its chest to go and eat is not failing to get to it.)
+            (runners[bot.uniqueId] ?: chestGoals[bot.uniqueId]?.takeIf { !hungry(bot) })?.let { chest ->
                 if (noNearer(bot, chest)) botCannotReach(bot, BotGoal(chest.centre(world), 0.0, "chest ${chest.x} ${chest.y} ${chest.z}"))
             }
             run(bot)
@@ -499,7 +515,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if ((noBridgeUntil[id] ?: 0) > steps || !bot.isOnGround) return
         val have = blocksOf(bot)
         // Not while there is still a chest to open here, nor with somebody to fight at arm's length.
-        val waiting = chestGoals[id]?.let { "has the chest at ${it.x} ${it.y} ${it.z} to go to" }
+        val waiting = chestGoals[id]?.takeIf { !hungry(bot) }?.let { "has the chest at ${it.x} ${it.y} ${it.z} to go to" }
             ?: "has somebody within six blocks".takeIf { standing.any { it != bot && !game.arePlayersOnSameTeam(bot, it) && it.location.distanceSquared(bot.location) < 36.0 } }
         val island = if (waiting == null) ground(bot) else emptyList()
         if (waiting != null || island.isEmpty()) {
@@ -655,6 +671,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             return BotGoal(middle(), border.size / 2 - BORDER_KEEP - 2, "inside the border")
         bridges[bot.uniqueId]?.let { b -> return BotGoal(Location(world, b.standOn.x + .5, b.standOn.y + 1.0, b.standOn.z + .5), 0.45, "bridge") }
         runners[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", urgent = true) }
+        // (Hungry: no chest is worth the walk now. With nothing the mode wants of it, it goes for whoever it knows of, or looks at its compass.)
+        if (hungry(bot)) return null
         chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot)) }
         return null
     }
@@ -692,7 +710,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
 
     override fun teardown() {
         super<Manageable>.teardown()
-        chests.clear(); seen.clear(); bridges.clear(); noBridgeUntil.clear(); badLands.clear(); islands.clear(); chestGoals.clear(); runners.clear(); rushers.clear(); startedAt.clear(); earlyUntil.clear(); walks.clear()
+        chests.clear(); seen.clear(); bridges.clear(); noBridgeUntil.clear(); badLands.clear(); islands.clear(); chestGoals.clear(); runners.clear(); rushers.clear(); startedAt.clear(); earlyUntil.clear(); walks.clear(); huntAt.clear(); hunting.clear()
     }
 
     companion object {
