@@ -71,9 +71,18 @@ class MatchIntroManager(private val game:BrawlMinigame):Manageable() {
             .append(Component.text(map.creators.joinToString(", "),WHITE,BOLD)) else credit
         return buildList {
             add(separator)
-            add(Component.text("Game - ",GREEN).append(Component.text("Super Smash Mobs",YELLOW,BOLD)))
+            add(Component.text("Game - ",GREEN).append(Component.text(game.modeGame?.title ?: "Super Smash Mobs",YELLOW,BOLD)))
             add(Component.empty())
-            if(game.sandbox) {
+            val rules=game.modeGame?.intro().orEmpty()
+            if(rules.isNotEmpty()) {
+                // One of the other modes: its own few lines, and who is on which team.
+                rules.forEach { add(Component.text("  $it",WHITE)) }
+                for(side in dev.betrix.superSmashMobsBrawl.minigames.TeamSide.entries) {
+                    val members=game.allPlayers().filter {game.sideOf(it)==side}
+                    if(members.isNotEmpty())add(Component.text("  ${side.label}: ",side.color,BOLD).append(Component.text(
+                        members.joinToString(", ") {dev.betrix.superSmashMobsBrawl.bots.BotManager.displayNameOf(it)},side.color).decoration(BOLD,false)))
+                }
+            } else if(game.sandbox) {
                 // Nobody to fight and nothing to lose: say what the three tools in the hotbar are for.
                 add(Component.text("  Sandbox: the arena is yours",WHITE))
                 add(Component.text("  Spawn items and smash crystals from the chests",WHITE))
@@ -101,6 +110,7 @@ class MatchIntroManager(private val game:BrawlMinigame):Manageable() {
 
     /** What the match is won by, as one line. */
     private fun objective(indent:String="  ")=indent+when {
+        game.modeGame!=null -> game.modeGame!!.objective
         game.sandbox -> "Try out items and smashes!"
         game.sides.isNotEmpty() || game.settings.allBotsVsPlayer -> "Defeat the opposing team!"
         else -> "Last player alive wins!"
@@ -109,7 +119,7 @@ class MatchIntroManager(private val game:BrawlMinigame):Manageable() {
     fun start(onComplete:()->Unit) {
         if(started)return
         started=true
-        val title=Title.title(Component.text("Super Smash Mobs",YELLOW,BOLD),
+        val title=Title.title(Component.text(game.modeGame?.title ?: "Super Smash Mobs",YELLOW,BOLD),
             Component.text(objective(""),WHITE),
             Title.Times.times(Duration.ofMillis(300),Duration.ofMillis(3800),Duration.ofMillis(600)))
         val lines=messages(includeKitPrompt=false)

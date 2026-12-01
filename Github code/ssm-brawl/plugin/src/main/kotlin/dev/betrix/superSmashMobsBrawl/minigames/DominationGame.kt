@@ -1,0 +1,373 @@
+package dev.betrix.superSmashMobsBrawl.minigames
+
+import dev.betrix.superSmashMobsBrawl.Manageable
+import dev.betrix.superSmashMobsBrawl.bots.BotManager
+import dev.betrix.superSmashMobsBrawl.models.SpawnPoint
+import dev.betrix.superSmashMobsBrawl.services.KitService
+import dev.betrix.superSmashMobsBrawl.services.OtherMode
+import gg.flyte.twilight.event.event
+import gg.flyte.twilight.scheduler.repeatingTask
+import java.time.Duration
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.hypot
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.title.Title
+import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.entity.Entity
+import org.bukkit.entity.Player
+import org.bukkit.entity.Villager
+import org.bukkit.event.player.PlayerInteractEntityEvent
+
+/**
+ * SSM Domination: two teams of ten, [DominationRules.TEAM_HEALTH] each, and beacons to hold.
+ *
+ * A beacon's platform (the glass over it and the wool round it) turns the colour of whoever stands
+ * on it, a block at a time; all of it one colour is that team's beacon, and every beacon a team
+ * holds drains the other team's health. Fighters come back at their own base for as long as their
+ * team has health; after that a death is for good, and a team with nobody left has lost.
+ *
+ * The map marks its own places ([dev.betrix.superSmashMobsBrawl.services.ModeMaps]): ten places
+ * to start in each of two corners, a villager's spot at each base where the kit can be changed,
+ * and the beacons. Items lie at the bases, more of them at the base of the team that is behind.
+ */
+class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
+    override val mode = OtherMode.DOMINATION
+    override val objective = "Hold the beacons to drain the other team!"
+    override val respawnSeconds get() = DominationRules.RESPAWN_SECONDS
+
+    /** One beacon: its letter, the middle of the floor over it, its blocks in the order they turn, and whose it is. */
+    class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val rule: DominationRules.Point) {
+        var announced: TeamSide? = null
+    }
+
+    val health = HashMap<TeamSide, Double>().apply { TeamSide.entries.forEach { put(it, DominationRules.TEAM_HEALTH) } }
+    val beacons = ArrayList<Beacon>()
+    private val bases = HashMap<TeamSide, List<Location>>()
+    private val villagers = HashMap<Entity, TeamSide>()
+    private val posts = HashMap<UUID, Int>()
+    private val skipped = HashMap<UUID, Pair<Int, Long>>()
+    private var ticks = 0L
+    private var began = false
+    private lateinit var world: World
+    private val plugin get() = Bukkit.getPluginManager().getPlugin("super-smash-mobs-brawl")!!
+
+    private fun say(text: Component) {
+        val line = Component.text("Game> ", NamedTextColor.BLUE).append(text)
+        fighters().forEach { it.sendMessage(line) }
+        if (BotManager.debug) plugin.logger.info("[dom] " + net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(text))
+    }
+
+    /** Everybody of the match who is online, alive or not. */
+    private fun fighters(): List<Player> = game.allPlayers().mapNotNull { it.player }.filter { it.isOnline && !game.connectionManager.isDisconnected(it) }
+
+    /** Those of them who are in the fight right now. */
+    private fun alive(): List<Player> = fighters().filter { it.world == world && it.gameMode == GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
+
+    override fun setup() {
+        val loaded = game.worldManager.getWorld() ?: return
+        world = loaded.world
+        val map = loaded.data
+        // The barrier walls these maps came with are gone: a world border holds everybody in.
+        world.worldBorder.setCenter(map.worldBorderCenterX, map.worldBorderCenterZ)
+        world.worldBorder.size = map.worldBorderSize
+        world.worldBorder.warningDistance = 0
+        world.worldBorder.damageAmount = 0.0
+        // These maps have rivers through them: bots wade, where in an arena they keep out of water.
+        dev.betrix.superSmashMobsBrawl.bots.ArenaTerrain.wade(world)
+
+        // The places to start are two bunches in opposite corners: one a team.
+        val (first, second) = split(map.spawnPoints)
+        bases[TeamSide.BLUE] = first.map { world.at(it) }
+        bases[TeamSide.RED] = second.map { world.at(it) }
+        val blueHome = middle(first)
+        val redHome = middle(second)
+
+        // Beacons are lettered from the Blue base to the Red one.
+        val along = map.beacons.sortedBy { b -> hypot(b.x - blueHome.first, b.z - blueHome.second) - hypot(b.x - redHome.first, b.z - redHome.second) }
+        along.forEachIndexed { index, b ->
+            val bx = b.x.toInt(); val by = b.y.toInt(); val bz = b.z.toInt()
+            world.getChunkAt(bx shr 4, bz shr 4)
+            val cells = ArrayList<Block>()
+            for (dx in -3..3) for (dz in -3..3) {
+                world.getBlockAt(bx + dx, by, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let(cells::add)
+                world.getBlockAt(bx + dx, by + 1, bz + dz).takeIf { it.type.name.endsWith("_STAINED_GLASS") }?.let(cells::add)
+            }
+            // From the outside in, the glass over the beacon last: the beam is the last to take a colour.
+            cells.sortWith(compareByDescending<Block> { maxOf(abs(it.x - bx), abs(it.z - bz)) }.thenBy { it.y }.thenBy { it.x }.thenBy { it.z })
+            val floor = if (cells.any { it.y == by + 1 }) by + 2.0 else by + 1.0
+            val beacon = Beacon(('A' + index).toString(), Location(world, bx + .5, floor, bz + .5), cells, DominationRules.Point(cells.size))
+            cells.forEach { paint(it, null) }
+            beacons += beacon
+            if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${cells.size} blocks, floor ${floor.toInt()}")
+        }
+
+        // A villager at each base to change the kit with.
+        for (spot in map.kitSpots) {
+            val side = if (hypot(spot.x - blueHome.first, spot.z - blueHome.second) <= hypot(spot.x - redHome.first, spot.z - redHome.second)) TeamSide.BLUE else TeamSide.RED
+            val at = world.at(spot)
+            world.getChunkAt(at)
+            val villager = world.spawn(at, Villager::class.java) {
+                it.setAI(false); it.isInvulnerable = true; it.isSilent = true; it.isPersistent = false; it.isCollidable = false
+                it.setGravity(false); it.removeWhenFarAway = false
+                it.customName(Component.text("Change Kit", NamedTextColor.GREEN, TextDecoration.BOLD)); it.isCustomNameVisible = true
+            }
+            villagers[villager] = side
+        }
+        listeners.add(event<PlayerInteractEntityEvent> {
+            if (rightClicked !in villagers || game.allPlayers().none { it.uniqueId == player.uniqueId }) return@event
+            isCancelled = true
+            if (player.gameMode == GameMode.SURVIVAL) KitService.openKitSelectionGui(player)
+        })
+        if (BotManager.debug) plugin.logger.info("[dom] ${map.id}: ${beacons.size} beacons, bases ${first.size} and ${second.size}, ${villagers.size} kit villagers, border ${map.worldBorderSize.toInt()}")
+    }
+
+    private fun World.at(p: SpawnPoint) = Location(this, p.x, p.y, p.z, p.yaw, p.pitch)
+    private fun middle(points: List<SpawnPoint>) = points.map { it.x }.average() to points.map { it.z }.average()
+
+    /** The two bunches of places to start: each goes with whichever of the two that are furthest apart it is nearer to. */
+    private fun split(points: List<SpawnPoint>): Pair<List<SpawnPoint>, List<SpawnPoint>> {
+        if (points.size < 2) return points to points
+        var a = points[0]; var b = points[1]; var far = -1.0
+        for (p in points) for (q in points) hypot(p.x - q.x, p.z - q.z).let { if (it > far) { far = it; a = p; b = q } }
+        // (Always the same corner for the same team: the one further to the north-west is Blue's.)
+        if (a.x + a.z > b.x + b.z) a = b.also { b = a }
+        val (near, other) = points.partition { hypot(it.x - a.x, it.z - a.z) <= hypot(it.x - b.x, it.z - b.z) }
+        return near to other
+    }
+
+    private fun paint(block: Block, side: TeamSide?) {
+        val colour = when (side) { TeamSide.BLUE -> "BLUE"; TeamSide.RED -> "RED"; null -> "WHITE" }
+        val type = Material.valueOf(colour + if (block.type.name.endsWith("_WOOL")) "_WOOL" else "_STAINED_GLASS")
+        if (block.type != type) block.setType(type, false)
+    }
+
+    override fun begin() {
+        began = true
+        runnables.add(repeatingTask(STEP_TICKS.toLong()) { step() })
+    }
+
+    private fun onPlatform(p: Player, beacon: Beacon): Boolean {
+        val at = p.location
+        return abs(at.x - beacon.centre.x) <= PLATFORM_REACH && abs(at.z - beacon.centre.z) <= PLATFORM_REACH &&
+            at.y >= beacon.centre.y - 0.6 && at.y <= beacon.centre.y + 3.5
+    }
+
+    private fun step() {
+        if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return
+        ticks += STEP_TICKS
+        val seconds = STEP_TICKS / 20.0
+        val standing = alive()
+        for (beacon in beacons) {
+            val on = standing.filter { onPlatform(it, beacon) }
+            val blue = on.count { game.sideOf(it) == TeamSide.BLUE }
+            val red = on.count { game.sideOf(it) == TeamSide.RED }
+            val changed = beacon.rule.step(blue, red, seconds)
+            for (i in changed) {
+                paint(beacon.blocks[i], beacon.rule.cells[i])
+                world.playSound(beacon.blocks[i].location, Sound.BLOCK_NOTE_BLOCK_HAT, 0.5f, 1.4f)
+            }
+            val owner = beacon.rule.owner
+            if (owner != beacon.announced) {
+                val lost = beacon.announced
+                beacon.announced = owner
+                if (owner != null) {
+                    say(Component.text(owner.label, owner.color).append(Component.text(" captured Beacon ${beacon.name}!", NamedTextColor.WHITE)))
+                    fighters().forEach { it.playSound(it.location, Sound.BLOCK_BEACON_ACTIVATE, 0.8f, if (game.sideOf(it) == owner) 1.3f else 0.7f) }
+                } else if (lost != null) {
+                    say(Component.text(lost.label, lost.color).append(Component.text(" lost Beacon ${beacon.name}!", NamedTextColor.WHITE)))
+                    fighters().forEach { it.playSound(it.location, Sound.BLOCK_BEACON_DEACTIVATE, 0.8f, 1f) }
+                }
+            }
+        }
+        // Every beacon held takes health off the other team.
+        for (side in TeamSide.entries) {
+            val held = beacons.count { it.rule.owner == side }
+            val before = health.getValue(side.other)
+            if (held == 0 || before <= 0.0) continue
+            val after = (before - DominationRules.drain(held, seconds)).coerceAtLeast(0.0)
+            health[side.other] = after
+            if (after <= 0.0) outOfHealth(side.other)
+            else for (mark in listOf(0.5, 0.25, 0.1)) if (before > DominationRules.TEAM_HEALTH * mark && after <= DominationRules.TEAM_HEALTH * mark)
+                say(Component.text(side.other.label, side.other.color).append(Component.text(" has ${DominationRules.healthText(after)} health left!", NamedTextColor.WHITE)))
+        }
+        if (ticks % 20 == 0L) keepInside(standing)
+        if (ticks % 40 == 0L) planBots(standing)
+        if (BotManager.debug && ticks % 600 == 0L) plugin.logger.info("[dom] ${status()}")
+    }
+
+    /** The villager of [side]'s base to change kit with (a test walks up to it). */
+    fun villagerOf(side: TeamSide): Entity? = villagers.entries.firstOrNull { it.value == side }?.key
+
+    /** For the log: the health of both teams and whose each beacon is. */
+    fun status(): String = TeamSide.entries.joinToString(", ") { "${it.label} ${DominationRules.healthText(health.getValue(it))}" } + "; " +
+        beacons.joinToString(" ") { b -> "${b.name}:${b.rule.owner?.name?.lowercase() ?: "-"}(${b.rule.held(TeamSide.BLUE)}b/${b.rule.held(TeamSide.RED)}r)" }
+
+    private fun outOfHealth(side: TeamSide) {
+        say(Component.text(side.label, side.color).append(Component.text(" is out of health and can no longer respawn!", NamedTextColor.WHITE)))
+        val title = Title.title(Component.text("${side.label} is out of health", side.color),
+            Component.text("No more respawns for them", NamedTextColor.WHITE), Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(3), Duration.ofMillis(500)))
+        fighters().forEach { it.showTitle(title); it.playSound(it.location, Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.2f) }
+    }
+
+    /** Nobody is to end up on the far side of the border (thrown there, blinked there): back to the nearest place inside. */
+    private fun keepInside(standing: List<Player>) {
+        val border = world.worldBorder
+        val half = border.size / 2 - 0.5
+        for (p in standing) {
+            val at = p.location
+            val x = at.x.coerceIn(border.center.x - half, border.center.x + half)
+            val z = at.z.coerceIn(border.center.z - half, border.center.z + half)
+            if (x != at.x || z != at.z) p.teleport(Location(world, x, at.y, z, at.yaw, at.pitch))
+        }
+    }
+
+    override fun keepsLife(player: Player): Boolean = game.sideOf(player)?.let { health.getValue(it) > 0.0 } ?: false
+
+    override fun spawnFor(player: Player, respawn: Boolean): Location? {
+        val side = game.sideOf(player) ?: return null
+        val pads = bases[side]?.takeIf { it.isNotEmpty() } ?: return null
+        if (!respawn) {
+            // Everybody a pad of their own at the start.
+            val mates = game.allPlayers().filter { game.sideOf(it) == side }
+            return pads[mates.indexOfFirst { it.uniqueId == player.uniqueId }.coerceAtLeast(0) % pads.size].clone()
+        }
+        val others = alive().filter { it != player }
+        return pads.maxByOrNull { pad -> others.minOfOrNull { it.location.distanceSquared(pad) } ?: 0.0 }?.clone()
+    }
+
+    /** The side whose base [at] is in. */
+    private fun baseOf(at: Location): TeamSide =
+        TeamSide.entries.minBy { side -> bases[side]?.minOfOrNull { it.distanceSquared(at) } ?: Double.MAX_VALUE }
+
+    override fun itemPlace(places: List<Location>, free: List<Int>): Int? {
+        if (free.isEmpty()) return null
+        val blueChance = DominationRules.itemChance(health.getValue(TeamSide.BLUE), health.getValue(TeamSide.RED))
+        val side = if (Math.random() < blueChance) TeamSide.BLUE else TeamSide.RED
+        val place = free.filter { baseOf(places[it]) == side }.randomOrNull() ?: free.random()
+        if (BotManager.debug) plugin.logger.info("[dom] item at the ${baseOf(places[place]).label} base (${(blueChance * 100).toInt()}% for Blue's)")
+        return place
+    }
+
+    /**
+     * The kit a fighter picked at the villager is theirs from now if they are standing by it (as
+     * hurt as they were: changing kit is not a way to heal), and from their next life otherwise.
+     */
+    override fun kitPicked(player: Player): Boolean {
+        if (game.getState() != MinigameState.IN_PROGRESS) return false
+        (game.kitHandler as? DefaultKitHandler)?.forget(player)
+        val side = game.sideOf(player)
+        val near = villagers.any { (villager, whose) -> whose == side && villager.world == player.world && villager.location.distanceSquared(player.location) < 100.0 }
+        if (!near || player.gameMode != GameMode.SURVIVAL || game.respawnManager.isRespawning(player)) {
+            player.sendMessage(Component.text("Game> ", NamedTextColor.BLUE).append(Component.text("Your kit changes when you respawn.", NamedTextColor.GRAY)))
+            return true
+        }
+        val max = player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+        val share = (player.health / max).coerceIn(0.05, 1.0)
+        game.kitHandler.removeKitFromPlayer(player)
+        player.inventory.clear()
+        game.kitHandler.assignKitToPlayer(player)
+        KitService.getKitForPlayer(player)?.startPassives()
+        val now = player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+        player.health = (now * share).coerceIn(1.0, now)
+        return true
+    }
+
+    // ------------------------------------------------------------------ the bots
+
+    private fun planBots(standing: List<Player>) {
+        for (side in TeamSide.entries) {
+            val team = standing.filter { game.sideOf(it) == side }
+            val foes = standing.filter { game.sideOf(it) == side.other }
+            val spots = beacons.map { b -> DominationRules.Spot(b.centre.x, b.centre.z, b.rule.owner, foes.count { it.location.distanceSquared(b.centre) < FOE_NEAR * FOE_NEAR }) }
+            val movers = team.map { p ->
+                val bot = BotManager.isBot(p) && p.uniqueId !in BotManager.standIns
+                // (A beacon it found no way to is left alone for a while: [botCannotReach].)
+                DominationRules.Mover(p.uniqueId, p.location.x, p.location.z, posts[p.uniqueId], bot)
+            }
+            val plan = DominationRules.assign(movers, spots, side)
+            for (p in team) {
+                val job = plan[p.uniqueId]
+                val barred = skipped[p.uniqueId]?.takeIf { it.second > ticks }?.first
+                if (job == null || job == barred) posts.remove(p.uniqueId) else posts[p.uniqueId] = job
+            }
+        }
+        if (BotManager.debug && ticks % 200 == 0L) plugin.logger.info("[dom] jobs: " + TeamSide.entries.joinToString("; ") { side ->
+            "${side.label} " + beacons.indices.joinToString(" ") { i -> "${beacons[i].name}=${posts.count { (id, job) -> job == i && game.sides[id] == side }}" } })
+    }
+
+    override fun botGoal(bot: Player): BotGoal? {
+        if (!began) return null
+        val beacon = posts[bot.uniqueId]?.let(beacons::getOrNull) ?: return null
+        val side = game.sideOf(bot) ?: return null
+        // Nothing to do on a beacon that is all theirs with nobody of the other side about: it fights on from there.
+        if (beacon.rule.owner == side && beacon.rule.held(side) == beacon.rule.size) return null
+        // Not everybody on the same block of the platform.
+        val spread = bot.uniqueId.hashCode()
+        val dx = ((spread and 3) - 1.5) * 0.9
+        val dz = (((spread shr 2) and 3) - 1.5) * 0.9
+        return BotGoal(beacon.centre.clone().add(dx, 0.0, dz), 1.2, beacon.name)
+    }
+
+    override fun botCannotReach(bot: Player, goal: BotGoal) {
+        val index = beacons.indexOfFirst { it.name == goal.key }
+        if (index < 0) return
+        skipped[bot.uniqueId] = index to ticks + 600
+        posts.remove(bot.uniqueId)
+        if (BotManager.debug) plugin.logger.info("[dom] ${BotManager.displayNameOf(bot)} found no way to Beacon ${goal.key}")
+    }
+
+    // ------------------------------------------------------------------ what is shown
+
+    override fun sidebar(viewer: Player?): List<Component> {
+        fun plain(text: String, color: NamedTextColor, bold: Boolean = false) = Component.text(text, color).decoration(TextDecoration.BOLD, bold)
+        val lines = ArrayList<Component>()
+        for (side in TeamSide.entries) lines += plain("${side.label}: ", side.color, true)
+            .append(plain(DominationRules.healthText(health.getValue(side)), if (health.getValue(side) > 0.0) NamedTextColor.WHITE else NamedTextColor.DARK_GRAY))
+        lines += plain("Beacons", NamedTextColor.YELLOW, true)
+        for (b in beacons) {
+            val owner = b.rule.owner
+            // What the platform looks like: whose colour is on it and how much of it, or that both teams are standing on it.
+            val shown = TeamSide.entries.firstOrNull { b.rule.held(it) > 0 }
+            val state = when {
+                b.rule.contested -> plain("Contested", NamedTextColor.GOLD)
+                shown == null -> plain("Neutral", NamedTextColor.GRAY)
+                b.rule.held(shown) == b.rule.size -> plain(shown.label.substringBefore(' '), shown.color)
+                else -> plain("${shown.label.substringBefore(' ')} ${(b.rule.share(shown) * 100).toInt()}%", shown.color)
+            }
+            lines += plain("${b.name} ", owner?.color ?: NamedTextColor.WHITE, true).append(state)
+        }
+        return lines
+    }
+
+    override fun intro(): List<String> = listOf(
+        "Two teams of 10 with ${DominationRules.healthText(DominationRules.TEAM_HEALTH)} health each",
+        "Stand on a beacon's platform to capture it",
+        "Every beacon you hold drains the other team",
+        "A team at 0 health can no longer respawn",
+    )
+
+    override fun teardown() {
+        super<Manageable>.teardown()
+        villagers.keys.forEach { it.remove() }
+        villagers.clear()
+        posts.clear(); skipped.clear()
+    }
+
+    companion object {
+        /** The game looks at the beacons every quarter of a second. */
+        const val STEP_TICKS = 5
+        /** Half the width of a platform, and a little for a fighter standing on its edge. */
+        const val PLATFORM_REACH = 2.8
+        /** Somebody of the other side this near a beacon is at it. */
+        const val FOE_NEAR = 12.0
+    }
+}

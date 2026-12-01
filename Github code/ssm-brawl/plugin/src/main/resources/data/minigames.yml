@@ -1,12 +1,13 @@
 minigames:
   # SSM AI Edition: classic Super Smash Mobs. Every player is their own team with 4 lives.
-  # Started from the hub compass (2, 4, 8 or 16 players), so amountOfTeams is the maximum game size.
+  # Started from the hub compass (2, 4, 8 or 16 players) or as one of the other modes (Domination 20,
+  # Skywars 12, Survival Games 24), so amountOfTeams is the maximum game size.
   - id: super_smash_mobs
     countdown: 5
     type: team_based_stocks
     isHidden: false
     playersPerTeam: 1
-    amountOfTeams: 16
+    amountOfTeams: 24
     kitSwitchingMode: never
     stocks: 4
     allowParties: true

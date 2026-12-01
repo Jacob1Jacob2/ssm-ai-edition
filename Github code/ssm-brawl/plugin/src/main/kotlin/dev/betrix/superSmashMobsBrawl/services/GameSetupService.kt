@@ -74,6 +74,14 @@ object GameSetupService : KoinComponent {
          * equally often, whatever its rarity, so that the rare ones are seen often enough to measure.
          */
         var equalItemDrops: Boolean = false,
+        /**
+         * One of the other modes (Domination, Skywars, Survival Games), or null for Super Smash Mobs
+         * itself. Not part of what Game Settings saves: [OtherGamemodes] puts it on the copy a match
+         * is started from, with [players] set to that mode's own number.
+         */
+        var mode: OtherMode? = null,
+        /** The map of [mode] to play (a folder under worlds/), or null for any of them. */
+        var modeMap: String? = null,
     ) {
         /** How the fighters stand to each other. */
         var matchMode: MatchMode
@@ -425,8 +433,10 @@ object GameSetupService : KoinComponent {
             }
             set(47, menuItem(Material.FILLED_MAP,"Choose Map",lore=listOf("Choose the arena for your next match"))) {MapVoteService.openVoteGui(player)}
             set(49, menuItem(Material.REDSTONE_BLOCK, "Close", NamedTextColor.RED)) { player.closeInventory() }
-            // (At the foot of the white column: the odds and ends that are not about the match itself.)
-            set(51, menuItem(Material.COMPARATOR, "Misc Settings", lore = listOf("Auto L, rage quits, resource pack,", "bot chat"))) { MiscSettings.openMenu(player) }
+            // (At the foot of the white column: the other games these kits and settings can be played as.)
+            set(51, menuItem(Material.BEACON, "Other Gamemodes", NamedTextColor.LIGHT_PURPLE, listOf("Domination, Skywars,", "Survival Games"))) { OtherGamemodes.openMenu(player) }
+            // (Beside it since 2026-11-30, when Other Gamemodes took its place: the odds and ends that are not about the match itself.)
+            set(52, menuItem(Material.COMPARATOR, "Misc Settings", lore = listOf("Auto L, rage quits, resource pack,", "bot chat"))) { MiscSettings.openMenu(player) }
             set(53, menuItem(Material.CREEPER_HEAD, "Choose Kit", lore = listOf("Choose your mob"))) {
                 KitService.openKitSelectionGui(player)
             }
@@ -446,7 +456,11 @@ object GameSetupService : KoinComponent {
 
     // ------------------------------------------------------------------ starting a game
 
-    fun startGame(player: Player) {
+    /**
+     * Starts a match for [player] with the bots of their lobby. [chosen] is the setup to play: their
+     * own from Game Settings, or the one [OtherGamemodes] made of it for one of the other modes.
+     */
+    @JvmOverloads fun startGame(player: Player, chosen: Setup? = null) {
         val lobbyId = LobbyService.lobbyOf(player)
         if (LobbyService.busy(lobbyId)) {
             player.sendMessage(plain("Lobby $lobbyId already has a game. Wait here or type /lobby to change lobbies.", NamedTextColor.YELLOW))
@@ -456,7 +470,8 @@ object GameSetupService : KoinComponent {
             player.sendMessage(plain("You're already in a game. Use /hub to leave it.", NamedTextColor.RED))
             return
         }
-        if (!MapVoteService.requireChoice(player, setupOf(player).players)) return
+        // (One of the other modes has maps of its own, picked in its own menu.)
+        if (chosen?.mode == null && !MapVoteService.requireChoice(player, setupOf(player).players)) return
         if (!starting.add(player.uniqueId)) {
             player.sendMessage(plain("Your game is already starting...", NamedTextColor.GRAY))
             return
@@ -469,13 +484,13 @@ object GameSetupService : KoinComponent {
         }
         QueueService.removePlayer(player)
 
-        val s = setupOf(player).copy()
+        val s = chosen?.copy() ?: setupOf(player).copy()
         minigameService.capacityRejection(s.players)?.let { message ->
             starting.remove(player.uniqueId)
             player.sendMessage(plain(message, NamedTextColor.YELLOW))
             return
         }
-        val bots = LobbyBotService.takeForMatch(player, s.bots)
+        val bots = LobbyBotService.takeForMatch(player, s.bots, chosen)
         if (bots.size!=s.bots) {
             bots.forEach {BotManager.despawn(it)}
             starting.remove(player.uniqueId)
@@ -487,8 +502,8 @@ object GameSetupService : KoinComponent {
             // World setup registers the participants synchronously before its first suspension.
             // No simulated login wait: the selected opponents already exist at this point.
             QueuePopEvent(def.id, listOf(player) + bots, s.copy(), player.uniqueId, lobbyId).callEvent()
-            // On Random the match after this one gets a size of its own.
-            setupOf(player).takeIf { it.playersRandom }?.let { rollPlayers(player, it); save() }
+            // On Random the match after this one gets a size of its own. (Not after one of the other modes, which never rolled it.)
+            if (chosen == null) setupOf(player).takeIf { it.playersRandom }?.let { rollPlayers(player, it); save() }
         } catch (error: Exception) {
             bots.filter { !minigameService.isPlayerInMinigame(it) }.forEach(BotManager::despawn)
             throw error

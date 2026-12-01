@@ -31,7 +31,8 @@ class DefaultHazardManager(private val minigame: BrawlMinigame) : Manageable(), 
                 val hazard = when {
                     player.location.y <= world.data.voidLevel -> HazardType.VOID
                     player.location.block.type == org.bukkit.Material.LAVA -> HazardType.LAVA
-                    player.location.block.isLiquid -> HazardType.LIQUID
+                    // (An arena's water is the end of a life. The maps of the other modes have rivers and lakes to cross.)
+                    player.location.block.isLiquid -> if (minigame.modeGame?.waterIsSafe == true) return@forEach else HazardType.LIQUID
                     else -> return@forEach
                 }
                 // Gate both hazard types before emitting a death. Spectators can remain

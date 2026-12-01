@@ -117,7 +117,7 @@ class DefaultRespawnManager(private val minigame: BrawlMinigame) :
             markRespawning(player)
 
             try {
-                val respawnDelay = minigame.minigameDef.respawnDelaySeconds ?: 0
+                val respawnDelay = minigame.modeGame?.respawnSeconds ?: minigame.minigameDef.respawnDelaySeconds ?: 0
 
                 // Fire analytics event
                 PlayerRespawnAnalyticsEvent(player, minigame, respawnDelay).callEvent()
@@ -197,8 +197,8 @@ class DefaultRespawnManager(private val minigame: BrawlMinigame) :
         (minigame.kitHandler as? IKitHandler)?.assignKitToPlayer(player)
         player.showTitle(Title.title(
             Component.empty(),
-            // (Not in the sandbox, where there are no lives to count.)
-            stocksLeft?.takeIf { !minigame.sandbox }?.let(dev.betrix.superSmashMobsBrawl.utils.CombatFeedback::livesTitle) ?: Component.empty(),
+            // (Not in the sandbox, where there are no lives to count, nor in Domination, where it is the team's health that counts.)
+            stocksLeft?.takeIf { !minigame.sandbox && minigame.modeGame?.keepsLife(player) != true }?.let(dev.betrix.superSmashMobsBrawl.utils.CombatFeedback::livesTitle) ?: Component.empty(),
             Title.Times.times(Duration.ofMillis(250),Duration.ofSeconds(2),Duration.ofMillis(500))))
         dev.betrix.superSmashMobsBrawl.items.ItemService.hide(player,40)
     }

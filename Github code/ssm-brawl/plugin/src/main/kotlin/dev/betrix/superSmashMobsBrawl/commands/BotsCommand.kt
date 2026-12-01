@@ -1015,6 +1015,152 @@ class BotsCommand : KoinComponent {
         sender.sendMessage("Two teams game: ${bots.joinToString { it.name }}")
     }
 
+    @Execute(name = "modegame")
+    @Description("Debug: a bots-only match of one of the other modes (dom, sw, sg) on one of its maps, or @random; items every <seconds> (0 for none). What the mode does is written to the log ([dom] for Domination)")
+    fun modeGame(@Context sender: CommandSender, @Arg mode: String, @Arg map: String, @Arg difficulty: String, @Arg seconds: Int) {
+        if (!allowed(sender)) return
+        val which = dev.betrix.superSmashMobsBrawl.services.OtherMode.of(mode) ?: return sender.sendMessage("Mode is one of dom, sw, sg")
+        val def = dataService.getMinigame("super_smash_mobs") ?: return
+        val maps = dataService.getModeMaps(which.id)
+        val chosen = if (map.startsWith("@")) null
+            else maps.firstOrNull { it.id.equals(map, true) || it.id.equals("${which.id}_$map", true) }
+                ?: return sender.sendMessage("Maps of ${which.label}: ${maps.joinToString { it.id }.ifEmpty { "none installed" }}")
+        BotManager.debug = true
+        val base = dev.betrix.superSmashMobsBrawl.services.GameSetupService.Setup(
+            difficulty = if (difficulty == "any") null else BotDifficulty.parse(difficulty),
+            items = seconds > 0, crystals = false, itemIntervalSeconds = seconds.coerceAtLeast(1))
+        val setup = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.setupFor(base, which, chosen?.id)
+        // (Anybody on the roster, at that difficulty: one difficulty alone has too few names for a match of twenty.)
+        val bots = BotManager.startBotGame(def, which.players, setup.difficulty, null, setup = setup, anyProfile = true)
+        plugin.logger.info("[mode] ${which.label} on ${chosen?.id ?: "a random map"}: ${bots.size} bots")
+        sender.sendMessage("${which.label} game: ${bots.size} bots")
+    }
+
+    @Execute(name = "modestatus")
+    @Description("Debug: how every match of one of the other modes stands, written to the log as [mode] (Domination: both teams' health, whose each beacon is, where every fighter is)")
+    fun modeStatus(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        for (game in minigameService.activeMinigames().filter { it.mode != null }) {
+            val world = game.worldManager.getWorld()
+            plugin.logger.info("[mode] ${game.mode?.label} on ${world?.data?.id}, ${game.getState()}, tick time ${"%.1f".format(org.bukkit.Bukkit.getAverageTickTime())} ms")
+            (game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame)?.let { plugin.logger.info("[mode] ${it.status()}") }
+            game.allPlayers().mapNotNull { it.player }.forEach { p ->
+                val goal = game.modeGame?.botGoal(p)
+                plugin.logger.info("[mode] ${BotManager.displayNameOf(p)} ${game.sideOf(p)?.name?.lowercase() ?: ""} ${p.gameMode.name.lowercase()} at " +
+                    "%.0f %.0f %.0f".format(p.location.x, p.location.y, p.location.z) + (goal?.let { ", going for ${it.key}" } ?: "") +
+                    (BotManager.brainOf(p)?.targetId?.let { id -> org.bukkit.Bukkit.getPlayer(id) }?.let { ", on ${BotManager.displayNameOf(it)}" } ?: ""))
+            }
+        }
+    }
+
+    @Execute(name = "domhealth")
+    @Description("Debug: sets a team's health (blue or red) in every Domination match that is on, to see a team run out without playing twenty minutes")
+    fun domHealth(@Context sender: CommandSender, @Arg side: String, @Arg amount: Int) {
+        if (!allowed(sender)) return
+        val team = dev.betrix.superSmashMobsBrawl.minigames.TeamSide.entries.find { it.name.equals(side, true) } ?: return sender.sendMessage("Side is blue or red")
+        for (game in minigameService.activeMinigames()) (game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame)?.let {
+            it.health[team] = amount.toDouble().coerceAtLeast(1.0)
+            plugin.logger.info("[mode] ${team.label} set to $amount: ${it.status()}")
+        }
+    }
+
+    @Execute(name = "otherstart")
+    @Description("Debug: the stand-in player of a lobby test (bots lobbytest) picks a mode (dom, sw, sg) and a map of it (or @random) in Other Gamemodes and presses Play; who was in the lobby and who went into the match is logged as [othermenu]")
+    fun otherStart(@Context sender: CommandSender, @Arg mode: String, @Arg map: String) {
+        if (!allowed(sender)) return
+        val which = dev.betrix.superSmashMobsBrawl.services.OtherMode.of(mode) ?: return sender.sendMessage("Mode is one of dom, sw, sg")
+        val menu = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes
+        for (id in BotManager.standIns) {
+            val host = org.bukkit.Bukkit.getPlayer(id) ?: continue
+            if (minigameService.isPlayerInMinigame(host)) { plugin.logger.info("[othermenu] ${BotManager.displayNameOf(host)} is still in a match"); continue }
+            val lobby = dev.betrix.superSmashMobsBrawl.services.LobbyService.lobbyOf(host)
+            val before = dev.betrix.superSmashMobsBrawl.services.LobbyBotService.botsIn(lobby).size
+            val chosen = if (map.startsWith("@")) null else menu.mapsOf(which).firstOrNull { it.id.equals(map, true) || it.id.equals("${which.id}_$map", true) }?.id
+            menu.pick(host, which, chosen)
+            host.closeInventory()
+            plugin.logger.info("[othermenu] ${BotManager.displayNameOf(host)} picked ${which.label} on ${chosen ?: "a random map"} and presses Play; $before bots stood in lobby $lobby")
+            menu.start(host)
+            val game = minigameService.getMinigameForPlayer(host)
+            plugin.logger.info("[othermenu] in the match: ${game?.allPlayers()?.size ?: 0} fighters (${game?.mode?.label ?: "no match"}); the stand-in's own setup still says ${dev.betrix.superSmashMobsBrawl.services.GameSetupService.setupOf(host).players} players")
+        }
+    }
+
+    @Execute(name = "domkit")
+    @Description("Debug: in every Domination match a fighter walks up to their base's villager, right-clicks it and picks this kit; what opened, the kit before and after and their health are logged as [mode]")
+    fun domKit(@Context sender: CommandSender, @Arg kit: String) {
+        if (!allowed(sender)) return
+        val def = dataService.getKit(kit) ?: return sender.sendMessage("No kit called $kit")
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        for (game in minigameService.activeMinigames()) {
+            val dom = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame ?: continue
+            val fighter = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            val villager = game.sideOf(fighter)?.let(dom::villagerOf) ?: continue
+            fun state() = "kit ${kits.getKitForPlayer(fighter)?.id}, health ${"%.1f".format(fighter.health)} of ${"%.1f".format(fighter.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 0.0)}"
+            fighter.teleport(villager.location.clone().add(1.0, 0.0, 0.0))
+            fighter.health = (fighter.health * 0.5).coerceAtLeast(1.0)
+            plugin.logger.info("[mode] ${BotManager.displayNameOf(fighter)} at the ${game.sideOf(fighter)?.label} villager: ${state()}")
+            org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerInteractEntityEvent(fighter, villager))
+            plugin.logger.info("[mode] right-clicked the villager -> '${plainText.serialize(fighter.openInventory.title())}'")
+            fighter.closeInventory()
+            kits.playerSelectKit(fighter, def)
+            plugin.logger.info("[mode] picked ${def.id} -> ${state()}, hotbar ${(0..8).mapNotNull { fighter.inventory.getItem(it)?.type?.name?.lowercase() }}")
+            // And away from the villager: the kit waits for the next life.
+            val other = game.allPlayers().mapNotNull { it.player }.firstOrNull { it != fighter && it.gameMode == org.bukkit.GameMode.SURVIVAL && game.sideOf(it) == game.sideOf(fighter) &&
+                it.location.distanceSquared(villager.location) > 400.0 } ?: continue
+            val was = kits.getKitForPlayer(other)?.id
+            kits.playerSelectKit(other, def)
+            plugin.logger.info("[mode] ${BotManager.displayNameOf(other)}, ${"%.0f".format(other.location.distance(villager.location))} blocks from the villager, picked ${def.id}: still ${kits.getKitForPlayer(other)?.id} (was $was)")
+        }
+    }
+
+    @Execute(name = "othermenu")
+    @Description("Debug: opens Other Gamemodes for a bot, logs what every slot holds as [othermenu], clicks a mode, a map and the random eye of each row and logs what was picked")
+    fun otherMenu(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val profile = BotManager.rosterProfiles().firstOrNull() ?: return sender.sendMessage("The roster is empty")
+        val bot = BotManager.spawn(profile) ?: return sender.sendMessage("Could not spawn ${profile.name}")
+        dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
+        dev.betrix.superSmashMobsBrawl.services.HubService.tryTeleportToDefaultHub(bot)
+        val menu = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        fun log(text: String) = plugin.logger.info("[othermenu] $text")
+        fun top() = bot.openInventory.topInventory
+        fun title() = plainText.serialize(bot.openInventory.title())
+        fun describe(slot: Int): String {
+            val item = top().getItem(slot) ?: return "-"
+            if (item.type.name.endsWith("_PANE")) return item.type.name.substringBefore("_STAINED").lowercase() + " pane"
+            val model = item.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)?.let { " <${it.asString()}>" } ?: ""
+            val name = item.itemMeta?.displayName()?.let(plainText::serialize) ?: ""
+            // (A map's picture is one glyph of the pack's font and a run of blank lines: said, not printed.)
+            val lore = item.itemMeta?.lore()?.map { plainText.serialize(it) }?.filter { it.isNotBlank() }
+                ?.joinToString(" / ") { if (it.length == 1 && it[0].code >= 0xE000) "(picture)" else it } ?: ""
+            return "${item.type.name.lowercase()}$model '$name' [$lore]"
+        }
+        fun click(slot: Int) = org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.inventory.InventoryClickEvent(
+            bot.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
+            org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL))
+        fun state() = menu.choiceOf(bot.uniqueId).let { "mode=${it.mode.id} maps=${it.maps.mapKeys { e -> e.key.id }}" }
+        runCatching {
+            dev.betrix.superSmashMobsBrawl.services.GameSetupService.openMenu(bot)
+            log("Game Settings slot 51: ${describe(51)}; slot 52: ${describe(52)}")
+            click(51)
+            log("clicked slot 51 -> '${title()}', ${top().size} slots; ${state()}")
+            (0..53).forEach { log("slot $it: ${describe(it)}") }
+            for (mode in dev.betrix.superSmashMobsBrawl.services.OtherMode.entries) {
+                val row = menu.rowOf(mode)
+                click(row + menu.FIRST_MAP_COLUMN + 1); log("${mode.label}: clicked its second map -> ${state()}; that slot: ${describe(row + menu.FIRST_MAP_COLUMN + 1)}")
+                click(row + menu.RANDOM_COLUMN); log("${mode.label}: clicked the eye -> ${state()}; the eye: ${describe(row + menu.RANDOM_COLUMN)}")
+                click(row + menu.MODE_COLUMN); log("${mode.label}: clicked the mode -> ${state()}; the mode: ${describe(row + menu.MODE_COLUMN)}; play: ${describe(menu.PLAY_SLOT)}")
+            }
+            val setup = menu.setupFor(dev.betrix.superSmashMobsBrawl.services.GameSetupService.setupOf(bot), menu.choiceOf(bot.uniqueId).mode, null)
+            log("a match from here: mode=${setup.mode?.id} players=${setup.players} lives=${setup.lives} matchMode=${setup.matchMode} reverse=${setup.reverseMode} scale=${setup.mapScale}")
+            click(menu.BACK_SLOT); log("clicked the redstone block -> '${title()}'")
+        }.onFailure { log("FAILED: $it"); it.printStackTrace() }
+        BotManager.despawn(bot)
+        log("done")
+    }
+
     @Execute(name = "sidebar")
     @Description("Debug: writes the sidebar of every match that is on to the log as [sidebar], line by line (a gap between two columns shows as the pixel the second one starts at)")
     fun sidebar(@Context sender: CommandSender) {

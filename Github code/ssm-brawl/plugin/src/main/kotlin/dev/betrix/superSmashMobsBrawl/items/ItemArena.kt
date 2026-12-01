@@ -70,7 +70,9 @@ class ItemArena(val game: BrawlMinigame) {
         // Command-spawned pickups share the map's slot budget but appear at the cursor.
         // Markerless test maps retain a small budget for manually spawned pickups.
         val capacity = pickupSlots.size.takeIf { it > 0 } ?: 16
-        val slot = (0 until capacity).filter { index -> drops.none { it.slot == index } }.randomOrNull()
+        val free = (0 until capacity).filter { index -> drops.none { it.slot == index } }
+        // (One of the other modes may have a say in where: Domination puts more at the base of the team that is behind.)
+        val slot = (if (manualAt == null) game.modeGame?.itemPlace(pickupSlots, free) else null) ?: free.randomOrNull()
             ?: drops.maxBy { it.age }.let { oldest ->
                 drops.remove(oldest); oldest.close(); oldest.slot
             }

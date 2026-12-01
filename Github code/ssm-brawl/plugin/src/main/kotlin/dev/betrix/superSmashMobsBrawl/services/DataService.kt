@@ -84,6 +84,21 @@ class DataService : KoinComponent {
         gameMapDefs.remove(id)
     }
 
+    // The maps of the other modes (Domination, Skywars, Survival Games) are kept apart: they are
+    // never voted for, rolled as a random arena or shown in Choose Map.
+    private val modeMapDefs = java.util.concurrent.ConcurrentHashMap<String, GameMapDef>()
+
+    fun putModeMap(def: GameMapDef) { modeMapDefs[def.id] = def }
+
+    fun getModeMap(id: String): GameMapDef? = modeMapDefs[id]
+
+    /** The maps of one of the other modes ("dom", "sw", "sg"), A to Z. */
+    fun getModeMaps(mode: String): List<GameMapDef> = modeMapDefs.values.filter { it.mode == mode }.sortedBy { it.id }
+
+    fun getAllModeMaps(): List<GameMapDef> = modeMapDefs.values.sortedBy { it.id }
+
+    fun clearModeMaps() = modeMapDefs.clear()
+
     fun getHubMapIds(): Set<String> =
         if (::hubMapDefs.isInitialized) hubMapDefs.keys else emptySet()
 

@@ -121,11 +121,16 @@ object MapScanService : KoinComponent {
             val ids =
                 (worldsDir.listFiles { f -> f.isDirectory }?.map { it.name } ?: emptyList())
                     .filter { it !in hubIds }
+                    // (A map of one of the other modes is marked differently and is read by ModeMaps, below.)
+                    .filter { ModeMaps.modeOf(File(worldsDir, it)) == null }
                     .filter { only == null || it == only }
                     .sorted()
+            dataService.clearModeMaps()
+            ModeMaps.load(worldsDir, notify).forEach(dataService::putModeMap)
+            OtherMode.entries.forEach { mode -> notify("${mode.label}: ${dataService.getModeMaps(mode.id).size} maps (${dataService.getModeMaps(mode.id).joinToString { it.id }})") }
 
             if (only != null && ids.isEmpty()) {
-                notify("No map folder named worlds/$only")
+                notify(if (dataService.getModeMap(only) != null) "worlds/$only is a map of another mode: read again from its $only/${ModeMaps.DATA_FILE}" else "No map folder named worlds/$only")
                 return@withLock
             }
 
@@ -186,7 +191,7 @@ object MapScanService : KoinComponent {
 
             // Map pictures go into the server resource pack (shown when hovering in the vote menu).
             runCatching {
-                ResourcePackService.rebuild(dataService.getAllGameMaps().map { it to pictureFor(it.id) })
+                ResourcePackService.rebuild((dataService.getAllGameMaps() + dataService.getAllModeMaps()).map { it to pictureFor(it.id) })
             }.onFailure { plugin.logger.severe("Resource pack build failed: ${it.stackTraceToString()}") }
         }
 

@@ -531,7 +531,7 @@ object BotConversationService : KoinComponent, Listener {
         .filter { it.isOnline && !game.connectionManager.isDisconnected(it) }.map { p ->
             val kit = KitService.getKitForPlayer(p)?.id ?: KitService.currentSelectedKitForPlayer(p).id
             BotDialogue.Fighter(p.uniqueId, BotManager.displayNameOf(p), plain.serialize(lang.t("kits.$kit.name")),
-                (game.teamManager.findTeamOf(p)?.metadata?.get("stocks") as? Int ?: 0).coerceAtLeast(0),
+                (game.livesFor(p) ?: 0).coerceAtLeast(0),
                 BotManager.isBot(p) && p.uniqueId !in BotManager.standIns, p.gameMode == GameMode.SURVIVAL && !game.respawnManager.isRespawning(p),
                 // Which side it is on: the two teams of a Teams match, or the bots and the player they are all against.
                 game.sideOf(p)?.name ?: game.host?.takeIf { game.settings.allBotsVsPlayer }?.let { host -> if (p.uniqueId == host) "ALONE" else "ALL" })

@@ -167,12 +167,14 @@ object LobbyBotService : KoinComponent {
     }
 
     /** Use the same players the host just saw, rather than silently replacing random opponents. */
-    fun takeForMatch(host: Player, count: Int): List<Player> {
+    @JvmOverloads fun takeForMatch(host: Player, count: Int, chosen: GameSetupService.Setup? = null): List<Player> {
         val id = LobbyService.lobbyOf(host)
         if (LobbyService.busy(id)) return emptyList()
         hosts[id] = host.uniqueId
-        val settings = GameSetupService.setupOf(host)
-        reconcileGroup(id, settings, GameSetupService.lobbyBots(host, settings))
+        val settings = chosen ?: GameSetupService.setupOf(host)
+        // (One of the other modes takes more bots than stand in the lobby for Game Settings: the
+        // rest walk in now, as the match is made.)
+        reconcileGroup(id, settings, if (chosen?.mode != null) count else GameSetupService.lobbyBots(host, settings))
         // (On Random players the lobby holds more than the match takes: who is in it is as much a matter of chance as how many.)
         val available = botsIn(id).let { if (settings.playersRandom) it.shuffled() else it }
         val selected = settings.wantedBotNames.mapNotNull { name -> available.find { BotManager.displayNameOf(it).equals(name, true) } }

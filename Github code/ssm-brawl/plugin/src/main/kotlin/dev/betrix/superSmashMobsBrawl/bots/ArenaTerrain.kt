@@ -600,6 +600,18 @@ class ArenaTerrain(private val world: World, private val voidY: Int, private val
         fun watery(type: Material): Boolean = type in LIQUIDS
         private val HAZARDS = LIQUIDS + setOf(Material.FIRE, Material.SOUL_FIRE,
             Material.CACTUS, Material.MAGMA_BLOCK, Material.POWDER_SNOW, Material.SWEET_BERRY_BUSH)
+
+        /**
+         * Worlds whose water is somewhere to wade and swim: the maps of the other modes
+         * (Domination, Skywars, Survival Games), which have rivers and lakes across them and no
+         * rule that water ends a life. Lava is as deadly there as anywhere.
+         */
+        private val wadeWorlds = HashSet<java.util.UUID>()
+        private val WET = LIQUIDS - Material.LAVA
+        fun wade(world: World) { wadeWorlds.removeIf { org.bukkit.Bukkit.getWorld(it) == null }; wadeWorlds += world.uid }
+        fun wades(world: World): Boolean = world.uid in wadeWorlds
+        /** Is [type] water (or lava) to keep out of in [world]? In a world to wade in, only lava is. */
+        fun watery(world: World, type: Material): Boolean = if (world.uid in wadeWorlds) type == Material.LAVA else type in LIQUIDS
         /** From this far across, a jump needs the air jump, which lifts the fighter this much over the take-off. */
         private const val AIR_JUMP_FROM = 4.5
         private const val AIR_JUMP_LIFT = 3.6
@@ -653,12 +665,17 @@ class ArenaTerrain(private val world: World, private val voidY: Int, private val
 
         /** What each kind of block is to walk into. A block's shape depends only on its kind and state. */
         private val kinds = HashMap<BlockData, Shape>()
-        private fun kindOf(block: Block): Shape = kinds.getOrPut(block.blockData) {
-            val boxes = block.collisionShape.boundingBoxes
-            // (Water with something in it that does not hold a fighter up, such as coral, is still water.)
-            val hazard = block.type in HAZARDS ||
-                (boxes.isEmpty() && (block.blockData as? org.bukkit.block.data.Waterlogged)?.isWaterlogged == true)
-            if (!hazard && boxes.isEmpty()) OPEN else Shape(hazard, boxes.toTypedArray())
+        /** The same for a world to wade in ([wadeWorlds]): water there is nothing to bump into and nothing to fear. */
+        private val wadingKinds = HashMap<BlockData, Shape>()
+        private fun kindOf(block: Block): Shape {
+            val wading = wadeWorlds.isNotEmpty() && block.world.uid in wadeWorlds
+            return (if (wading) wadingKinds else kinds).getOrPut(block.blockData) {
+                val boxes = block.collisionShape.boundingBoxes
+                // (Water with something in it that does not hold a fighter up, such as coral, is still water.)
+                val hazard = if (wading) block.type in HAZARDS && block.type !in WET else block.type in HAZARDS ||
+                    (boxes.isEmpty() && (block.blockData as? org.bukkit.block.data.Waterlogged)?.isWaterlogged == true)
+                if (!hazard && boxes.isEmpty()) OPEN else Shape(hazard, boxes.toTypedArray())
+            }
         }
     }
 }

@@ -129,7 +129,8 @@ class DefaultTeleportationManager(private val minigame: BrawlMinigame) :
             if (player.isOnline && !minigame.connectionManager.isDisconnected(player)) {
                 val index = everyone.indexOfFirst { it.uniqueId == player.uniqueId }
                 val spawnPoint = allSpawns.getOrNull(index) ?: allSpawns.random()
-                player.player?.teleport(world.world.location(spawnPoint))
+                // (One of the other modes may have a place of its own for them: their team's base.)
+                player.player?.let { p -> p.teleport(minigame.modeGame?.spawnFor(p, false) ?: world.world.location(spawnPoint)) }
 
                 // Clear offhand to remove shield mechanics (1.8 feel)
                 try {
@@ -156,6 +157,7 @@ class DefaultTeleportationManager(private val minigame: BrawlMinigame) :
         val world = minigame.worldManager.getWorld() ?: return
         if (player.isOnline && !minigame.connectionManager.isDisconnected(player)) {
             val bukkitPlayer = player.player ?: return
+            minigame.modeGame?.spawnFor(bukkitPlayer, true)?.let { bukkitPlayer.teleport(it); return }
             val activePlayers =
                 minigame
                     .allPlayers()
@@ -207,6 +209,12 @@ class DefaultKitHandler(private val minigame: BrawlMinigame) : IKitHandler, Koin
 
     override fun removeKitFromPlayer(player: OfflinePlayer) {
         kitService.unassignKit(player)
+    }
+
+    /** [player] may change kit during this match (Domination's villager): the next kit they are given is the one they have picked by then. */
+    fun forget(player: OfflinePlayer) {
+        initialPlayerKits.remove(player.uniqueId)
+        initialChoices.remove(player.uniqueId)
     }
 }
 
@@ -335,6 +343,22 @@ class BrawlMinigame(val minigameDef: MinigameDef, val teams: List<MinigameTeam>,
 
     fun sideOf(player: OfflinePlayer): TeamSide? = sides[player.uniqueId]
 
+    /** Which of the other modes this match is (Domination, Skywars, Survival Games), or null for Super Smash Mobs itself. */
+    val mode: dev.betrix.superSmashMobsBrawl.services.OtherMode? get() = settings.mode
+
+    /** That mode's rules, where the match asks for them. */
+    val modeGame: ModeGame? by lazy { ModeGame.of(this) }
+
+    /**
+     * The lives [player] has left, as chat and tactics should take them. In Domination a death
+     * costs nothing while the team has health: that is not "one life left", whatever is counted
+     * underneath, but as good as all of them.
+     */
+    fun livesFor(player: OfflinePlayer): Int? {
+        val stocks = teamManager.findTeamOf(player)?.metadata?.get("stocks") as? Int ?: return null
+        return if (stocks > 0 && player.player?.let { modeGame?.keepsLife(it) } == true) maxOf(stocks, 4) else stocks
+    }
+
     /** One fighter and nobody to fight: nothing is won or lost, and it lasts until the player leaves. */
     val sandbox: Boolean
         get() = minigameDef.id == "super_smash_mobs" && allPlayers().size <= 1
@@ -368,6 +392,8 @@ class BrawlMinigame(val minigameDef: MinigameDef, val teams: List<MinigameTeam>,
         objectiveManager.setup()
         environmentProtectionManager.setup()
         scoreboardManager.setup()
+        // One of the other modes: its border, its beacons, its villagers, before anybody is sent in.
+        modeGame?.setup()
 
         // Setup kit switching event handling
         setupKitSwitchingEvents()
@@ -416,6 +442,8 @@ class BrawlMinigame(val minigameDef: MinigameDef, val teams: List<MinigameTeam>,
                     kitHandler.assignKitToPlayer(player)
                     return@event
                 }
+                // (Domination: the kit picked at a base's villager.)
+                if (modeGame?.kitPicked(player) == true) return@event
                 when (minigameDef.kitSwitchingMode) {
                     KitSwitchingMode.IMMEDIATE -> {
                         if (shouldSwitchImmediately && !respawnManager.isRespawning(player)) {
@@ -447,6 +475,7 @@ class BrawlMinigame(val minigameDef: MinigameDef, val teams: List<MinigameTeam>,
                 }
             }
             dev.betrix.superSmashMobsBrawl.services.BotConversationService.started(this)
+            modeGame?.begin()
             gameStartTime = kotlin.time.TimeSource.Monotonic.markNow()
             allPlayers().filter { !connectionManager.isDisconnected(it) }.mapNotNull { it.player }.forEach {
                 dev.betrix.superSmashMobsBrawl.services.KitService.getKitForPlayer(it)?.startPassives()
@@ -548,6 +577,7 @@ class BrawlMinigame(val minigameDef: MinigameDef, val teams: List<MinigameTeam>,
         TeamRoster.leave(sides.keys)
         dev.betrix.superSmashMobsBrawl.services.BotConversationService.close(this)
         dev.betrix.superSmashMobsBrawl.items.ItemService.close(this)
+        runCatching { modeGame?.teardown() }
         super.teardown()
         introManager.teardown()
         (hazardManager as? Manageable)?.teardown()

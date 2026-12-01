@@ -27,6 +27,20 @@ class DefaultWorldManager(private val minigame: BrawlMinigame) :
     private var brawlWorld: BrawlGameWorld? = null
 
     override suspend fun loadWorld(gameId: String): Result<BrawlGameWorld, Exception> {
+        // One of the other modes plays on its own maps, as they were built: the one picked in
+        // Other Gamemodes, or any of them that has a place to start for everybody.
+        minigame.mode?.let { mode ->
+            val maps = dataService.getModeMaps(mode.id)
+            val map = minigame.settings.modeMap?.let { id -> maps.firstOrNull { it.id == id } }
+                ?: maps.filter { it.spawnPoints.size >= minigame.allPlayers().size }.randomOrNull()
+                ?: maps.randomOrNull()
+                ?: return Err(RuntimeException("${mode.label} has no maps installed."))
+            return try {
+                worldService.copyAndLoadWorld(map, gameId).map { it as BrawlGameWorld }.also { result -> result.map { loaded -> brawlWorld = loaded } }
+            } catch (e: Exception) {
+                Err(e)
+            }
+        }
         val validMaps =
             dataService.getAllGameMaps().filter { map ->
                 minigame.minigameDef.mapWhitelist?.let { whitelist ->

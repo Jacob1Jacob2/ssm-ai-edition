@@ -1,0 +1,234 @@
+package dev.betrix.superSmashMobsBrawl.services
+
+import dev.betrix.superSmashMobsBrawl.SuperSmashMobsBrawl
+import dev.betrix.superSmashMobsBrawl.gui.BrawlGui.Companion.openInventory
+import dev.betrix.superSmashMobsBrawl.gui.brawlGui
+import dev.betrix.superSmashMobsBrawl.models.brawlData.GameMapDef
+import io.papermc.paper.datacomponent.DataComponentTypes
+import java.io.File
+import java.util.Properties
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
+import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
+
+/**
+ * The Other Gamemodes menu, opened from Game Settings: SSM Domination, Skywars and Survival Games.
+ *
+ * It is laid out as the user drew it (a "Large Chest" of 2026-11-30): a row a mode, the mode's own
+ * item in the second slot, an eye of ender for "any map" in the fourth and its five maps after
+ * that; a redstone block to go back and an emerald block to play. Everything picked in Game
+ * Settings goes for these too, except the number of players, which is each mode's own.
+ *
+ * What a player picked here (the mode, and a map for each mode) is kept apart from their game
+ * setup, in other-gamemodes.properties.
+ */
+object OtherGamemodes : KoinComponent {
+    private val plugin: SuperSmashMobsBrawl by inject()
+    private val dataService: DataService by inject()
+
+    /** A player's choices: the mode last picked, and for each mode a map of it, or null for any. */
+    data class Choice(var mode: OtherMode = OtherMode.DOMINATION, val maps: MutableMap<OtherMode, String> = mutableMapOf())
+
+    private val choices = ConcurrentHashMap<UUID, Choice>()
+    private var file: File? = null
+
+    /** Kept out of the public backup (see .gitignore). */
+    const val FILE = "other-gamemodes.properties"
+
+    fun choiceOf(player: UUID): Choice = choices.getOrPut(player) { Choice() }
+
+    fun setup(folder: File) {
+        val saved = File(folder, FILE)
+        file = saved
+        choices.clear()
+        if (!saved.exists()) return
+        val props = Properties()
+        saved.inputStream().use { props.load(it) }
+        for (name in props.stringPropertyNames()) {
+            val id = runCatching { UUID.fromString(name) }.getOrNull() ?: continue
+            choices[id] = restore(props.getProperty(name))
+        }
+    }
+
+    /** "dom,dom=dom_civilization,sg=sg_fallout": the mode, then the maps picked (a mode left on "any" is not listed). */
+    fun store(choice: Choice): String =
+        (listOf(choice.mode.id) + choice.maps.entries.sortedBy { it.key.ordinal }.map { "${it.key.id}=${it.value}" }).joinToString(",")
+
+    fun restore(saved: String): Choice {
+        val parts = saved.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val choice = Choice(OtherMode.of(parts.firstOrNull()) ?: OtherMode.DOMINATION)
+        for (part in parts.drop(1)) {
+            val mode = OtherMode.of(part.substringBefore('=')) ?: continue
+            part.substringAfter('=', "").takeIf { it.isNotBlank() }?.let { choice.maps[mode] = it }
+        }
+        return choice
+    }
+
+    private fun save() {
+        val target = file ?: return
+        val props = Properties()
+        choices.forEach { (id, choice) -> props.setProperty(id.toString(), store(choice)) }
+        target.parentFile?.mkdirs()
+        target.outputStream().use { props.store(it, "SSM AI Edition - what each player picked in Other Gamemodes") }
+    }
+
+    // ------------------------------------------------------------------ the menu
+
+    /** The row of the menu each mode has (the first slot of it), top to bottom. */
+    fun rowOf(mode: OtherMode): Int = mode.ordinal * 18
+    const val MODE_COLUMN = 1
+    const val RANDOM_COLUMN = 3
+    const val FIRST_MAP_COLUMN = 4
+    const val MAPS_A_ROW = 5
+    const val BACK_SLOT = 45
+    const val PLAY_SLOT = 47
+
+    /**
+     * The maps a mode is to have and the block each is shown as, in the order of the user's
+     * picture, for as long as a map is not installed yet: its block is there, dark.
+     */
+    private val PLANNED: Map<OtherMode, List<Pair<String, Material>>> = mapOf(
+        OtherMode.DOMINATION to listOf("Civilization" to Material.TERRACOTTA, "Gulley Revamp" to Material.GRASS_BLOCK, "Old Village" to Material.MYCELIUM,
+            "Pyramid Remastered" to Material.SANDSTONE, "Twin Peaks Extreme" to Material.SNOW_BLOCK),
+        OtherMode.SKYWARS to listOf("Aztec" to Material.POLISHED_ANDESITE, "Domes" to Material.QUARTZ_BLOCK, "Refuge" to Material.DARK_PRISMARINE,
+            "Roots" to Material.COBBLESTONE, "Spire" to Material.STONE_BRICKS),
+        OtherMode.SURVIVAL_GAMES to listOf("Aztec Islands" to Material.LAVA, "Fallout" to Material.SMOOTH_STONE, "Riverton Castle" to Material.BRICKS,
+            "Shattered Kingdom" to Material.OAK_PLANKS, "Tropia" to Material.NOTE_BLOCK),
+    )
+
+    private fun plain(text: String, color: NamedTextColor) = Component.text(text, color).decoration(TextDecoration.ITALIC, false)
+
+    private fun item(material: Material, name: String, color: NamedTextColor, lore: List<Component>, selected: Boolean = false): ItemStack {
+        // Lava has no item form: a magma block, drawn as lava by the resource pack (as in Choose Map).
+        val lava = material == Material.LAVA
+        return ItemStack.of(if (lava) Material.MAGMA_BLOCK else material.takeIf { it.isItem } ?: Material.PAPER).apply {
+            editMeta {
+                it.displayName(plain(name, color))
+                it.lore(lore)
+                it.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ATTRIBUTES)
+            }
+            if (lava) setData(DataComponentTypes.ITEM_MODEL, ResourcePackService.LAVA_BLOCK_MODEL)
+            setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, selected)
+        }
+    }
+
+    private fun gray(text: String) = plain(text, NamedTextColor.GRAY)
+
+    /** The block a map is shown as: the `icon:` of its "map info.txt", a block's name in words or as the game spells it. */
+    fun iconOf(map: GameMapDef): Material =
+        map.icon?.trim()?.uppercase()?.replace(' ', '_')?.let { Material.matchMaterial(it) } ?: Material.PAPER
+
+    fun mapsOf(mode: OtherMode): List<GameMapDef> = dataService.getModeMaps(mode.id).take(MAPS_A_ROW)
+
+    /** The map of [mode] this player has picked, if it is still one of the mode's maps; null is "any map". */
+    fun pickedMap(player: UUID, mode: OtherMode): GameMapDef? =
+        choiceOf(player).maps[mode]?.let { id -> mapsOf(mode).firstOrNull { it.id == id } }
+
+    fun openMenu(player: Player) {
+        val choice = choiceOf(player.uniqueId)
+        // A mode with no map installed cannot be the one picked.
+        if (mapsOf(choice.mode).isEmpty()) OtherMode.entries.firstOrNull { mapsOf(it).isNotEmpty() }?.let { choice.mode = it }
+        val gui = brawlGui(Component.text("Other Gamemodes"), 54, selectionEffects = true) {
+            onClick { isCancelled = true }
+            for (slot in 0 until 54) set(slot, item(Material.GRAY_STAINED_GLASS_PANE, "", NamedTextColor.GRAY, emptyList()))
+            for (mode in OtherMode.entries) {
+                val row = rowOf(mode)
+                val maps = mapsOf(mode)
+                val current = choice.mode == mode
+                val picked = pickedMap(player.uniqueId, mode)
+                if (maps.isEmpty()) {
+                    // Not installed yet: the row is there as it will be, dark.
+                    set(row + MODE_COLUMN, MenuIcons.dark(item(mode.icon, mode.label, NamedTextColor.DARK_GRAY, listOf(gray("Coming soon"))))) { unavailable(player) }
+                    set(row + RANDOM_COLUMN, MenuIcons.dark(randomItem("Random Map", NamedTextColor.DARK_GRAY, listOf(gray("Coming soon")), false))) { unavailable(player) }
+                    PLANNED.getValue(mode).forEachIndexed { index, (name, block) ->
+                        set(row + FIRST_MAP_COLUMN + index, MenuIcons.dark(item(block, name, NamedTextColor.DARK_GRAY, listOf(gray("Coming soon"))))) { unavailable(player) }
+                    }
+                    continue
+                }
+                set(row + MODE_COLUMN, item(mode.icon, mode.label, NamedTextColor.AQUA,
+                    mode.about.map(::gray) + footer(current, "Selected", "Click to select"), current)) { pick(player, mode, choice.maps[mode]) }
+                set(row + RANDOM_COLUMN, randomItem("Random Map", NamedTextColor.LIGHT_PURPLE,
+                    listOf(gray("Any ${mode.label} map")) + footer(current && picked == null, "Chosen", "Click to choose"), current && picked == null)) { pick(player, mode, null) }
+                maps.forEachIndexed { index, map ->
+                    val mine = current && picked?.id == map.id
+                    set(row + FIRST_MAP_COLUMN + index, item(iconOf(map), map.displayName ?: map.id, NamedTextColor.GOLD,
+                        picture(player, map) + footer(mine, "Chosen", "Click to choose"), mine)) { pick(player, mode, map.id) }
+                }
+            }
+            set(BACK_SLOT, item(Material.REDSTONE_BLOCK, "Back", NamedTextColor.RED, listOf(gray("Back to Game Settings")))) { GameSetupService.openMenu(player) }
+            val mode = choice.mode
+            val playable = mapsOf(mode).isNotEmpty()
+            if (playable) set(PLAY_SLOT, item(Material.EMERALD_BLOCK, "Play", NamedTextColor.GREEN, listOf(
+                gray("${mode.label}: ${pickedMap(player.uniqueId, mode)?.let { it.displayName ?: it.id } ?: "random map"}"),
+                gray("${mode.players} players, your Game Settings")))) {
+                player.closeInventory()
+                start(player)
+            } else set(PLAY_SLOT, MenuIcons.dark(item(Material.EMERALD_BLOCK, "Play", NamedTextColor.DARK_GRAY, listOf(gray("No maps installed"))))) { unavailable(player) }
+        }
+        player.openInventory(gui)
+    }
+
+    private fun footer(on: Boolean, yes: String, no: String): List<Component> =
+        listOf(Component.empty(), if (on) plain(yes, NamedTextColor.GREEN) else plain(no, NamedTextColor.AQUA))
+
+    private fun randomItem(name: String, color: NamedTextColor, lore: List<Component>, selected: Boolean) =
+        item(Material.ENDER_EYE, name, color, lore, selected).apply { setData(DataComponentTypes.ITEM_MODEL, ResourcePackService.GREEN_EYE_MODEL) }
+
+    /** The map's picture, drawn by the resource pack's font, for a player who has the pack (as in Choose Map). */
+    private fun picture(player: Player, map: GameMapDef): List<Component> {
+        val glyph = ResourcePackService.glyphFor(map.id)?.takeIf { ResourcePackService.hasPack(player) } ?: return emptyList()
+        return listOf(Component.text(glyph).font(ResourcePackService.MAP_FONT).color(NamedTextColor.WHITE).shadowColor(ShadowColor.none())
+            .decoration(TextDecoration.ITALIC, false)) + List(ResourcePackService.PICTURE_BLANK_LINES) { Component.empty() }
+    }
+
+    private fun unavailable(player: Player) = player.playSound(player.location, Sound.BLOCK_NOTE_BLOCK_BASS, 0.4f, 0.7f)
+
+    /** Picks a mode and, for it, a map ([map] null is "any"). */
+    fun pick(player: Player, mode: OtherMode, map: String?) {
+        val choice = choiceOf(player.uniqueId)
+        choice.mode = mode
+        if (map == null) choice.maps.remove(mode) else choice.maps[mode] = map
+        save()
+        player.playSound(player.location, Sound.UI_BUTTON_CLICK, 0.6f, 1.2f)
+        openMenu(player)
+    }
+
+    // ------------------------------------------------------------------ starting
+
+    /**
+     * The setup a match of [mode] is played with: everything [base] has from Game Settings, with
+     * the mode's own number of players, its own map, and what the mode fixes (two teams in
+     * Domination, one life in the other two). The map modifiers stay off: these maps are played as
+     * built (the user, 2026-11-30: "Off for now").
+     */
+    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?): GameSetupService.Setup = base.copy().apply {
+        this.mode = mode
+        modeMap = map
+        playersRandom = false
+        players = mode.players
+        if (mode.oneLife) lives = 1
+        if (mode.alwaysTeams) matchMode = MatchMode.TEAMS
+        reverseMap = false; reverseRandom = false
+        reflectMode = ReflectMode.OFF
+        mapScale = MapScale.NORMAL
+    }
+
+    fun start(player: Player) {
+        val choice = choiceOf(player.uniqueId)
+        val mode = choice.mode
+        if (mapsOf(mode).isEmpty()) {
+            player.sendMessage(plain("${mode.label} has no maps installed yet.", NamedTextColor.YELLOW))
+            return
+        }
+        GameSetupService.startGame(player, setupFor(GameSetupService.setupOf(player), mode, pickedMap(player.uniqueId, mode)?.id))
+    }
+}

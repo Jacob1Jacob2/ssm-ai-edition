@@ -1,0 +1,174 @@
+package dev.betrix.superSmashMobsBrawl.minigames
+
+import kotlin.math.hypot
+import kotlin.math.max
+
+/**
+ * The numbers and the arithmetic of SSM Domination, apart from the game itself so that they can
+ * be tried without a server.
+ *
+ * Two teams of ten have [TEAM_HEALTH] each. A beacon belongs to whoever has turned every block of
+ * its platform their colour, and every beacon a team holds takes [DRAIN_PER_BEACON] health a second
+ * off the other team. A team at nothing no longer comes back from its deaths.
+ */
+object DominationRules {
+    const val TEAM_HEALTH = 20_000.0
+
+    /** Health a second one held beacon takes off the other team: three held empty a team in about 18 minutes, all five in 11. */
+    const val DRAIN_PER_BEACON = 6.0
+
+    /** Seconds one fighter alone takes to turn a neutral platform their colour. */
+    const val CAPTURE_SECONDS = 8.0
+
+    /** Blocks a second a platform nobody stands on goes back by: to its owner's colour, or to white if it has none. */
+    const val SETTLE_RATE = 1.0
+
+    /** Seconds from a death to being back at the base. */
+    const val RESPAWN_SECONDS = 6
+
+    /** How much faster [count] fighters of one side turn a platform than one alone: half as fast again for two, twice for three or more. */
+    fun speed(count: Int): Double = when { count <= 0 -> 0.0; count == 1 -> 1.0; count == 2 -> 1.5; else -> 2.0 }
+
+    /**
+     * One beacon's platform: [cells] is the colour of each of its blocks, in the order they are
+     * turned (the block over the beacon last, so the beam is the last thing to take a colour and
+     * the first to lose it).
+     *
+     * Standing on it alone, a side first turns the other side's blocks white, one by one, and then
+     * the white ones its own. It is the other side's until the last of their blocks is gone, and
+     * this side's from the moment every block is theirs. With both sides on it nothing moves.
+     */
+    class Point(val size: Int) {
+        val cells = arrayOfNulls<TeamSide>(size)
+        var owner: TeamSide? = null
+            private set
+        /** Both sides were standing on it at the last step. */
+        var contested = false
+            private set
+        /** The side that was turning it at the last step, if one was. */
+        var taking: TeamSide? = null
+            private set
+        private var carry = 0.0
+
+        fun held(side: TeamSide): Int = cells.count { it == side }
+
+        /** How much of it is [side]'s colour, 0 to 1. */
+        fun share(side: TeamSide): Double = if (size == 0) 0.0 else held(side).toDouble() / size
+
+        /**
+         * [seconds] go by with [blueOn] and [redOn] fighters standing on it. Returns the blocks
+         * that changed colour (indexes into [cells]), in the order they did.
+         */
+        fun step(blueOn: Int, redOn: Int, seconds: Double): List<Int> {
+            contested = blueOn > 0 && redOn > 0
+            taking = null
+            if (contested) return emptyList()
+            val side = if (blueOn > 0) TeamSide.BLUE else if (redOn > 0) TeamSide.RED else null
+            // (Nothing for its owner to do on a platform that is all theirs, and nothing to settle on a white one.)
+            if (side != null && cells.all { it == side }) { carry = 0.0; return emptyList() }
+            if (side == null && (owner?.let { o -> cells.all { it == o } } ?: cells.all { it == null })) { carry = 0.0; return emptyList() }
+            if (side != null && side != owner) taking = side
+            carry += seconds * if (side != null) size / CAPTURE_SECONDS * speed(max(blueOn, redOn)) else SETTLE_RATE
+            val changed = ArrayList<Int>()
+            while (carry >= 1.0) {
+                carry -= 1.0
+                val i = if (side != null) advance(side) else settle()
+                if (i < 0) { carry = 0.0; break }
+                changed += i
+            }
+            return changed
+        }
+
+        private fun advance(side: TeamSide): Int {
+            val theirs = cells.indexOfLast { it == side.other }
+            if (theirs >= 0) {
+                cells[theirs] = null
+                if (owner == side.other && cells.none { it == side.other }) owner = null
+                return theirs
+            }
+            val free = cells.indexOfFirst { it == null }
+            if (free < 0) return -1
+            cells[free] = side
+            if (cells.all { it == side }) owner = side
+            return free
+        }
+
+        private fun settle(): Int {
+            val o = owner
+            if (o != null) return cells.indexOfFirst { it == null }.also { if (it >= 0) cells[it] = o }
+            return cells.indexOfLast { it != null }.also { if (it >= 0) cells[it] = null }
+        }
+    }
+
+    /** What [beacons] beacons held take off the other team in [seconds]. */
+    fun drain(beacons: Int, seconds: Double): Double = DRAIN_PER_BEACON * beacons * seconds
+
+    /**
+     * How much more often an item turns up at a team's base the further that team is behind: even
+     * when the two are level, and five to one when it has nothing left and the other team everything.
+     */
+    fun itemWeight(own: Double, other: Double): Double = 1.0 + 4.0 * (max(0.0, other - own) / TEAM_HEALTH).coerceAtMost(1.0)
+
+    /** The chance, 0 to 1, that the next item is for the base of a team with [own] health against [other]. */
+    fun itemChance(own: Double, other: Double): Double = itemWeight(own, other).let { it / (it + itemWeight(other, own)) }
+
+    // ------------------------------------------------------------------ what a team's bots do
+
+    /** A fighter of the side being planned for: where it is, and the beacon it was last sent to. */
+    data class Mover(val id: Any, val x: Double, val z: Double, val job: Int? = null, val bot: Boolean = true)
+
+    /** A beacon as the side being planned for sees it. */
+    data class Spot(val x: Double, val z: Double, val owner: TeamSide?, val foesNear: Int)
+
+    /** How many of the side a beacon is worth sending: two to take one, more where it is defended, nobody to one that is theirs and quiet. */
+    fun wanted(spot: Spot, side: TeamSide): Int = when {
+        spot.owner == side -> if (spot.foesNear > 0) spot.foesNear + 1 else 0
+        spot.owner == null -> 2 + spot.foesNear.coerceAtMost(2)
+        else -> 3 + spot.foesNear.coerceAtMost(2)
+    }
+
+    /**
+     * Which beacon each bot of [side] goes to. Beacons that are not theirs get two or three each,
+     * the nearest fighters first; a beacon of theirs gets somebody back when the other side turns up
+     * at it; whoever is left over goes along with the others rather than stand about. A fighter on
+     * its way somewhere stays on it unless another beacon is a good deal better (no running back
+     * and forth between two). A player counts towards a beacon they are near, and is sent nowhere.
+     */
+    fun assign(movers: List<Mover>, spots: List<Spot>, side: TeamSide): Map<Any, Int> {
+        if (spots.isEmpty()) return emptyMap()
+        val want = spots.map { wanted(it, side) }
+        val sent = IntArray(spots.size)
+        fun far(m: Mover, i: Int) = hypot(spots[i].x - m.x, spots[i].z - m.z)
+        // A player is where they are: the beacon they are standing at has them already.
+        for (m in movers.filter { !it.bot }) spots.indices.minByOrNull { far(m, it) }?.takeIf { far(m, it) < 12.0 }?.let { sent[it]++ }
+        val jobs = HashMap<Any, Int>()
+        val waiting = movers.filter { it.bot }.toMutableList()
+        while (waiting.isNotEmpty()) {
+            // The fighter and beacon that are the best match of all that are left, so the nearest get the nearest.
+            var best: Mover? = null
+            var bestSpot = -1
+            var bestCost = Double.MAX_VALUE
+            for (m in waiting) for (i in spots.indices) {
+                val over = sent[i] - want[i] + 1
+                // (A beacon nobody is wanted at is the last place to go: only once the others have more than enough.)
+                val cost = far(m, i) + (if (over > 0) CROWD * over else 0.0) + (if (want[i] == 0) IDLE else 0.0) - (if (m.job == i) STICK else 0.0)
+                if (cost < bestCost) { bestCost = cost; best = m; bestSpot = i }
+            }
+            val mover = best ?: break
+            jobs[mover.id] = bestSpot
+            sent[bestSpot]++
+            waiting.remove(mover)
+        }
+        return jobs
+    }
+
+    /** Blocks of walking one fighter too many at a beacon is worth. */
+    private const val CROWD = 40.0
+    /** ... and what standing at a beacon that is theirs and quiet is worth, on top of that. */
+    private const val IDLE = 120.0
+    /** Blocks of walking a fighter would rather not turn round for. */
+    private const val STICK = 12.0
+
+    /** "20,000": a team's health as the sidebar has it. */
+    fun healthText(health: Double): String = "%,d".format(java.util.Locale.US, kotlin.math.ceil(health.coerceAtLeast(0.0)).toInt())
+}

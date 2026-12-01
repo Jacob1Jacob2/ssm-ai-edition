@@ -207,7 +207,10 @@ object CombatLogService : KoinComponent {
                 }
                 victim.sendMessage(t("You have died!", NamedTextColor.RED, bold = true))
                 val lives = game.teamManager.findTeamOf(victim)?.metadata?.get("stocks") as? Int
-                if (lives != null) {
+                // (Domination has no lives to count: the team's health says whether there is a way back.)
+                if (game.mode == OtherMode.DOMINATION) {
+                    victim.sendMessage(t(if ((lives ?: 0) > 0) "You will respawn at your base." else "Your team is out of health: no more respawns!", NamedTextColor.RED, bold = true))
+                } else if (lives != null) {
                     victim.sendMessage(
                         t(
                             when {

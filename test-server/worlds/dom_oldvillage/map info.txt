@@ -1,0 +1,5 @@
+name: Old Village
+size: large
+new map: yes
+icon: mycelium
+mode: dom

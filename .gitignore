@@ -12,6 +12,12 @@
 session.lock
 level.dat_old
 
+# ---- the 15 maps of the new modes as they were downloaded, 750 MB. The owner chose (2026-11-30) to back up
+#      only the playable copies made from them, which are in /test-server/worlds (dom_*, sw_*, sg_*).
+/ssm domination maps/
+/ssm skywars maps/
+/ssm survival games maps/
+
 # ---- other people's projects, kept locally for reference only
 /Github code/Ares-main/
 /Github code/FeatherDisguise-master/
@@ -48,6 +54,8 @@ advancements/
 /test-server/plugins/super-smash-mobs-brawl/auto-l.properties
 /test-server/plugins/super-smash-mobs-brawl/bot-memory.properties
 /test-server/plugins/super-smash-mobs-brawl/misc-settings.properties
+# the mode and maps each player picked in Other Gamemodes
+/test-server/plugins/super-smash-mobs-brawl/other-gamemodes.properties
 # where the local chat model and its runner are on this PC, and what the runner printed
 /test-server/plugins/super-smash-mobs-brawl/chat-model.properties
 /test-server/plugins/super-smash-mobs-brawl/chat-model.log

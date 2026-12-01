@@ -42,6 +42,9 @@ class SuperSmashMobsBrawl : SuspendingJavaPlugin(), KoinComponent {
         WorldService.deleteStaleWorlds(server.worldContainer.toPath()) { logger.info(it) }
     }
 
+    /** Room for a full match of bots (24) and for people besides. */
+    private val MIN_PLAYER_LIMIT = 100
+
     override suspend fun onEnableAsync() {
         twilight = twilight(this)
 
@@ -95,6 +98,13 @@ class SuperSmashMobsBrawl : SuspendingJavaPlugin(), KoinComponent {
         runCatching { dev.betrix.superSmashMobsBrawl.services.AutoL.setup(dataFolder) }.onFailure { logger.warning("Auto L choices not loaded: ${it.message}") }
         runCatching { dev.betrix.superSmashMobsBrawl.bots.BotMemory.shared.setup(dataFolder) }.onFailure { logger.warning("What the bots remember not loaded: ${it.message}") }
         runCatching { dev.betrix.superSmashMobsBrawl.services.MiscSettings.setup(dataFolder) }.onFailure { logger.warning("Misc settings not loaded: ${it.message}") }
+        runCatching { dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.setup(dataFolder) }.onFailure { logger.warning("Other Gamemodes choices not loaded: ${it.message}") }
+        // A bot is a player to the server, and a match of Survival Games is 24 of them: with the
+        // server's own limit (20 as it came) a friend would be told it is full while one is on.
+        if (server.maxPlayers < MIN_PLAYER_LIMIT) {
+            logger.info("Player limit raised from ${server.maxPlayers} to $MIN_PLAYER_LIMIT while the server runs: bots count as players")
+            server.maxPlayers = MIN_PLAYER_LIMIT
+        }
         runCatching { dev.betrix.superSmashMobsBrawl.services.ChatModelService.setup(dataFolder, logger) }.onFailure { logger.warning("Chat model not started: ${it.message}") }
         dev.betrix.superSmashMobsBrawl.services.LobbyEdits.setup(dataFolder)
         ScoreboardService.setup()

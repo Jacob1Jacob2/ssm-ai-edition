@@ -46,6 +46,15 @@ data class GameMapDef(
      * (MapTransform.key: "rev", "left+small" ...). Empty for the map as it was built.
      */
     val layout: String = "",
+    // --- The other modes (services/ModeMaps reads these from the map's "mode data.txt") ---
+    /** Which of the other modes this map is for ("dom", "sw", "sg"); empty for a Super Smash Mobs arena. */
+    val mode: String = "",
+    /** Domination: the beacons to capture (the beacon block itself; its platform is one above). */
+    val beacons: List<SpawnPoint> = emptyList(),
+    /** Domination: where a villager stands with whom the kit can be changed. */
+    val kitSpots: List<SpawnPoint> = emptyList(),
+    /** Skywars and Survival Games: every chest of the map (the block). */
+    val chests: List<SpawnPoint> = emptyList(),
 ) : MapDef()
 
 @Serializable

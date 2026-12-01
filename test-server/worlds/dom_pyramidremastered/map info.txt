@@ -1,0 +1,5 @@
+name: Pyramid Remastered
+size: large
+new map: yes
+icon: sandstone
+mode: dom

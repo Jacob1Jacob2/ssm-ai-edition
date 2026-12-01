@@ -305,11 +305,17 @@ object ScoreboardService : KoinComponent {
         listOf(items, smash, difficulty, mode).forEach { all += Line(it, EnergyHud.widthOf(it)) }
         all += Line(text(ClassicSidebar.DIVIDER, NamedTextColor.GREEN).let { if (pack) it.append(Component.text("\uEFFF")) else it },
             EnergyHud.dividerWidth(ClassicSidebar.DIVIDER.length), ResourcePackService.SIDEBAR_DIVIDER_FONT)
-        val heading = text("Players", NamedTextColor.YELLOW, bold = true)
-        all += Line(heading, EnergyHud.widthOf(heading), ResourcePackService.SIDEBAR_HEADING_FONT)
-        if (shape.blanks) all += Line(Component.empty(), 0)
-        for (row in rows) entry(row).let { all += Line(it, EnergyHud.widthOf(it), ResourcePackService.SIDEBAR_PLAYER_FONT) }
-        if (shape.blanks) all += Line(Component.empty(), 0)
+        // One of the other modes may have lines of its own in place of the list of fighters (the
+        // user, 2026-11-30: Domination shows both teams' health and whose each beacon is).
+        val own = game.modeGame?.sidebar(null)
+        if (own != null) own.forEach { all += Line(it, EnergyHud.widthOf(it)) }
+        else {
+            val heading = text("Players", NamedTextColor.YELLOW, bold = true)
+            all += Line(heading, EnergyHud.widthOf(heading), ResourcePackService.SIDEBAR_HEADING_FONT)
+            if (shape.blanks) all += Line(Component.empty(), 0)
+            for (row in rows) entry(row).let { all += Line(it, EnergyHud.widthOf(it), ResourcePackService.SIDEBAR_PLAYER_FONT) }
+            if (shape.blanks) all += Line(Component.empty(), 0)
+        }
         val footer = text(FOOTER, NamedTextColor.GOLD).append(text(" ${game.displayCode}", NamedTextColor.DARK_GRAY))
         all += Line(footer, EnergyHud.widthOf(footer), ResourcePackService.SIDEBAR_FOOTER_FONT)
 

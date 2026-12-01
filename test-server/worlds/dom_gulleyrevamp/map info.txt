@@ -1,0 +1,5 @@
+name: Gulley Revamp
+size: large
+new map: yes
+icon: grass block
+mode: dom

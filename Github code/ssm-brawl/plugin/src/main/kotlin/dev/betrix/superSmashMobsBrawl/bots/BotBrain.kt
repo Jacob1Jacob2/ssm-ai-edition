@@ -417,6 +417,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 nextRouteTick = tick + if(d.smartTargeting) 30 else 50
             } else {
                 nextRouteTick = tick + 10
+                // (For the log: a bot with nothing under it that the routes know has no way planned at all, and walks straight at where it is going.)
+                if (start == null && nms.onGround() && tick - noStartSaidTick > 100) { noStartSaidTick = tick; dbg("no block under it that the routes know: no way can be planned from here${standingOn(here, map)}") }
                 // Nowhere to stand anywhere near them (hanging in the air, far out over the void):
                 // that is as unreachable as it gets, not a reason to stand and wait for a route.
                 if (start != null && goal == null) {
@@ -539,6 +541,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     }
 
     private var nextJumpWarning = 0L
+    private var noStartSaidTick = -1000L
 
     /** Spends a little of the tick's route budget working out the arena's walking graph ahead of need. */
     private fun warmNav(world: org.bukkit.World, map: GameMapDef) {
@@ -548,7 +551,12 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         try {
             checkJumpKind()
             // (A bot that has not been given its kit yet has no jump to work anything out for.)
-            val jumps = mobility().takeIf { it.airborne }?.let { ArenaJumps.of(world, map.voidLevel.toInt(), map, it) }
+            // (Not on a map of one of the other modes. Those are several times the size of an arena
+            // and solid ground from wall to wall: flying every jump of every block of one in the head
+            // was three quarters of all the server did in a Domination match (measured 2026-11-30,
+            // bot-testing\modes-dom-4-stacks.txt), for jumps over gaps such a map does not have.
+            // What the rules of walking, hopping and the air jump give is the whole of the way there.)
+            val jumps = mobility().takeIf { it.airborne && map.mode.isEmpty() }?.let { ArenaJumps.of(world, map.voidLevel.toInt(), map, it) }
             if (jumps != null && !jumps.complete) {
                 val allowance = RouteWorkBudget.jumpSlice(ArenaJumps.unfinished(world))
                 if (allowance > 0) {
@@ -1795,6 +1803,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         rain?.let { if (tickRain(it, map)) return }
         // Two teams: where a player on this bot's side asked it to be comes before its own plan.
         if (obeyTeam(game, t, decide, map)) return
+        // One of the other modes: what the mode itself is about (a beacon to take), unless running or fetching something.
+        if (states.state != CombatState.FLEE && states.state != CombatState.GET_ITEM && states.state != CombatState.GET_CRYSTAL &&
+            playObjective(game, t, map)) return
         when (states.state) {
             // Starving, running away only finishes the job: the one cure is to hit somebody.
             CombatState.FLEE -> if (t == null) wander(map) else if (player.foodLevel > 0) flee(t, decide, map) else fight(t, decide, map)
@@ -2716,6 +2727,52 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         return true
     }
 
+    /**
+     * One of the other modes (Domination): goes where the mode wants this bot, a beacon's platform
+     * to take or to take back, and stands on it. True when this tick's movement was decided here.
+     *
+     * A fight comes first when it is at hand: somebody within a few blocks, or somebody at the
+     * beacon it is going to or standing on (who has to be seen off before the platform turns
+     * anyway). Otherwise it walks there past whoever is further off, as a player going for a
+     * beacon does, instead of running the length of the map after the nearest opponent.
+     */
+    private fun playObjective(game: BrawlMinigame, t: Player?, map: GameMapDef): Boolean {
+        val mode = game.modeGame ?: return false
+        if (tick < objectiveUnreachableUntil) return false
+        val goal = mode.botGoal(player) ?: return false
+        val here = player.location
+        if (goal.at.world != here.world) return false
+        if (t != null) {
+            val foe = whereIs(t)
+            if (foe.distanceSquared(here) < OBJECTIVE_PRESSED * OBJECTIVE_PRESSED) return false
+            if (foe.distanceSquared(goal.at) < OBJECTIVE_GUARD * OBJECTIVE_GUARD && here.distanceSquared(goal.at) < OBJECTIVE_NEAR * OBJECTIVE_NEAR) return false
+        }
+        val gap = hypot(goal.at.x - here.x, goal.at.z - here.z)
+        if (gap <= goal.radius && abs(goal.at.y - here.y) < 1.5) {
+            // On it: stay there, and look about for whoever comes.
+            if (objectiveKey != goal.key) { objectiveKey = goal.key; objectiveSince = tick; objectiveYaw = nms.yRot; dbg("objective: on ${goal.key}") }
+            turnTowards(wrapDegrees(objectiveYaw + SightTactics.sweep(tick - objectiveSince).toFloat()), 0f, d.turnSpeed)
+            setInputs(0f, 0f, false)
+            return true
+        }
+        if (tick - objectiveSaidTick > 100) { objectiveSaidTick = tick; dbg("objective: ${goal.key}, ${"%.0f".format(gap)} blocks to go") }
+        if (objectiveKey == goal.key) objectiveKey = null
+        travel(goal.at, map) {
+            // One search coming up empty may be the moment it was made in: twice running there is no way from here.
+            if (objectiveMissFor != goal.key) { objectiveMissFor = goal.key; objectiveMisses = 0 }
+            if (++objectiveMisses < 2) objectiveUnreachableUntil = tick + 30
+            else { objectiveMisses = 0; objectiveUnreachableUntil = tick + 100; dbg("objective: no way to ${goal.key}"); mode.botCannotReach(player, goal) }
+        }
+        return true
+    }
+    private var objectiveUnreachableUntil = 0L
+    private var objectiveKey: String? = null
+    private var objectiveSince = 0L
+    private var objectiveYaw = 0f
+    private var objectiveSaidTick = -1000L
+    private var objectiveMissFor: String? = null
+    private var objectiveMisses = 0
+
     // ------------------------------------------------------------------ targeting
 
     private fun chooseTarget(game: BrawlMinigame) {
@@ -3350,7 +3407,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             val y = at.blockY - i
             if (y < world.minHeight) return null
             val type = world.getBlockAt(at.blockX, y, at.blockZ).type
-            if (ArenaTerrain.watery(type)) return null
+            if (ArenaTerrain.watery(player.world, type)) return null
             if (type.isSolid) return i
         }
         return null
@@ -3401,7 +3458,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 if (hit != null) {
                     val block = hit.hitBlock ?: return false
                     // Into the side of something is not onto it, and lava is not floor.
-                    if (ArenaTerrain.watery(block.type) || hit.hitBlockFace != BlockFace.UP) return false
+                    if (ArenaTerrain.watery(player.world, block.type) || hit.hitBlockFace != BlockFace.UP) return false
                     // Down: what is left of its speed slides it a little further, and that has to be floor as well.
                     if (hypot(vx, vz) < 0.05) return true
                     val on = hit.hitPosition
@@ -3716,7 +3773,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         return ItemSituation(
             health = player.health / maxHealth(player),
             energy = player.exp.toDouble(),
-            lives = minigameService.getMinigameForPlayer(player)?.teamManager?.findTeamOf(player)?.metadata?.get("stocks") as? Int ?: 4,
+            lives = minigameService.getMinigameForPlayer(player)?.livesFor(player) ?: 4,
             fleeing = states.state == CombatState.FLEE,
             // Coming down over a gap on the way to a planned landing is not a fall: a jetpack
             // or cloud spent there is wasted. It is a fall once no jump is in progress.
@@ -4767,7 +4824,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // Ice only forms in air and thin snow. Solid ground in the line is a floor as it is;
         // anything else (a plant, water) stays what it is and leaves a hole.
         if (type != org.bukkit.Material.AIR && type != org.bukkit.Material.SNOW) {
-            if (!type.isSolid || ArenaTerrain.watery(type)) return null
+            if (!type.isSolid || ArenaTerrain.watery(player.world, type)) return null
             while (top - y <= 3 && world.getBlockAt(x, top, z).type.isSolid) top++
             if (top - y > 3) return null
         }
@@ -6304,8 +6361,10 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private fun liquidOnTheWay(landing: Location, straightUp: Boolean): Boolean {
         val here = player.location
         val world = here.world ?: return false
+        // (Where water is somewhere to wade, only lava is in the way of a jump.)
+        val wading = ArenaTerrain.wades(world)
         fun wet(x: Double, y: Double, z: Double) =
-            world.getBlockAt(kotlin.math.floor(x).toInt(), kotlin.math.floor(y).toInt(), kotlin.math.floor(z).toInt()).isLiquid
+            world.getBlockAt(kotlin.math.floor(x).toInt(), kotlin.math.floor(y).toInt(), kotlin.math.floor(z).toInt()).let { if (wading) it.type == org.bukkit.Material.LAVA else it.isLiquid }
         val dx = landing.x - here.x
         val dz = landing.z - here.z
         val steps = ceil(hypot(dx, dz) * 3).toInt().coerceAtLeast(2)
@@ -6406,7 +6465,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         nms.forwardInput = forward
         nms.strafeInput = strafe
-        nms.jumpInput = jump
+        // In water it is somewhere to wade (the maps of the other modes): held up at the top of it, as a player holds the jump key.
+        nms.jumpInput = jump || (player.isInWater && (forward != 0f || strafe != 0f) && ArenaTerrain.wades(player.world))
         nms.isSprinting = forward > 0.8f && !player.isSneaking && !player.isFlying
     }
 
@@ -6544,7 +6604,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         for (y in (loc.blockY + 3) downTo (loc.blockY - depth)) {
             if (y < world.minHeight) return null
             val type = world.getBlockAt(x, y, z).type
-            if (ArenaTerrain.watery(type)) return null
+            if (ArenaTerrain.watery(player.world, type)) return null
             if (type.isSolid && !world.getBlockAt(x, y + 1, z).type.isSolid && !world.getBlockAt(x, y + 2, z).type.isSolid) {
                 return y
             }
@@ -6561,7 +6621,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             if (y < world.minHeight) return false
             val type = world.getBlockAt(x, y, z).type
             // Lava (or water, with or without weed growing in it) on top of solid ground is not safe ground.
-            if (ArenaTerrain.watery(type)) return false
+            if (ArenaTerrain.watery(player.world, type)) return false
             if (type.isSolid) return true
         }
         return false
@@ -6570,6 +6630,11 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private companion object {
         /** Enough to search a whole arena; the cached graph makes each step cheap. */
         const val ROUTE_LIMIT = 20000
+        /** One of the other modes: an opponent this near is fought before anything the mode wants done. */
+        const val OBJECTIVE_PRESSED = 6.0
+        /** ... and one this near the place it is going to is fought too, once it is itself within [OBJECTIVE_NEAR] of it. */
+        const val OBJECTIVE_GUARD = 9.0
+        const val OBJECTIVE_NEAR = 14.0
         /** Two teams: asked to come to a player, a bot within this many blocks of them is with them. */
         const val TEAM_NEAR = 5.0
         /** ... and further than this it goes back to them even from a fight (unless somebody is right on top of it). */

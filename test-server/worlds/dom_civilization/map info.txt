@@ -1,0 +1,5 @@
+name: Civilization
+size: large
+new map: yes
+icon: terracotta
+mode: dom

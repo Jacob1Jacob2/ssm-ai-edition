@@ -101,7 +101,9 @@ class TeamBasedStocksObjectiveManager(private val minigame: BrawlMinigame) :
             }
 
         // Super Smash Mobs starts with the lives picked in Game Settings (Select Lives).
-        val lives = if (minigame.minigameDef.id == "super_smash_mobs") minigame.settings.lives.coerceIn(1, 8) else stocksAmount
+        // (Domination: one life each, which is not lost while the team has health left; see recordDeath.)
+        val lives = if (minigame.mode == dev.betrix.superSmashMobsBrawl.services.OtherMode.DOMINATION) 1
+            else if (minigame.minigameDef.id == "super_smash_mobs") minigame.settings.lives.coerceIn(1, 8) else stocksAmount
         minigame.teams.forEach { team -> team.metadata["stocks"] = lives }
 
         // Listen for death events to reduce stocks
@@ -117,6 +119,8 @@ class TeamBasedStocksObjectiveManager(private val minigame: BrawlMinigame) :
     override fun recordDeath(player: OfflinePlayer) {
         // The sandbox has no lives to lose and nobody to win it.
         if (minigame.sandbox) return
+        // One of the other modes may say this death costs nothing (Domination, while the team has health).
+        if (player.player?.let { minigame.modeGame?.keepsLife(it) } == true) return
         val team = minigame.teamManager.findTeamOf(player) ?: return
         val currentStocks = team.metadata["stocks"] as? Int ?: return
 

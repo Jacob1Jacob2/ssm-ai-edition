@@ -128,7 +128,9 @@ object WorldService : KoinComponent {
                 // Copy the world folder
                 try {
                     copyWorldFolder(sourceWorldPath, targetWorldPath).getOrThrow()
-                    if (map is GameMapDef) ArenaSanitizer.prepare(targetWorldPath, map)
+                    // (A map of one of the other modes was trimmed when it was made ready, and what stands
+                    // outside its world border is scenery to keep: only its world settings are seen to.)
+                    if (map is GameMapDef) ArenaSanitizer.prepare(targetWorldPath, map.takeIf { it.mode.isEmpty() })
                     if (transform.active && map is GameMapDef) MapResampler.transformCopy(targetWorldPath, map, transform)
                 } catch (error: Exception) {
                     if (Files.exists(targetWorldPath)) deleteWorldFolder(targetWorldPath)

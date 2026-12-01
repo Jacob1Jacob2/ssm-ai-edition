@@ -1,0 +1,5 @@
+name: Twin Peaks Extreme
+size: large
+new map: yes
+icon: snow block
+mode: dom
