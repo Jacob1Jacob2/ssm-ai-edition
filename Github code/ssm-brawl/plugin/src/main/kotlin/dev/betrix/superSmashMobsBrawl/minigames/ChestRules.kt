@@ -128,6 +128,15 @@ object ChestRules {
     fun huntAt(random: Random = Random.Default): Int = random.nextInt(HUNT_FROM, HUNT_TO + 1)
 
     /**
+     * Skywars: the seconds a bot sees to its own island before it builds off it or turns on
+     * anybody, its own number between these two, so that the islands do not all empty in the same
+     * second. About what a player takes over the chests of an island.
+     */
+    const val TRUCE_FROM = 25
+    const val TRUCE_TO = 40
+    fun truce(random: Random = Random.Default): Int = random.nextInt(TRUCE_FROM, TRUCE_TO + 1)
+
+    /**
      * Is ([x], [z]) somewhere a fighter who starts at ([fromX], [fromZ]) would run to from the
      * middle at ([midX], [midZ]): out the way their back is to it, and well clear of the ring.
      */

@@ -82,6 +82,12 @@ object GameSetupService : KoinComponent {
         var mode: OtherMode? = null,
         /** The map of [mode] to play (a folder under worlds/), or null for any of them. */
         var modeMap: String? = null,
+        /**
+         * Skywars and Survival Games: how full the chests are, in the seconds of the Items setting
+         * (0 is nothing in them), as picked in Other Gamemodes; null to go by [items] and
+         * [itemIntervalSeconds], as a test's match does. Not part of what Game Settings saves.
+         */
+        var chestSeconds: Int? = null,
     ) {
         /** How the fighters stand to each other. */
         var matchMode: MatchMode

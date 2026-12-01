@@ -128,6 +128,24 @@ object LootRules {
 
     fun chestItems(items: Boolean, seconds: Int, random: Random = Random.Default): Int = chestRange(items, seconds).random(random)
 
+    /**
+     * Chest Items, the two chest modes' own setting in Other Gamemodes (the user, 2026-12-01, to "give
+     * the two chest modes their own items switch": "start with the first 2"). Until then the chests
+     * were as full as the Items setting of Game Settings said, and with Items off, which is how the
+     * user plays the normal game, they were empty. It is said in the seconds of that setting, so
+     * that a chest is filled by the one rule ([chestRange]): off, or 1 to 2, 3 to 4, 5 to 8, 9 to 12
+     * things a chest. What the game starts out with is its own default for items, every 12 seconds.
+     */
+    val CHEST_LEVELS = listOf(0, 120, 30, 12, 3)
+    const val CHEST_DEFAULT = 12
+    /** "Off", "5 to 8 a chest". */
+    fun chestLabel(seconds: Int): String = chestRange(seconds > 0, seconds).let { if (it.last <= 0) "Off" else "${it.first} to ${it.last} a chest" }
+    /** The level after [seconds] (or before it, [back]), round and round. */
+    fun chestNext(seconds: Int, back: Boolean = false): Int {
+        val at = CHEST_LEVELS.indexOf(seconds).takeIf { it >= 0 } ?: CHEST_LEVELS.indexOf(CHEST_DEFAULT)
+        return CHEST_LEVELS[(at + (if (back) -1 else 1) + CHEST_LEVELS.size) % CHEST_LEVELS.size]
+    }
+
     // ------------------------------------------------------------------ armor
 
     private val PIECES = listOf("HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS")

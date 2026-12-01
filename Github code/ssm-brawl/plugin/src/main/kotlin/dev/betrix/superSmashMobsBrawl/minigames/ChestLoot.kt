@@ -507,9 +507,10 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         if (game.getState() != MinigameState.IN_PROGRESS) return
         ticks++
         // What is in the air.
-        val flying = thrown.iterator()
-        while (flying.hasNext()) {
-            val t = flying.next()
+        // (Over a copy of each list, here and below: what a thing does when it lands or goes off can
+        // end the match, and the end of the match empties these lists. Going through the lists
+        // themselves, the tick after such a hit failed with the list changed under it, 2026-12-01.)
+        for (t in thrown.toList()) {
             t.age++
             val step = t.speed.clone()
             val length = step.length()
@@ -524,7 +525,7 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             }
             val voidLevel = game.worldManager.getWorld()?.data?.voidLevel ?: -64.0
             if (end != null || t.age > 100 || t.at.y < voidLevel - 4) {
-                flying.remove(); t.display.remove()
+                thrown.remove(t); t.display.remove()
                 (end ?: t.at.takeIf { t.age > 100 })?.let(t.land)
                 continue
             }
@@ -537,14 +538,12 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             }
         }
         // A thrown TNT goes off on what it meets: the ground, a wall, somebody of the other side.
-        val lit = tnts.iterator()
-        while (lit.hasNext()) {
-            val t = lit.next()
+        for (t in tnts.toList()) {
             t.age++
-            if (!t.entity.isValid) { lit.remove(); continue }
+            if (!t.entity.isValid) { tnts.remove(t); continue }
             val at = t.entity.location
             val voidLevel = game.worldManager.getWorld()?.data?.voidLevel ?: -64.0
-            if (at.y < voidLevel - 4) { t.entity.remove(); lit.remove(); continue }
+            if (at.y < voidLevel - 4) { t.entity.remove(); tnts.remove(t); continue }
             val middle = at.toVector().add(Vector(0.0, 0.5, 0.0))
             val stopped = t.age > 2 && at.distanceSquared(t.last) < 0.0025
             @Suppress("DEPRECATION")
@@ -552,7 +551,7 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             val met = t.entity.isOnGround || stopped || t.age > 120 || t.entity.isInWater || at.block.isLiquid ||
                 enemies(t.by).any { (it.disguise?.boundingBox ?: it.boundingBox).clone().expand(0.5).contains(middle) }
             if (met) {
-                lit.remove(); t.entity.remove()
+                tnts.remove(t); t.entity.remove()
                 log("${BotManager.displayNameOf(t.by)}'s TNT went off after ${t.age} ticks in the air")
                 explode(t.by, at.add(0.0, 0.5, 0.0))
                 continue
@@ -570,13 +569,13 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             if (!p.isHandRaised || !playing(p) || (BotManager.isBot(p) && p.uniqueId !in BotManager.standIns)) continue
             if (ChestLoot.of(p.inventory.itemInMainHand) in LootRules.HELD) pulse(p, p.inventory.heldItemSlot)
         }
-        if (holds.isNotEmpty()) holds.entries.removeIf { (id, hold) ->
+        for ((id, hold) in holds.entries.toList()) {
             val bot = Bukkit.getPlayer(id)
-            if (bot == null || !playing(bot) || !playing(hold.target) || ticks > hold.until) return@removeIf true
-            val slot = (0 until bot.inventory.size).firstOrNull { ChestLoot.of(bot.inventory.getItem(it)) == hold.loot } ?: return@removeIf true
+            val slot = bot?.takeIf { playing(it) && playing(hold.target) && ticks <= hold.until }
+                ?.let { (0 until it.inventory.size).firstOrNull { s -> ChestLoot.of(it.inventory.getItem(s)) == hold.loot } }
+            if (bot == null || slot == null) { holds.remove(id); continue }
             val aim = hold.target.location.add(0.0, 1.0, 0.0).toVector().subtract(bot.eyeLocation.toVector())
             pulse(bot, slot, aim.takeIf { it.lengthSquared() > 1e-4 }, hold.target)
-            false
         }
         if (ticks % 5 != 0) return
         val standing = game.allPlayers().mapNotNull { it.player }.filter(::playing)
@@ -596,13 +595,13 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             if (out && (block.type == Material.FIRE || block.type == Material.SOUL_FIRE)) block.type = Material.AIR
             out
         }
-        if (ticks % 20 == 0 && burning.isNotEmpty()) burning.entries.removeIf { (id, burn) ->
+        // (A copy here too: the burn that kills the last but one ends the match.)
+        if (ticks % 20 == 0) for ((id, burn) in burning.entries.toList()) {
             val victim = Bukkit.getPlayer(id)
-            if (victim == null || !playing(victim) || ticks >= burn.until || victim.fireTicks <= 0) { victim?.takeIf { ticks >= burn.until }?.fireTicks = 0; return@removeIf true }
+            if (victim == null || !playing(victim) || ticks >= burn.until || victim.fireTicks <= 0) { victim?.takeIf { ticks >= burn.until }?.fireTicks = 0; burning.remove(id); continue }
             val by = burn.by?.let(Bukkit::getPlayer)?.takeIf { playing(it) }
             BrawlDamageEvent(victim, by?.let { Damager.DamagerLivingEntity(it) } ?: Damager.System, LootRules.BURN_DAMAGE, damageType = BrawlDamageType.Projectile,
                 sourceName = "Fire", ignoreArmor = true).callEvent()
-            false
         }
     }
 

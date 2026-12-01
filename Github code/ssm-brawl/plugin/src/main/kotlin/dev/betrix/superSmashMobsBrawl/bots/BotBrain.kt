@@ -2248,7 +2248,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                 return Triple(along.first,along.second,true)
             }
         }
-        if(!jump && nms.onGround() && d.strafes && input.first>.8f) {
+        // (Not on the islands of Skywars: a sprint jump along a bridge or to the edge of an island is a jump with the void on every side of where it comes down.)
+        if(!jump && nms.onGround() && d.strafes && input.first>.8f && !overTheVoid()) {
             // Good players cross open ground in sprint jumps; it is a quarter faster than running.
             // The jump is aimed down the whole straight, not at the next block: aimed at a block
             // half a step ahead and slightly to one side, it would leave a narrow bridge sideways.
@@ -6260,6 +6261,9 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * earlier, from the middle of a block, about the arena as it was then; this is the bot's own
      * eyes on the jump now.
      */
+    /** Skywars: islands over the void, and nobody has an air jump to put a bad jump right with. */
+    private fun overTheVoid() = lastMap?.mode?.let { dev.betrix.superSmashMobsBrawl.services.OtherMode.of(it) } == dev.betrix.superSmashMobsBrawl.services.OtherMode.SKYWARS
+
     private fun comesOff(jump: GapJump, airJump: Boolean, seen: MutableList<JumpSim.Flight>? = null): Boolean {
         val map = lastMap ?: return true
         val here = player.location
@@ -6332,8 +6336,12 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // (Only a real jump, and only for a kit whose jump is one push off the ground and one air
         // jump: a chicken flies on, flap after flap, and a spider grabs the wall it runs into,
         // which is not what gets flown here.)
-        if (look && jump.stepOff == 0.0 && nms.onGround() && mobility().let { it.airborne && it.jumps.flown }) {
-            val inHand = canDoubleJump()
+        // (And for anybody at all in Skywars, where a jump that does not come off is the end of the
+        // match for whoever made it: one death in five there was a bot jumping into the void, on
+        // the word of a route that nobody had looked at from where the bot stood.)
+        val careful = overTheVoid() && !mobility().airborne
+        if (look && jump.stepOff == 0.0 && nms.onGround() && (careful || mobility().let { it.airborne && it.jumps.flown })) {
+            val inHand = !careful && canDoubleJump()
             if (!comesOff(jump, inHand)) {
                 navStats.gapJumps--
                 setInputs(0f, 0f, false)
@@ -6351,7 +6359,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                         return
                     }
                 }
-                if (!inHand && comesOff(jump, true) && (airJumpWait < 0 || tick - airJumpWait < 60)) {
+                if (!careful && !inHand && comesOff(jump, true) && (airJumpWait < 0 || tick - airJumpWait < 60)) {
                     // It takes the air jump, and that is not back yet: a moment's wait, not another way.
                     if (airJumpWait < 0) { airJumpWait = tick; dbg("waiting for the air jump before the jump to $spot") }
                     patientTick = tick

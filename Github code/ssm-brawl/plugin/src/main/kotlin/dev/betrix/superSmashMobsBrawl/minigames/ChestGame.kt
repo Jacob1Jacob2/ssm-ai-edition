@@ -204,8 +204,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val random = kotlin.random.Random.Default
         val slots = HashMap<Chest, ArrayDeque<Int>>()
         fun put(chest: Chest, stack: ItemStack) = chest.inventory.setItem(slots.getOrPut(chest) { ArrayDeque((0 until 27).shuffled(random)) }.removeFirst(), stack)
-        val on = game.settings.items
-        val interval = LootRules.interval(game.settings.itemIntervalSeconds, random)
+        // (How full: the modes' own Chest Items if the match was started from Other Gamemodes, else the Items setting.)
+        val picked = game.settings.chestSeconds
+        val on = if (picked != null) picked > 0 else game.settings.items
+        val interval = if (picked != null) picked else LootRules.interval(game.settings.itemIntervalSeconds, random)
+        lootOn = on
         var items = 0
         if (on) for (chest in all) repeat(LootRules.chestItems(true, interval, random)) {
             val loot = LootRules.roll(skywars, random)
@@ -234,6 +237,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
      * a minute (2026-11-30).
      */
     private var noLoot = false
+    /** There are things in the chests this match (Chest Items is not off). */
+    private var lootOn = false
 
     /** A stack of blocks to build with, marked as such: a bot counts these, and not a kit's pumpkin or an Ice Cube, as what it can bridge with. */
     private fun building(material: Material, count: Int) = ItemStack.of(material, count).apply {
@@ -279,7 +284,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
 
     override fun begin() {
         began = true
-        if (!skywars) opening()
+        if (skywars) truce() else opening()
         nextSupply = game.settings.crystalDelaySeconds()
         runnables.add(repeatingTask(STEP_TICKS.toLong()) { step() })
         runnables.add(repeatingTask(1) { if (game.getState() == MinigameState.IN_PROGRESS && game.worldManager.getWorld() != null) supplyTick() })
@@ -304,6 +309,28 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         log("the start: ${runners.size} of ${bots.size} bots run for the chests further out, the rest go for the middle: " +
             bots.filter { it.uniqueId in rushers }.joinToString(" ") { BotManager.displayNameOf(it) })
     }
+
+    /**
+     * Skywars, as it starts: every bot has its own island to see to first, as a player does. For
+     * its first [ChestRules.TRUCE_FROM] to [ChestRules.TRUCE_TO] seconds (its own number) a bot
+     * opens the chests of its island and leaves everybody else alone: no bridge yet, nothing
+     * thrown or shot across at the island next door, unless somebody starts on it. Before this a
+     * match of twelve bots was over in a minute and a half: they turned on their neighbours across
+     * the gaps in the first ten seconds and built at once, and nine in ten of them went into the
+     * void (17 of 55 deaths in five matches were inside forty seconds; the user, 2026-12-01, to
+     * "make Skywars last longer": "start with the first 2").
+     */
+    private fun truce() {
+        val random = kotlin.random.Random.Default
+        val bots = alive().filter { BotManager.isBot(it) && it.uniqueId !in BotManager.standIns }
+        if (opened || bots.isEmpty()) return
+        opened = true
+        for (bot in bots) { startedAt[bot.uniqueId] = bot.location.clone(); earlyUntil[bot.uniqueId] = ChestRules.truce(random) }
+        log("the start: ${bots.size} bots see to their own islands first, for ${earlyUntil.values.minOrNull()} to ${earlyUntil.values.maxOrNull()} seconds")
+    }
+
+    /** Has somebody hit this bot in the last few seconds? Then whatever it was leaving alone, it is not leaving them alone. */
+    private fun pressed(bot: Player) = dev.betrix.superSmashMobsBrawl.services.CombatLogService.recentAttackers(bot, PRESSED_MS).isNotEmpty()
 
     /** Where the bot stood when the match started, for as long as it is a runner: out is out from there, wherever it has got to. */
     private val startedAt = HashMap<UUID, Location>()
@@ -330,7 +357,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private var opened = false
 
     /** Still the first minute or two of Survival Games for this bot: it ran, and is after chests and nobody. Not on an empty stomach ([hungry]). */
-    private fun early(bot: Player) = !skywars && seconds < (earlyUntil[bot.uniqueId] ?: 0) && !hungry(bot)
+    private fun early(bot: Player) = seconds < (earlyUntil[bot.uniqueId] ?: 0) && !hungry(bot)
 
     private val huntAt = HashMap<UUID, Int>()
     private val hunting = HashSet<UUID>()
@@ -389,7 +416,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return
         steps++
         val standing = alive()
-        if (!opened && !skywars) opening()
+        if (!opened) { if (skywars) truce() else opening() }
         // (Nobody is building a bridge who is no longer in the fight.)
         if (bridges.isNotEmpty()) bridges.keys.retainAll(standing.map { it.uniqueId }.toSet())
         chestGoals.keys.retainAll(standing.map { it.uniqueId }.toSet())
@@ -444,7 +471,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val tier = dev.betrix.superSmashMobsBrawl.smash.SmashTier.random(game.settings.enabledCrystalTiers) ?: return
         // With items on there is something beside the crystal: two of the rare things.
         val random = kotlin.random.Random.Default
-        val extras = if (game.settings.items) List(2) { LootRules.pool(skywars).filter { it.rarity == LootRules.Rarity.RARE }.random(random) }
+        val extras = if (lootOn) List(2) { LootRules.pool(skywars).filter { it.rarity == LootRules.Rarity.RARE }.random(random) }
             .map { ChestLoot.stack(it, LootRules.amount(it, random)) } else emptyList()
         supply = SupplyDrop(world, spot, tier, extras)
         noSupply.clear()
@@ -682,6 +709,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val ground = play.safeGround(bot)
         if (ground != null && !bot.isOnGround && bot.velocity.y < -0.5 && at.y < ground.y - 4 &&
             (1..24).none { solid(at.blockX, at.blockY - it, at.blockZ) } && use(LootRules.Loot.SAFE_TELEPORT)) return
+        // (Leaving everybody alone, as the first half minute of Skywars and a runner's first minute of Survival Games are: nothing is used on anybody who has not started it.)
+        if (early(bot) && !pressed(bot)) return
         val foe = play.enemies(bot).minByOrNull { it.location.distanceSquared(at) } ?: return
         val far = foe.location.distance(at)
         // What is held (the staff, the tornado, the magnets) is held on them for a second and a half, as a player holds the button: LootPlay.hold.
@@ -854,6 +883,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             return
         }
         if ((noBridgeUntil[id] ?: 0) > steps || !bot.isOnGround) return
+        // (Its own island first: nothing is built off it while the match is that young. See [truce].)
+        if (early(bot) && !pressed(bot)) return
         val have = blocksOf(bot)
         // Not while there is still a chest to open here, nor with somebody to fight at arm's length.
         val waiting = chestGoals[id]?.takeIf { !hungry(bot) }?.let { "has the chest at ${it.x} ${it.y} ${it.z} to go to" }
@@ -1004,7 +1035,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         // nearest chest it had not looked in was one of those, and it walked back into the fight it had left.)
         val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || !c.empty) &&
             abs(c.y - at.y) < CHEST_RISE && hypot(c.x + .5 - at.x, c.z + .5 - at.z) < reach &&
-            (!early || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
+            (skywars || !early || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
         if (near.isEmpty()) return null
         val island = if (skywars) ground(bot) else null
         return near.filter { c -> island == null || island.any { n -> abs(n.x - c.x) <= 2 && abs(n.z - c.z) <= 2 && abs(n.y - c.y) <= 3.0 } }
@@ -1030,6 +1061,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         supply?.takeIf { bot.uniqueId !in noSupply && !early(bot) && it.at.distanceSquared(at) < SUPPLY_PULL * SUPPLY_PULL &&
             !dev.betrix.superSmashMobsBrawl.smash.SmashService.hasStar(bot) }?.let { return BotGoal(it.at.clone(), REACH - 1.0, "supply") }
         chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot)) }
+        // Skywars, the first half minute, with the chests of its island seen to: it stays on its island and minds its own business ([truce]).
+        if (skywars && early(bot)) startedAt[bot.uniqueId]?.takeIf { it.world == world }?.let { return BotGoal(it.clone(), ISLAND_STAY, "its island", peaceful = true) }
         return null
     }
 
@@ -1146,6 +1179,10 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         const val CORRUPT_KEEP = 9.0
         /** Whoever hurt somebody within this long of their death and did not kill them assisted. */
         const val ASSIST_MS = 10_000L
+        /** A hit this recent is somebody on the bot now. */
+        const val PRESSED_MS = 4_000L
+        /** Skywars, the first half minute: how near where it started a bot with nothing to do stays. */
+        const val ISLAND_STAY = 3.5
         /** Blocks that are not broken whatever the mode: what holds loot or has a use of its own. */
         private val KEPT = setOf(Material.CHEST, Material.TRAPPED_CHEST, Material.ENDER_CHEST, Material.ENCHANTING_TABLE, Material.BEDROCK, Material.BARRIER)
     }

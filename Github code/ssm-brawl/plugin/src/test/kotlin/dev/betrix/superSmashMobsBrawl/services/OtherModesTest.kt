@@ -96,6 +96,36 @@ class OtherModesTest : StringSpec({
         OtherGamemodes.restore("nonsense,xx=1") shouldBe OtherGamemodes.Choice()
     }
 
+    "Chest Items is the two chest modes' own: kept with what was picked, and what fills the chests whatever Items says" {
+        val rules = dev.betrix.superSmashMobsBrawl.minigames.LootRules
+        // It starts as the game's own default for items, and a line saved before there was such a thing reads as that.
+        OtherGamemodes.Choice().chests shouldBe 12
+        OtherGamemodes.restore("sw,sg=sg_tropia").chests shouldBe 12
+        OtherGamemodes.store(OtherGamemodes.Choice(OtherMode.SKYWARS)) shouldBe "sw"
+        val full = OtherGamemodes.Choice(OtherMode.SURVIVAL_GAMES, mutableMapOf(OtherMode.SURVIVAL_GAMES to "sg_tropia"), chests = 3)
+        OtherGamemodes.store(full) shouldBe "sg,sg=sg_tropia,chests=3"
+        OtherGamemodes.restore(OtherGamemodes.store(full)) shouldBe full
+        OtherGamemodes.restore("sg,chests=0").chests shouldBe 0
+        OtherGamemodes.restore("sg,chests=77").chests shouldBe 12
+        // Off, and the four amounts of the user's own table; a click goes round them.
+        rules.CHEST_LEVELS.map(rules::chestLabel) shouldBe listOf("Off", "1 to 2 a chest", "3 to 4 a chest", "5 to 8 a chest", "9 to 12 a chest")
+        generateSequence(12) { rules.chestNext(it) }.take(6).toList() shouldBe listOf(12, 3, 0, 120, 30, 12)
+        rules.chestNext(12, back = true) shouldBe 30
+        // A match started from the menu has it, with Items off as the user plays; Domination has no chests; a test's match goes by Items.
+        val mine = GameSetupService.Setup(items = false)
+        OtherGamemodes.setupFor(mine, OtherMode.SKYWARS, null, chests = 12).let { it.chestSeconds shouldBe 12; it.items shouldBe false }
+        OtherGamemodes.setupFor(mine, OtherMode.SURVIVAL_GAMES, null, chests = 0).chestSeconds shouldBe 0
+        OtherGamemodes.setupFor(mine, OtherMode.DOMINATION, null, chests = 12).chestSeconds shouldBe null
+        OtherGamemodes.setupFor(mine, OtherMode.SKYWARS, null).chestSeconds shouldBe null
+        OtherGamemodes.CHESTS_SLOT shouldBe 49
+    }
+
+    "Skywars bots see to their own islands for the first half minute" {
+        val rules = dev.betrix.superSmashMobsBrawl.minigames.ChestRules
+        repeat(200) { (rules.truce() in rules.TRUCE_FROM..rules.TRUCE_TO) shouldBe true }
+        (rules.TRUCE_FROM >= 20 && rules.TRUCE_TO <= 45) shouldBe true
+    }
+
     "the three rows of the menu are the first, third and fifth" {
         OtherGamemodes.rowOf(OtherMode.DOMINATION) shouldBe 0
         OtherGamemodes.rowOf(OtherMode.SKYWARS) shouldBe 18

@@ -37,7 +37,9 @@ object OtherGamemodes : KoinComponent {
     private val dataService: DataService by inject()
 
     /** A player's choices: the mode last picked, and for each mode a map of it, or null for any. */
-    data class Choice(var mode: OtherMode = OtherMode.DOMINATION, val maps: MutableMap<OtherMode, String> = mutableMapOf())
+    data class Choice(var mode: OtherMode = OtherMode.DOMINATION, val maps: MutableMap<OtherMode, String> = mutableMapOf(),
+        /** Chest Items: how full the chests of Skywars and Survival Games are (LootRules.CHEST_LEVELS), whatever Items says in Game Settings. */
+        var chests: Int = dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT)
 
     private val choices = ConcurrentHashMap<UUID, Choice>()
     private var file: File? = null
@@ -62,12 +64,19 @@ object OtherGamemodes : KoinComponent {
 
     /** "dom,dom=dom_civilization,sg=sg_fallout": the mode, then the maps picked (a mode left on "any" is not listed). */
     fun store(choice: Choice): String =
-        (listOf(choice.mode.id) + choice.maps.entries.sortedBy { it.key.ordinal }.map { "${it.key.id}=${it.value}" }).joinToString(",")
+        (listOf(choice.mode.id) + choice.maps.entries.sortedBy { it.key.ordinal }.map { "${it.key.id}=${it.value}" } +
+            // (Chest Items only when it is not what it starts as: a file written before there was such a thing reads the same.)
+            (if (choice.chests != dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT) listOf("$CHESTS=${choice.chests}") else emptyList())).joinToString(",")
+    private const val CHESTS = "chests"
 
     fun restore(saved: String): Choice {
         val parts = saved.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val choice = Choice(OtherMode.of(parts.firstOrNull()) ?: OtherMode.DOMINATION)
         for (part in parts.drop(1)) {
+            if (part.substringBefore('=') == CHESTS) {
+                part.substringAfter('=', "").toIntOrNull()?.takeIf { it in dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_LEVELS }?.let { choice.chests = it }
+                continue
+            }
             val mode = OtherMode.of(part.substringBefore('=')) ?: continue
             part.substringAfter('=', "").takeIf { it.isNotBlank() }?.let { choice.maps[mode] = it }
         }
@@ -92,6 +101,7 @@ object OtherGamemodes : KoinComponent {
     const val MAPS_A_ROW = 5
     const val BACK_SLOT = 45
     const val PLAY_SLOT = 47
+    const val CHESTS_SLOT = 49
 
     /**
      * The maps a mode is to have and the block each is shown as, in the order of the user's
@@ -174,6 +184,16 @@ object OtherGamemodes : KoinComponent {
                 }
             }
             set(BACK_SLOT, item(Material.REDSTONE_BLOCK, "Back", NamedTextColor.RED, listOf(gray("Back to Game Settings")))) { GameSetupService.openMenu(player) }
+            // How full the chests of the two chest modes are: their own setting, apart from Items in Game Settings.
+            val rules = dev.betrix.superSmashMobsBrawl.minigames.LootRules
+            set(CHESTS_SLOT, item(Material.CHEST, "Chest Items", NamedTextColor.YELLOW, listOf(
+                plain(rules.chestLabel(choice.chests), if (choice.chests > 0) NamedTextColor.GREEN else NamedTextColor.RED),
+                gray("In SSM Skywars and SSM Survival Games")) + footer(false, "", "Click to change"), choice.chests > 0)) {
+                choice.chests = rules.chestNext(choice.chests, back = isRightClick)
+                save()
+                player.playSound(player.location, Sound.UI_BUTTON_CLICK, 0.6f, 1.2f)
+                openMenu(player)
+            }
             val mode = choice.mode
             val playable = mapsOf(mode).isNotEmpty()
             if (playable) set(PLAY_SLOT, item(Material.EMERALD_BLOCK, "Play", NamedTextColor.GREEN, listOf(
@@ -219,9 +239,11 @@ object OtherGamemodes : KoinComponent {
      * Domination, one life in the other two). The map modifiers stay off: these maps are played as
      * built (the user, 2026-11-30: "Off for now").
      */
-    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?, random: kotlin.random.Random = kotlin.random.Random.Default): GameSetupService.Setup = base.copy().apply {
+    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?, random: kotlin.random.Random = kotlin.random.Random.Default, chests: Int? = null): GameSetupService.Setup = base.copy().apply {
         this.mode = mode
         modeMap = map
+        // ([chests]: Chest Items as the player has it; null for a match that goes by the Items setting, as a test's does.)
+        chestSeconds = chests.takeIf { mode.weakened }
         // The number picked in Game Settings is a share of the mode's own size; Random is any of the four.
         players = mode.playersFor(if (base.playersRandom) GameSetupService.PLAYER_COUNTS.random(random) else base.players)
         playersRandom = false
@@ -239,6 +261,6 @@ object OtherGamemodes : KoinComponent {
             player.sendMessage(plain("${mode.label} has no maps installed yet.", NamedTextColor.YELLOW))
             return
         }
-        GameSetupService.startGame(player, setupFor(GameSetupService.setupOf(player), mode, pickedMap(player.uniqueId, mode)?.id))
+        GameSetupService.startGame(player, setupFor(GameSetupService.setupOf(player), mode, pickedMap(player.uniqueId, mode)?.id, chests = choice.chests))
     }
 }
