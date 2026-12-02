@@ -1118,8 +1118,9 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
 
     /** The pickaxe shines while it is under, "to know it is active", and is put back exactly as it was after. */
     private fun glint(on: Boolean) {
+        // (Wherever the tool is: in Skywars and Survival Games it may be in the backpack, and may be moved while this lasts.)
         if (on) {
-            for (slot in 0..8) {
+            for (slot in 0..35) {
                 val item = player.inventory.getItem(slot) ?: continue
                 if (!holdsAbility(item)) continue
                 val meta = item.itemMeta ?: continue
@@ -1130,10 +1131,12 @@ class SubmergeAbility(player: Player) : DolphinAbility("submerge", player) {
             }
             return
         }
-        shine.forEach { (slot, was) ->
-            val item: ItemStack = player.inventory.getItem(slot) ?: return@forEach
-            if (!holdsAbility(item)) return@forEach
-            val meta = item.itemMeta ?: return@forEach
+        if (shine.isEmpty()) return
+        val was = shine.values.first()
+        for (slot in 0..35) {
+            val item: ItemStack = player.inventory.getItem(slot) ?: continue
+            if (!holdsAbility(item)) continue
+            val meta = item.itemMeta ?: continue
             meta.setEnchantmentGlintOverride(was)
             item.itemMeta = meta
             player.inventory.setItem(slot, item)

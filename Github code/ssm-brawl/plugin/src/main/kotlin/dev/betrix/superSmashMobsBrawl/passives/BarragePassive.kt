@@ -98,7 +98,9 @@ class BarragePassive(player: Player) : BrawlPassive("barrage", player) {
                 // Replace the native arrow, whose vanilla damage is disabled in the arena.
                 isCancelled = true
                 arrow.remove()
-                player.inventory.contents.firstOrNull { it?.type == Material.ARROW }?.let { it.amount-- }
+                // (The kit's own arrows first, where there are others to be had: what was found in a chest is for a found bow.)
+                (player.inventory.contents.firstOrNull { it?.type == Material.ARROW && dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.of(it) == null }
+                    ?: player.inventory.contents.firstOrNull { it?.type == Material.ARROW })?.let { it.amount-- }
                 onBowFired(force.toDouble())
                 finishFiring()
             }

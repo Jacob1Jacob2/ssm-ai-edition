@@ -35,6 +35,7 @@ class ArrowRechargePassive(player: Player) : BrawlPassive("arrow_recharge", play
                     runnables.add(
                         repeatingTask(arrowIntervalTicks, arrowIntervalTicks) {
                             if(dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.form()!=null)return@repeatingTask
+                            if (loose) { recharge(); return@repeatingTask }
                             val arrowItemStack = inv.getItem(arrowHotbarSlot)
 
                             if (arrowItemStack == null) {
@@ -67,8 +68,38 @@ class ArrowRechargePassive(player: Player) : BrawlPassive("arrow_recharge", play
         super.setup()
     }
 
+    /** Skywars and Survival Games, where the inventory is the player's own to arrange. */
+    private val loose: Boolean get() = minigameService.getMinigameForPlayer(player)?.mode?.weakened == true
+
+    /** The kit's own arrows: arrows that did not come out of a chest. */
+    private fun own(item: ItemStack?) = item != null && item.type == Material.ARROW && dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.of(item) == null
+
+    /**
+     * One arrow back, in Skywars and Survival Games. The kit's arrows are the fourth thing in the
+     * hotbar in the normal game, and an arrow that came back was written into that slot: there,
+     * with the arrows moved somewhere else, that made a second pile of them in the old slot, and a
+     * pile of arrows found in a chest lying in it was taken for the kit's own and never topped up.
+     * Here an arrow goes onto the kit's own pile wherever the player keeps it; with none left, into
+     * the fourth slot if that is free, or else the first slot that is. (A test calls it too.)
+     */
+    fun recharge() {
+        val inv = player.inventory
+        val at = (0 until inv.size).firstOrNull { own(inv.getItem(it)) }
+        if (at != null) {
+            val pile = inv.getItem(at) ?: return
+            if (pile.amount >= maximumArrowCount) return
+            pile.amount += 1
+            inv.setItem(at, pile)
+        } else {
+            val free = arrowHotbarSlot.takeIf { inv.getItem(it).let { i -> i == null || i.type.isAir } } ?: inv.firstEmpty().takeIf { it >= 0 } ?: return
+            inv.setItem(free, ItemStack.of(Material.ARROW))
+        }
+        playPickupSound()
+    }
+
     override fun teardown() {
-        player.inventory.clear(arrowHotbarSlot)
+        if (loose) { val inv = player.inventory; for (slot in 0 until inv.size) if (own(inv.getItem(slot))) inv.setItem(slot, null) }
+        else player.inventory.clear(arrowHotbarSlot)
         super.teardown()
     }
 

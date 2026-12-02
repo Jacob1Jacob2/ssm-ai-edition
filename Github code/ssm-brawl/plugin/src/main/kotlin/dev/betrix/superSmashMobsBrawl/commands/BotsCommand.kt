@@ -1103,6 +1103,58 @@ class BotsCommand : KoinComponent {
         BotManager.despawn(bot)
     }
 
+    @Execute(name = "slottest")
+    @Description("Debug: in every Skywars or Survival Games match one fighter is made a Skeleton and another a Magma Cube, each with things found in chests where the kit used to write by slot number; arrows coming back and a kill's armor are tried, and what was lost or overwritten is logged as [mode]")
+    fun slotTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        for (game in minigameService.activeMinigames()) {
+            if (game.modeGame !is dev.betrix.superSmashMobsBrawl.minigames.ChestGame || game.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) continue
+            val living = game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
+            fun become(fighter: org.bukkit.entity.Player, kit: String): dev.betrix.superSmashMobsBrawl.kits.BrawlKit? {
+                val def = dataService.getKit(kit) ?: return null
+                kits.playerSelectKit(fighter, def)
+                (game.kitHandler as? dev.betrix.superSmashMobsBrawl.minigames.DefaultKitHandler)?.forget(fighter)
+                game.kitHandler.removeKitFromPlayer(fighter)
+                fighter.inventory.clear()
+                game.kitHandler.assignKitToPlayer(fighter)
+                return kits.getKitForPlayer(fighter)?.also { it.startPassives() }
+            }
+            fun what(item: org.bukkit.inventory.ItemStack?): String = if (item == null || item.type.isAir) "-" else
+                (if (chestLoot.of(item) != null) "found " else "") + item.type.name.lowercase() + if (item.amount > 1) " x${item.amount}" else ""
+            living.getOrNull(0)?.let { fighter -> runCatching {
+                fun log(text: String) = plugin.logger.info("[mode] slot test, ${game.mode?.label}, ${BotManager.displayNameOf(fighter)} as a Skeleton: $text")
+                val kit = become(fighter, "skeleton") ?: return@runCatching log("no kit")
+                val arrows = kit.getPassive("arrow_recharge") as? dev.betrix.superSmashMobsBrawl.passives.ArrowRechargePassive ?: return@runCatching log("no arrows")
+                val inv = fighter.inventory
+                fun piles() = (0..35).mapNotNull { slot -> inv.getItem(slot)?.takeIf { it.type == org.bukkit.Material.ARROW }?.let { "slot ${slot + 1} ${what(it)}" } }
+                log("as given: ${piles()}")
+                // The kit's arrows into the backpack with one left, steak where they were, found arrows beside it.
+                val was = (0..8).first { inv.getItem(it)?.type == org.bukkit.Material.ARROW }
+                inv.setItem(25, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.ARROW, 1)); inv.setItem(was, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF, 4))
+                inv.setItem(7, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.ARROWS, 8))
+                repeat(4) { arrows.recharge() }
+                log("its arrows moved to slot 26 with one left, steak in slot ${was + 1}, 8 found arrows in slot 8; four arrows came back: ${piles()}; slot ${was + 1} holds ${what(inv.getItem(was))}")
+                inv.setItem(25, null)
+                arrows.recharge()
+                log("its own arrows all shot, one came back: ${piles()}; slot ${was + 1} holds ${what(inv.getItem(was))}")
+            }.onFailure { plugin.logger.info("[mode] slot test FAILED: $it"); it.printStackTrace() } }
+            living.getOrNull(1)?.let { fighter -> runCatching {
+                fun log(text: String) = plugin.logger.info("[mode] slot test, ${game.mode?.label}, ${BotManager.displayNameOf(fighter)} as a Magma Cube: $text")
+                val kit = become(fighter, "magma_cube") ?: return@runCatching log("no kit")
+                val inv = fighter.inventory
+                fun worn() = "boots ${what(inv.boots)}, leggings ${what(inv.leggings)}, chestplate ${what(inv.chestplate)} = ${kit.getArmor()} armor"
+                log("as given: ${worn()}")
+                inv.setBoots(chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.DIAMOND_BOOTS))
+                log("found diamond boots on: ${worn()}")
+                val victim = living.getOrNull(2) ?: return@runCatching log("nobody to kill")
+                repeat(2) { dev.betrix.superSmashMobsBrawl.events.BrawlKillEvent(fighter, victim).callEvent() }
+                log("two kills later: ${worn()} (each kill is worth half an icon)")
+            }.onFailure { plugin.logger.info("[mode] slot test FAILED: $it"); it.printStackTrace() } }
+        }
+    }
+
     @Execute(name = "itemtest")
     @Description("Debug: in every Skywars or Survival Games match (best with idle bots) one fighter uses each special item on another put in front of it, a step every two or three seconds: the staff, the tornado and the two magnets held as a bot holds them and as a player's held button does, a thrown TNT, a fireball, an Ice Bridge; what each did is logged as [mode]")
     fun itemTest(@Context sender: CommandSender) {

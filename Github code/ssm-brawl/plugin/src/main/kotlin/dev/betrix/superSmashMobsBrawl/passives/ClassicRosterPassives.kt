@@ -54,9 +54,14 @@ class FuelTheFirePassive(player: Player) : BrawlPassive("fuel_the_fire", player)
             stacks = (stacks + 1).coerceAtMost(3)
             (player.disguise as? MagmaCubeDisguise)?.setSize(stacks + 1)
             // Match the visible armor bar to the half-icon armor gained at each growth stage.
-            if (stacks >= 1) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.FEET, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_BOOTS))
-            if (stacks >= 2) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.LEGS, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_LEGGINGS))
-            if (stacks >= 3) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.CHEST, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_CHESTPLATE))
+            // (Not in Skywars and Survival Games, where what is worn is the player's own and is
+            // what counts: an iron boot put on there took a found diamond one off for good, and
+            // was counted as armor once as a boot and once more as the kill it stands for.)
+            if (minigameService.getMinigameForPlayer(player)?.mode?.weakened != true) {
+                if (stacks >= 1) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.FEET, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_BOOTS))
+                if (stacks >= 2) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.LEGS, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_LEGGINGS))
+                if (stacks >= 3) player.inventory.setItem(org.bukkit.inventory.EquipmentSlot.CHEST, org.bukkit.inventory.ItemStack.of(org.bukkit.Material.IRON_CHESTPLATE))
+            }
             if (!dev.betrix.superSmashMobsBrawl.smash.SmashService.ownsXp(player)) player.exp = stacks / 3f
             player.world.playSound(player.location, Sound.ENTITY_MAGMA_CUBE_SQUISH, 1f, 1f - stacks * 0.12f)
         })
