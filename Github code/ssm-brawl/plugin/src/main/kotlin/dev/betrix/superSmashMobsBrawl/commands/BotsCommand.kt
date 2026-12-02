@@ -1398,7 +1398,8 @@ class BotsCommand : KoinComponent {
                 fun name(wool: Boolean, side: dev.betrix.superSmashMobsBrawl.minigames.TeamSide?) =
                     (side?.name ?: "WHITE") + if (wool) "_WOOL" else "_STAINED_GLASS"
                 return beacon.blocks.withIndex().count { (i, block) -> block.type.name != name(i < beacon.rule.wool, beacon.rule.cells[i]) } +
-                    beacon.trim.count { it.type.name != name(true, beacon.rule.owner) }
+                    beacon.trim.count { it.type.name != name(true, beacon.rule.owner) } +
+                    beacon.posts.count { it.type.name != name(true, beacon.rule.owner) }
             }
             val arena = dev.betrix.superSmashMobsBrawl.smash.SmashService.arena(game)
             for (beacon in dom.beacons) {
@@ -1417,6 +1418,36 @@ class BotsCommand : KoinComponent {
                         "$byHand with two changed by hand; ${wrong(beacon)} half a second later")
                 }, 10L)
             }
+        }
+    }
+
+    @Execute(name = "domposts")
+    @Description("Debug: in every Domination match, each point's holder, its four posts and the bar of those standing on it; a stand-in player in the match (bots lobbytest, bots otherstart dom) is put on a point that is not its team's and what it is shown is logged over the next ten seconds; logged as [mode]")
+    fun domPosts(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        for (game in minigameService.activeMinigames()) {
+            val dom = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame ?: continue
+            val where = game.worldManager.getWorld()?.data?.id
+            fun line(beacon: dev.betrix.superSmashMobsBrawl.minigames.DominationGame.Beacon): String =
+                "${beacon.name} (${beacon.rule.owner?.label ?: "nobody's"}, ${beacon.rule.held(dev.betrix.superSmashMobsBrawl.minigames.TeamSide.BLUE)} blue and " +
+                    "${beacon.rule.held(dev.betrix.superSmashMobsBrawl.minigames.TeamSide.RED)} red of ${beacon.rule.size}): posts " +
+                    beacon.posts.joinToString(" ") { it.type.name.lowercase() }.ifEmpty { "none" } + "; bar " +
+                    (beacon.shown?.let { "'${it.text}' ${(it.share * 100).toInt()}% ${it.side?.name?.lowercase() ?: "white"}" } ?: "down") + ", up for " +
+                    beacon.watching.mapNotNull { org.bukkit.Bukkit.getPlayer(it) }.joinToString { BotManager.displayNameOf(it) }.ifEmpty { "nobody" }
+            dom.beacons.forEach { plugin.logger.info("[mode] dom posts on $where, ${line(it)}") }
+            val host = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.uniqueId in BotManager.standIns && it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            val side = game.sideOf(host) ?: continue
+            val beacon = dom.beacons.filter { it.rule.owner != side }.minByOrNull { b -> game.allPlayers().mapNotNull { it.player }.count { it != host && it.world == b.centre.world && it.location.distanceSquared(b.centre) < 400.0 } } ?: continue
+            host.teleport(beacon.centre)
+            plugin.logger.info("[mode] dom posts on $where, ${BotManager.displayNameOf(host)} (${side.label}) is put on ${beacon.name}")
+            // (A stand-in fights like anybody and walks off after whoever it sees: it is kept there for the ten seconds.)
+            for (after in 5L..215L step 5) org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                if (game.modeGame === dom && host.isOnline && host.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(host) && host.world == beacon.centre.world) host.teleport(beacon.centre)
+            }, after)
+            for (after in listOf(10L, 40L, 100L, 180L, 220L)) org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                if (game.modeGame === dom) plugin.logger.info("[mode] dom posts on $where, ${after / 20.0} s on: ${line(beacon)}; ${BotManager.displayNameOf(host)} is " +
+                    (if (host.gameMode != org.bukkit.GameMode.SURVIVAL || game.respawnManager.isRespawning(host)) "dead" else "%.1f blocks from its middle".format(host.location.distance(beacon.centre))))
+            }, after)
         }
     }
 

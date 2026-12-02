@@ -168,6 +168,26 @@ class DominationRulesTest : StringSpec({
         DominationRules.assign(movers, spots, blue) shouldBe mapOf<Any, Int>("bot" to 1)
     }
 
+    "whoever stands on a point is shown how far it is, and nothing on one that is all theirs" {
+        val point = DominationRules.Point(40, 20)
+        DominationRules.progress(point, "Fortress", 0, 0) shouldBe null
+        // A neutral one: empty at the start, half way after half the time, and gone the moment it is taken.
+        DominationRules.progress(point, "Fortress", 1, 0) shouldBe DominationRules.Progress("Capturing Fortress", 0f, blue)
+        point.run(1, 0, DominationRules.CAPTURE_SECONDS / 2)
+        DominationRules.progress(point, "Fortress", 1, 0) shouldBe DominationRules.Progress("Capturing Fortress", 0.5f, blue)
+        point.run(1, 0, DominationRules.CAPTURE_SECONDS / 2)
+        point.owner shouldBe blue
+        DominationRules.progress(point, "Fortress", 2, 0) shouldBe null
+        // The other side on it starts from nothing; with both there it stands still at what the side ahead has.
+        DominationRules.progress(point, "Fortress", 0, 1) shouldBe DominationRules.Progress("Capturing Fortress", 0f, red)
+        point.run(0, 1, 2.0)
+        DominationRules.progress(point, "Fortress", 0, 1) shouldBe DominationRules.Progress("Capturing Fortress", 0.25f, red)
+        DominationRules.progress(point, "Fortress", 1, 3) shouldBe DominationRules.Progress("Fortress is contested", 0.75f, null)
+        // Its holder back on it alone is turning its own blocks back.
+        point.owner shouldBe blue
+        DominationRules.progress(point, "Fortress", 1, 0) shouldBe DominationRules.Progress("Securing Fortress", 0.75f, blue)
+    }
+
     "a team's health is written with its thousands" {
         DominationRules.healthText(20_000.0) shouldBe "20,000"
         DominationRules.healthText(9_417.2) shouldBe "9,418"

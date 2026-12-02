@@ -103,6 +103,30 @@ object DominationRules {
         }
     }
 
+    /**
+     * The bar across the top of the screen of somebody standing on a point: what it says, how full
+     * it is (0 to 1) and whose colour it has (nobody's: white).
+     */
+    data class Progress(val text: String, val share: Float, val side: TeamSide?)
+
+    /**
+     * What those standing on [point] (called [name]) are shown, with [blueOn] and [redOn] of them
+     * there, or null for nothing: a point that is all theirs has nothing to show. The bar fills as
+     * the blocks turn, so full is the moment it is taken. The side that holds it and is turning
+     * its own blocks back is "securing" it; with both sides there it is "contested" and stands
+     * still at what the side ahead has.
+     */
+    fun progress(point: Point, name: String, blueOn: Int, redOn: Int): Progress? {
+        if (blueOn <= 0 && redOn <= 0) return null
+        if (blueOn > 0 && redOn > 0) {
+            val ahead = if (point.held(TeamSide.RED) > point.held(TeamSide.BLUE)) TeamSide.RED else TeamSide.BLUE
+            return Progress("$name is contested", point.share(ahead).toFloat(), null)
+        }
+        val side = if (blueOn > 0) TeamSide.BLUE else TeamSide.RED
+        if (point.held(side) == point.size) return null
+        return Progress((if (point.owner == side) "Securing " else "Capturing ") + name, point.share(side).toFloat().coerceIn(0f, 1f), side)
+    }
+
     /** What [beacons] beacons held take off the other team in [seconds]. */
     fun drain(beacons: Int, seconds: Double): Double = DRAIN_PER_BEACON * beacons * seconds
 

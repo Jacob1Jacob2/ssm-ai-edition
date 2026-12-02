@@ -11,6 +11,7 @@ import java.time.Duration
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
+import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -50,10 +51,22 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
      * and whose it is. [trim] is wool of the platform that no glass lies over (the rim of a round
      * one): it is not counted, and takes the colour of whoever holds the beacon.
      */
-    class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val trim: List<Block>, val rule: DominationRules.Point) {
+    class Beacon(val name: String, val centre: Location, val blocks: List<Block>, val trim: List<Block>, val rule: DominationRules.Point,
+        /**
+         * The four posts: a block of wool on a pillar at each corner of the platform, in every one
+         * of the twenty-five points of the five maps. They are no part of the count: white while
+         * the point is nobody's and the colour of whoever holds it, so that whose it is can be
+         * seen from far off, and they shed bits of colour while somebody is taking it.
+         */
+        val posts: List<Block> = emptyList()) {
         var announced: TeamSide? = null
         /** Steps since anybody was last turning it: "is being captured" is said when somebody starts, not at every block. */
         var quiet = QUIET_STEPS
+        /** The bar across the top of the screen of whoever stands on it, and who has it up now. */
+        val bar: BossBar = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.WHITE, BossBar.Overlay.PROGRESS)
+        val watching = HashSet<UUID>()
+        /** What the bar says now, for a test to read; null while it is down. */
+        var shown: DominationRules.Progress? = null
     }
 
     val health = HashMap<TeamSide, Double>().apply { TeamSide.entries.forEach { put(it, DominationRules.TEAM_HEALTH) } }
@@ -126,11 +139,15 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             val cells = wool + glass
             val floor = if (glass.isNotEmpty()) by + 2.0 else by + 1.0
             val name = named[Triple(bx, by, bz)]?.takeIf { it.isNotBlank() } ?: "Beacon ${'A' + index}"
-            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, trim, DominationRules.Point(cells.size, wool.size))
+            // The posts stand just outside the platform's corners, their wool four blocks over the
+            // glass (looked at on 2026-12-01: all hundred of them are there, on walls, fences and
+            // pillars of whatever the place is built of).
+            val corners = POST_CORNERS.mapNotNull { (dx, dz) -> world.getBlockAt(bx + dx, by + POST_HEIGHT, bz + dz).takeIf { it.type.name.endsWith("_WOOL") } }
+            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, trim, DominationRules.Point(cells.size, wool.size), corners)
             beacons += beacon
-            kept += cells; kept += trim; kept += world.getBlockAt(bx, by, bz)
+            kept += cells; kept += trim; kept += corners; kept += world.getBlockAt(bx, by, bz)
             repaint(beacon)
-            if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${wool.size} wool and ${glass.size} glass to turn, ${trim.size} more wool round them, floor ${floor.toInt()}")
+            if (BotManager.debug) plugin.logger.info("[dom] beacon ${beacon.name} at $bx $by $bz: ${wool.size} wool and ${glass.size} glass to turn, ${trim.size} more wool round them, ${corners.size} posts, floor ${floor.toInt()}")
         }
 
         // A villager at each base to change the kit with.
@@ -185,6 +202,30 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
     private fun repaint(beacon: Beacon) {
         beacon.blocks.forEachIndexed { i, block -> paint(block, i < beacon.rule.wool, beacon.rule.cells[i]) }
         beacon.trim.forEach { paint(it, true, beacon.rule.owner) }
+        beacon.posts.forEach { paint(it, true, beacon.rule.owner) }
+    }
+
+    /**
+     * The bar of [beacon] for those of [on] who have a screen: up while there is something to show
+     * (somebody taking it, its holder turning it back, both sides on it), down for whoever has
+     * stepped off, died or left. The space over the hotbar is the energy bar's every tick, and a
+     * line across the screen is how a point taken is said, so it is the bar at the top.
+     */
+    private fun showBar(beacon: Beacon, on: List<Player>, blue: Int, red: Int) {
+        val progress = DominationRules.progress(beacon.rule, beacon.name, blue, red)
+        if (BotManager.debug && progress?.text != beacon.shown?.text)
+            plugin.logger.info("[dom] bar of ${beacon.name}: ${progress?.let { "'${it.text}' ${(it.share * 100).toInt()}%" } ?: "down"}")
+        beacon.shown = progress
+        val viewers = if (progress == null) emptyList() else on.filter { !BotManager.isBot(it) || it.uniqueId in BotManager.standIns }
+        if (progress != null) {
+            val colour = when (progress.side) { TeamSide.BLUE -> NamedTextColor.AQUA; TeamSide.RED -> NamedTextColor.RED; null -> NamedTextColor.WHITE }
+            beacon.bar.name(Component.text(progress.text, colour, TextDecoration.BOLD))
+            beacon.bar.progress(progress.share.coerceIn(0f, 1f))
+            beacon.bar.color(when (progress.side) { TeamSide.BLUE -> BossBar.Color.BLUE; TeamSide.RED -> BossBar.Color.RED; null -> BossBar.Color.WHITE })
+        }
+        val now = viewers.map { it.uniqueId }.toSet()
+        beacon.watching.filter { it !in now }.forEach { id -> Bukkit.getPlayer(id)?.hideBossBar(beacon.bar); beacon.watching.remove(id) }
+        viewers.filter { beacon.watching.add(it.uniqueId) }.forEach { it.showBossBar(beacon.bar) }
     }
 
     /** The blocks of the platforms, and the beacons under them. */
@@ -204,7 +245,7 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
     }
 
     private fun step() {
-        if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return
+        if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return hideBars()
         ticks += STEP_TICKS
         val seconds = STEP_TICKS / 20.0
         val standing = alive()
@@ -222,7 +263,14 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
                     when (to) { TeamSide.RED -> Material.REDSTONE_BLOCK; TeamSide.BLUE -> Material.LAPIS_BLOCK; null -> Material.WHITE_WOOL })
             }
             repaint(beacon)
+            showBar(beacon, on, blue, red)
             val taking = beacon.rule.taking
+            // The posts shed bits of the colour of whoever is taking the point, twice a second
+            // (no sound to it: the floor's blocks are heard turning as it is).
+            if (taking != null && ticks % 10 == 0L) {
+                val bits = (if (taking == TeamSide.RED) Material.REDSTONE_BLOCK else Material.LAPIS_BLOCK).createBlockData()
+                beacon.posts.forEach { world.spawnParticle(org.bukkit.Particle.BLOCK, it.location.add(0.5, 0.5, 0.5), 10, 0.4, 0.4, 0.4, bits) }
+            }
             if (taking != null && changed.isNotEmpty()) {
                 if (beacon.quiet >= QUIET_STEPS) {
                     val line = Component.text("${beacon.name} is being captured...", NamedTextColor.WHITE).decoration(TextDecoration.BOLD, true)
@@ -429,6 +477,15 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         villagers.keys.forEach { it.remove() }
         villagers.clear()
         posts.clear(); skipped.clear()
+        hideBars()
+    }
+
+    /** Nobody is left with a point's bar up once the match is over. */
+    private fun hideBars() {
+        for (beacon in beacons) {
+            beacon.watching.forEach { id -> Bukkit.getPlayer(id)?.hideBossBar(beacon.bar) }
+            beacon.watching.clear(); beacon.shown = null
+        }
     }
 
     companion object {
@@ -440,5 +497,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         const val FOE_NEAR = 12.0
         /** Steps (a quarter second each) with nobody turning a point after which the next to start on it is news. */
         const val QUIET_STEPS = 12
+        /** Where a point's four posts stand from its beacon, and how far over the beacon their wool is. */
+        val POST_CORNERS = listOf(-3 to -3, -3 to 3, 3 to -3, 3 to 3)
+        const val POST_HEIGHT = 5
     }
 }
