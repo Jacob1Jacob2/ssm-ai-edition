@@ -12,6 +12,23 @@ object CardText {
     /** The rule above and below the card: as wide as the chat, struck through so that it reads as a bar. */
     const val RULE_LENGTH = 53
 
+    /**
+     * What an ability does is told in at most this many lines. With the two bars, the name, the gap
+     * and the cooldown that makes ten, which is what the chat shows without being opened.
+     */
+    const val TEXT_LINES = 5
+
+    /**
+     * How the tool is used, for the card's first line. An ability on a sword is one that is held:
+     * the sword blocks for as long as the button is down, and that is what those abilities go by
+     * (Inferno, Egg Blaster, Block Toss and the rest). Every other tool is clicked once.
+     */
+    fun use(leftClick: Boolean, sword: Boolean): String = when {
+        leftClick -> "Left-Click"
+        sword -> "Hold Right-Click"
+        else -> "Right-Click"
+    }
+
     /** [text] in lines no wider than [width], broken between words. */
     fun wrap(text: String, width: Int = WIDTH): List<String> {
         val lines = ArrayList<String>()

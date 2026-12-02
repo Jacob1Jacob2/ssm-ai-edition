@@ -60,7 +60,8 @@ object KitPresentation : KoinComponent {
 
     /**
      * A click with an ability's tool in the lobby says in chat what the ability does: between two
-     * green bars, how it is used and its name, what it does, and its cooldown (the user's own, if
+     * green bars, how it is used ("Hold Right-Click" for one that is held) and its name, what it
+     * does in full (the "cards" of the language file), and its cooldown (the user's own, if
      * they have changed it in Change Kit Stats). Once a click: one click on a block reaches the
      * server more than once, and a held button is a click every few ticks.
      */
@@ -79,15 +80,19 @@ object KitPresentation : KoinComponent {
         val ability = data.getAbility(id) ?: return emptyList()
         val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
         val rule = Component.text("=".repeat(dev.betrix.superSmashMobsBrawl.utils.CardText.RULE_LENGTH), NamedTextColor.GREEN).decorate(TextDecoration.STRIKETHROUGH)
-        val usage = if (ability.usage == AbilityUsage.LEFT_CLICK) "Left-Click" else "Right-Click"
+        val cardText = dev.betrix.superSmashMobsBrawl.utils.CardText
+        val usage = cardText.use(ability.usage == AbilityUsage.LEFT_CLICK, (Material.matchMaterial(ability.hotbarItem) ?: Material.IRON_AXE).isSword)
         val seconds = KitStatsService.cooldown(player, kitId, id) ?: ability.cooldown.toDouble()
+        // (The long form written for the card, with the ability's numbers; the short one on the tool where there is none.)
+        val text = lang.raw("cards.$id.text") ?: plainText.serialize(lang.t("abilities.$id.description"))
+        val last = lang.raw("cards.$id.cooldown") ?: cardText.cooldown(seconds, id in onTheBar)
         return listOf(rule,
             Component.text("Ability - ", NamedTextColor.GREEN)
                 .append(Component.text(usage, NamedTextColor.YELLOW).decorate(TextDecoration.BOLD))
                 .append(Component.text(" - ", NamedTextColor.WHITE))
                 .append(Component.text(plainText.serialize(lang.t("abilities.$id.name")), NamedTextColor.GREEN).decorate(TextDecoration.BOLD))) +
-            dev.betrix.superSmashMobsBrawl.utils.CardText.wrap(plainText.serialize(lang.t("abilities.$id.description"))).map { Component.text(it, NamedTextColor.WHITE) } +
-            listOf(Component.empty(), Component.text(dev.betrix.superSmashMobsBrawl.utils.CardText.cooldown(seconds, id in onTheBar), NamedTextColor.WHITE), rule)
+            cardText.wrap(text).map { Component.text(it, NamedTextColor.WHITE) } +
+            listOf(Component.empty(), Component.text(last, NamedTextColor.WHITE), rule)
     }
 
     fun equipPreview(player: Player, kit: KitDef) {

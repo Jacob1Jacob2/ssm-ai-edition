@@ -1066,10 +1066,11 @@ class BotsCommand : KoinComponent {
     }
 
     @Execute(name = "cardtest")
-    @Description("Debug: a bot in the lobby is given a kit's tools as a player there has them and clicks each; the chat card each click prints (struck-through text marked ~so~, bold *so*) is logged as [menu]. Kit 'squid', 'blaze' and so on")
+    @Description("Debug: a bot in the lobby is given a kit's tools as a player there has them and clicks each; the chat card each click prints (struck-through text marked ~so~, bold *so*) is logged as [menu]. Kit 'squid', 'blaze' and so on, or 'all' for every kit a player can pick, with a count of the cards that are too long at the end")
     fun cardTest(@Context sender: CommandSender, @Arg kit: String) {
         if (!allowed(sender)) return
-        val def = dataService.getKit(kit) ?: return sender.sendMessage("No such kit")
+        val defs = if (kit == "all") dataService.getAllKits().filter { it.userFacing }
+            else listOf(dataService.getKit(kit) ?: return sender.sendMessage("No such kit"))
         val profile = BotManager.rosterProfiles().firstOrNull() ?: return sender.sendMessage("The roster is empty")
         val bot = BotManager.spawn(profile) ?: return sender.sendMessage("Could not spawn ${profile.name}")
         dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
@@ -1078,7 +1079,10 @@ class BotsCommand : KoinComponent {
         val presentation = dev.betrix.superSmashMobsBrawl.services.KitPresentation
         val was = BotManager.debug
         BotManager.debug = true
-        runCatching {
+        val long = ArrayList<String>()
+        var cards = 0
+        for (def in defs) runCatching {
+            presentation.clearPreview(bot)
             presentation.equipPreview(bot, def)
             fun shown(line: net.kyori.adventure.text.Component): String = (listOf(line) + line.children()).joinToString("") { part ->
                 val text = (part as? net.kyori.adventure.text.TextComponent)?.content() ?: ""
@@ -1094,10 +1098,15 @@ class BotsCommand : KoinComponent {
                 org.bukkit.Bukkit.getPluginManager().callEvent(click)
                 // (A second click at once is the same click arriving twice: nothing more is said.)
                 org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerInteractEvent(bot, org.bukkit.event.block.Action.LEFT_CLICK_AIR, tool, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND))
-                plugin.logger.info("[menu] card test, ${def.id} slot ${slot + 1} (${tool?.type?.name?.lowercase()}, '${tool?.itemMeta?.customName()?.let(plainText::serialize)}'): the click was ${if (click.useItemInHand() == org.bukkit.event.Event.Result.DENY) "taken" else "let through"}; the card: " +
-                    presentation.cardLines(bot, def.id, entry.id).joinToString(" | ") { shown(it) })
+                val lines = presentation.cardLines(bot, def.id, entry.id)
+                cards++
+                // (Ten lines is what the chat shows without being opened: two bars, the name, five of text, a gap, the cooldown.)
+                if (lines.size > dev.betrix.superSmashMobsBrawl.utils.CardText.TEXT_LINES + 5) long += entry.id
+                plugin.logger.info("[menu] card test, ${def.id} slot ${slot + 1} (${tool?.type?.name?.lowercase()}, '${tool?.itemMeta?.customName()?.let(plainText::serialize)}'): the click was ${if (click.useItemInHand() == org.bukkit.event.Event.Result.DENY) "taken" else "let through"}; the card, ${lines.size} lines: " +
+                    lines.joinToString(" | ") { shown(it) })
             }
         }.onFailure { plugin.logger.info("[menu] card test FAILED: $it"); it.printStackTrace() }
+        plugin.logger.info("[menu] card test, ${if (kit == "all") "all ${defs.size} kits" else kit}: $cards cards; ${long.size} of them longer than ten lines of chat${if (long.isEmpty()) "" else " (${long.joinToString()})"}")
         BotManager.debug = was
         presentation.clearPreview(bot)
         BotManager.despawn(bot)

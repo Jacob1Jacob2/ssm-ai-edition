@@ -41,6 +41,14 @@ class LangService(private val plugin: JavaPlugin) {
         return miniMessage.deserialize(preprocessed)
     }
 
+    /**
+     * The text of [key] as it is written, on one line, or null where the file has none: for text
+     * that some entries have and others do without (an ability's chat card), and that is shown as
+     * it stands, with no colours or placeholders in it.
+     */
+    fun raw(key: String): String? =
+        enLang.getString(key)?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+
     fun kitColor(id: String): net.kyori.adventure.text.format.TextColor =
         net.kyori.adventure.text.format.TextColor.fromHexString(enLang.getString("kits.$id.color") ?: "#55ff55")
             ?: net.kyori.adventure.text.format.NamedTextColor.GREEN
