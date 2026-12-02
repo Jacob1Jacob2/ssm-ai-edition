@@ -324,6 +324,212 @@ abilities:
     name: Phantom Flight
     description: Fly using energy. Sneak to drop bombs. Higher flight drains more
       fuel; recharge on the ground.
+# What an ability's tool prints in chat when it is clicked in the lobby (KitPresentation.card): the
+# long form of the description above, with the numbers the ability really has. The short one stays
+# on the tool and in the kit menu. Each fits five lines of chat (CardTextTest holds them to it), so
+# the whole card shows without opening the chat. An ability with no text here uses its description.
+# "cooldown" replaces the card's last line where the number in abilities.yml is not the whole story.
+cards:
+  sulphur_bomb:
+    text: Throw a lump of sulphur that bursts on the first thing it touches. An enemy
+      it hits takes 6.5 damage and heavy knockback.
+  explode:
+    text: Freeze in place and charge for 1.5 seconds, then explode. Enemies within
+      8 blocks take up to 15 damage, more the closer they are, and you are launched
+      where you look. Sneak to call it off.
+  bone_blast:
+    text: Burst into a ring of bones. Enemies within 7 blocks take up to 6 damage,
+      more the closer they are, and are thrown back.
+  roped_arrow:
+    text: Fire an arrow at once, with no need to draw the bow. It deals 6 damage and
+      pulls you to where it lands. Shot at the floor, it vaults you upward instead.
+  iron_hook:
+    text: Throw a hook that drags the enemy it hits to you. It deals up to 7 damage,
+      more the faster it is still flying.
+  fissure:
+    text: From the ground, raise a ridge of earth that runs 14 blocks ahead. It deals
+      4 damage next to you and about 1 more for every block it has travelled, and
+      launches whoever it hits.
+  seismic_slam:
+    text: Leap up and forward. Where you land, enemies within 8 blocks take up to
+      10.5 damage, more the closer they are, and heavy knockback.
+  needler:
+    text: Hold to spit up to 6 needles. Each deals 1.1 damage, a little knockback
+      and 2 seconds of poison.
+  spin_web:
+    text: Spray 20 webs behind you and launch yourself forward. A web deals 4 damage
+      and 2 seconds of poison, and leaves a cobweb for 2 seconds where it lands. Look
+      down to launch upward instead.
+  slime_rocket:
+    text: Hold to charge for up to 3 seconds, draining your bar, and let go to launch
+      a slime. A direct hit deals 6, 9 or 12 damage by its size, and it goes on hurting
+      whoever touches it where it lands.
+  slime_slam:
+    text: Leap forward. The first enemy you crash into takes 7 damage at full size
+      (5 or 3 when you are smaller) and heavy knockback. You take a quarter of that
+      damage yourself.
+  blink:
+    text: Teleport up to 16 blocks in the direction you are looking. You cannot pass
+      through walls.
+  block_toss:
+    text: 'Right-click a block to pick it up and keep holding to wind up, for as long
+      as 1.2 seconds. Let go to throw it: up to 9 damage and heavy knockback, more
+      the longer you held.'
+  ink_shotgun:
+    text: Blast 7 ink pellets in a spread, one of them dead on your crosshair. Each
+      deals 1.7 damage and knockback.
+  super_squid:
+    text: Hold to shoot forward as a squid for up to 1.1 seconds. Nothing can hurt
+      you while it lasts, and you cannot melee.
+  fish_flurry:
+    text: Aim at the ground, up to 64 blocks away. After a 1 second splash of warning,
+      fish burst out of a circle 7 blocks wide for 3 seconds, each dealing 2 damage.
+  cub_tackle:
+    text: Throw a wolf cub. It deals 5 damage and clings to its target for 3.5 seconds,
+      slowing them.
+  wolf_strike:
+    text: Pounce where you look. Enemies you hit take 7 damage and knockback. One
+      with your cub on them is knocked back half as far again.
+  magma_blast:
+    text: Fire a ball of magma, which kicks you backward. It explodes for 8 damage
+      within 4 blocks and burns whoever it hit directly for 4 seconds. Anyone can
+      left-click it to bat it back.
+  flame_dash:
+    text: Dash forward, unseen, for up to 0.8 seconds, then explode. Enemies within
+      3 blocks take 4 damage, more the farther you went, up to 10. Nothing can hurt
+      you in the dash. Right-click again to stop early.
+  blizzard:
+    text: Hold to blow bursts of four snowballs. Each deals 1 damage and nudges its
+      target back. A full bar is nine bursts, and refills in 3 seconds once you stop.
+  ice_path:
+    text: Hop up and lay a bridge of ice 16 blocks long and three wide in the direction
+      you look. It melts after 6 seconds.
+  guided_wither_skull:
+    text: Hold to steer a skull with your aim, and let go to send it straight on,
+      faster. It explodes for 10 damage within 6 blocks, and it hurts you too if you
+      are close.
+  wither_image:
+    text: Summon a copy of yourself with 16 health. For 8.5 seconds it chases the
+      nearest enemy, hitting for 5 damage. Right-click again to swap places with it,
+      at most once every 2 seconds.
+  bile_blaster:
+    text: Spew bile where you look for 2.5 seconds. A hit deals 3 damage and a little
+      knockback, at most twice a second for each enemy.
+  deaths_grasp:
+    text: Leap forward. Colliding with an enemy deals 2 damage and hurls them into
+      the air. Your arrows deal 50% more damage to them for 1 second, and the leap
+      is ready again in 2 seconds.
+  angry_herd:
+    text: Send five cows charging ahead for 2.5 seconds. An enemy they run into takes
+      5 damage and knockback, and can be hit again every 0.6 seconds.
+  milk_spiral:
+    text: Fire a double spiral of milk that carries you along for up to 3.6 seconds.
+      It deals 6 damage and can hit each enemy twice. Sneak or right-click again to
+      drop off while the spiral flies on.
+  bone_kick:
+    text: Brace and kick. Enemies right in front of you take 6.5 damage and are sent
+      flying. For a second you are slowed and cannot be knocked back.
+  bone_rush:
+    text: Rush where you look for 2 seconds in a storm of bones, each dealing about
+      1 damage. Sneak to stand still while the bones fly on.
+  bouncy_bacon:
+    text: 'Throw bacon for 4 damage. It bounces back to you: catch it for a little
+      energy, and if it hit somebody it comes back cooked and heals you too. A throw
+      costs about a quarter of the bar.'
+  baby_bacon_bomb:
+    text: 'Hop forward and drop a baby pig that runs at the nearest enemy and explodes:
+      4 damage within 4 blocks. It goes off by itself after 4 seconds. Costs about
+      a third of the bar.'
+  inferno:
+    text: Hold to throw a stream of embers. Each deals 0.25 damage through armor and
+      sets its target alight. A full bar lasts about 1.5 seconds, and refills in 2
+      once you stop.
+  firefly:
+    text: Hover and charge for 1.2 seconds, then fly where you look for 1.5 seconds.
+      Nothing can hurt you in flight, and enemies you fly through take 7 damage and
+      burn for 3 seconds. A hit of 4 or more stops the charge.
+  egg_blaster:
+    text: Hold to fire a stream of eggs for 0.75 seconds. Each egg deals 1 damage
+      and stops its target in its tracks.
+  chicken_missile:
+    text: Launch a baby chicken that flies straight for up to 4 seconds and explodes
+      on contact. Enemies within 3 blocks take 8 damage and are thrown upward. A hit
+      recharges it at once.
+  whirlpool_axe:
+    text: Throw an axe that deals 4 damage and drags the enemy it hits toward you.
+  water_splash:
+    text: Burst upward, pulling in enemies within 5 blocks. Let go of the button to
+      shoot off where you look. Where you land, enemies within 5 blocks take up to
+      12 damage. You take no knockback until then.
+  target_laser:
+    text: From the ground, lock onto the nearest enemy within 11 blocks for up to
+      8 seconds. Your hits on them deal 3 more damage and 25% more knockback. When
+      it breaks, they take 0.5 damage for each second it held.
+  daze_potion:
+    text: Throw a potion that shatters on the first thing it hits. A direct hit deals
+      7 damage, others within 3 blocks take 6, and all of them are slowed for 2 seconds.
+  bat_wave:
+    text: Send 32 bats where you look for 2.5 seconds. Each hit deals 3 damage and
+      knockback. Right-click again to grab on and be pulled along, and once more to
+      let go. Taking 20 damage ends the wave.
+  static_laser:
+    text: Hold to charge for up to 1.4 seconds and let go to fire a beam. Fully charged
+      it reaches 40 blocks and deals 7 damage with heavy knockback. Less charge means
+      less of both.
+  wool_mine:
+    text: 'Throw a block of wool. Right-click to stop it in mid-air, and again to
+      set it off: up to 14.5 damage within 9 blocks. It goes off by itself after 8
+      seconds. Your own mine hurts you half as much.'
+    cooldown: 'Cooldown: 8 seconds after the blast'
+  wooly_rocket:
+    text: Blast straight up. Enemies above you in your path take 8 damage and heavy
+      knockback. Your double jump comes back at once.
+  sonic_hurr:
+    text: Shout a cone of sound 6 blocks long. Enemies in it take 6 damage and are
+      knocked back.
+  trade_scatter:
+    text: Scatter 12 trade goods for 1.5 damage each, up to four on one enemy. They
+      fly behind you as you leap forward. In the Attack or Defense art they fly ahead
+      and you are pushed back.
+  villager_arts:
+    text: 'Right-click to choose an art, and press drop to use it for 10 seconds.
+      Attack: 7 melee damage, less knockback. Defense: 7.5 armor, slower. Speed: half
+      as fast again, but weaker.'
+    cooldown: 'Cooldown: 15 seconds for each art'
+  goated_hurr:
+    text: A piercing scream that widens as it travels 14 blocks. It deals 1 damage
+      up close and as much as 9 at the far end, with knockback.
+  goated_ram:
+    text: 'Leap high, then right-click again to ram down where you look: 7 damage
+      and knockback. For 5 seconds after the leap you have Speed I, 1 more melee damage
+      and 60% more knockback.'
+  strawbury_swirl:
+    text: Spray strawberry milk about 20 blocks ahead for 4.5 damage and knockback.
+      An enemy knocked into a wall takes 3.5 more.
+  fungal_trampoline:
+    text: Grow a 3 by 3 mushroom under your feet for 6 seconds. It bounces anyone
+      who lands on it high into the air, enemies included.
+  mushroom_wall:
+    text: Raise a wall of red mushroom, three wide and three high, just ahead of you
+      for 8 seconds. Enemies touching it take 4 damage and knockback, up to twice
+      a second.
+  ravenous_membrane:
+    text: Throw a membrane for 4 damage. On a hit it splits into five more, which
+      can split again. Each bounces off walls twice.
+  phantom_flight:
+    text: 'Right-click to take off, and again to land. Flying burns the bar, faster
+      the higher you go, and it refills on the ground. Sneak in flight to drop bombs:
+      5 damage within 3.5 blocks.'
+  bitter_smash:
+    text: Hold to leap up, and let go to dive where you look. After a second in the
+      air you dive anyway. Enemies you dive through take 5 damage and knockback.
+  fish_gun:
+    text: 'Scatter raw fish for 1.5 damage each, one always on your crosshair. A volley
+      that hits drops a cooked fish: eat it for a stack, up to eight. A stack adds
+      a fish and cuts the recharge by 0.2 seconds. A miss costs two.'
+  cub_carrier:
+    text: Throw a cub with 12 health. It chases the nearest enemy and bites for 3
+      damage a second until it is killed or you die.
 maps:
   blue_forest:
     name: Blue Forest
