@@ -53,7 +53,8 @@ object KitPresentation : KoinComponent {
         }.let(dev.betrix.superSmashMobsBrawl.utils.AbilityTools::prepare)
     }
 
-    private val cardKey = NamespacedKey("ssm", "kit_preview_ability")
+    /** On a tool carried about the lobby: "kit:ability". */
+    val cardKey = NamespacedKey("ssm", "kit_preview_ability")
     private val cardAt = HashMap<java.util.UUID, Pair<String, Int>>()
     /** The abilities that run on the XP bar and have no cooldown to name (as BrawlAbility.usesEnergy has them). */
     private val onTheBar = setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight")
@@ -97,7 +98,7 @@ object KitPresentation : KoinComponent {
 
     fun equipPreview(player: Player, kit: KitDef) {
         kit.abilities.forEach { entry ->
-            data.getAbility(entry.id)?.let { player.inventory.setItem(it.itemSlot, KitStatsService.dress(player, kit.id, it.id, abilityItem(kit.id, it.id, true))) }
+            data.getAbility(entry.id)?.let { player.inventory.setItem(it.itemSlot, AbilityArt.dress(player, KitStatsService.dress(player, kit.id, it.id, abilityItem(kit.id, it.id, true)), it.id)) }
         }
         KitStatsService.showArmor(player, kit.id)
         kit.passives.firstOrNull { it.id == "arrow_recharge" }?.let { entry ->

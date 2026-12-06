@@ -432,21 +432,23 @@ class BotsCommand : KoinComponent {
             bot.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
             org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL))
         fun state() = "auto L ${dev.betrix.superSmashMobsBrawl.services.AutoL.on(bot.uniqueId)}, rage quits ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RAGE_QUITS)}, " +
-            "resource pack ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RESOURCE_PACK)}"
+            "resource pack ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RESOURCE_PACK)}, ability art ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.ABILITY_ART)}"
         runCatching {
             dev.betrix.superSmashMobsBrawl.services.GameSetupService.openMenu(bot)
             log("opened '${title()}'; slot 50: ${describe(50)}; slot 51: ${describe(51)}; slot 52: ${describe(52)}")
             log("before anything is clicked: ${state()}")
             // (Misc Settings is a command now: slot 52 of Game Settings is an empty pane. "bots settingscmd" types /settings.)
             misc.openMenu(bot); log("opened as /settings does -> '${title()}', ${top().size} slots")
-            listOf(10, 12, 14, 16, 18).forEach { log("slot $it: ${describe(it)}") }
-            click(10); log("click Auto L -> ${state()}; slot 10: ${describe(10)}")
-            click(12); log("click Bot Rage Quits -> ${state()}; slot 12: ${describe(12)}")
-            click(14); log("click Resource Pack -> ${state()}; slot 14: ${describe(14)}")
-            click(14); log("click Resource Pack again -> ${state()}; slot 14: ${describe(14)}")
-            click(10); click(12); log("Auto L and Bot Rage Quits clicked back -> ${state()}")
+            listOf(misc.AUTO_L_SLOT, misc.RAGE_QUITS_SLOT, misc.RESOURCE_PACK_SLOT, misc.ABILITY_ART_SLOT, misc.BOT_CHAT_SLOT, 18).forEach { log("slot $it: ${describe(it)}") }
+            click(misc.AUTO_L_SLOT); log("click Auto L -> ${state()}; slot ${misc.AUTO_L_SLOT}: ${describe(misc.AUTO_L_SLOT)}")
+            click(misc.RAGE_QUITS_SLOT); log("click Bot Rage Quits -> ${state()}; slot ${misc.RAGE_QUITS_SLOT}: ${describe(misc.RAGE_QUITS_SLOT)}")
+            click(misc.RESOURCE_PACK_SLOT); log("click Resource Pack -> ${state()}; slot ${misc.RESOURCE_PACK_SLOT}: ${describe(misc.RESOURCE_PACK_SLOT)}")
+            click(misc.RESOURCE_PACK_SLOT); log("click Resource Pack again -> ${state()}; slot ${misc.RESOURCE_PACK_SLOT}: ${describe(misc.RESOURCE_PACK_SLOT)}")
+            click(misc.ABILITY_ART_SLOT); log("click Ability Art -> ${state()}; slot ${misc.ABILITY_ART_SLOT}: ${describe(misc.ABILITY_ART_SLOT)}")
+            click(misc.ABILITY_ART_SLOT); log("click Ability Art again -> ${state()}; slot ${misc.ABILITY_ART_SLOT}: ${describe(misc.ABILITY_ART_SLOT)}")
+            click(misc.AUTO_L_SLOT); click(misc.RAGE_QUITS_SLOT); log("Auto L and Bot Rage Quits clicked back -> ${state()}")
             // Bot Chat is the server's: it does not open for somebody who is not an operator...
-            click(16); log("click Bot Chat, not an operator -> still '${title()}'")
+            click(misc.BOT_CHAT_SLOT); log("click Bot Chat, not an operator -> still '${title()}'")
             // ...and for one it does.
             val chat = dev.betrix.superSmashMobsBrawl.services.ChatModelService
             val menu = dev.betrix.superSmashMobsBrawl.services.BotChatMenu
@@ -454,8 +456,8 @@ class BotsCommand : KoinComponent {
             val before = chat.writer
             menu.standIns += bot.uniqueId
             dev.betrix.superSmashMobsBrawl.services.MiscSettings.openMenu(bot)
-            log("as an operator, slot 16: ${describe(16)}")
-            click(16); log("click Bot Chat -> '${title()}', ${top().size} slots; ${picked()}")
+            log("as an operator, slot ${misc.BOT_CHAT_SLOT}: ${describe(misc.BOT_CHAT_SLOT)}")
+            click(misc.BOT_CHAT_SLOT); log("click Bot Chat -> '${title()}', ${top().size} slots; ${picked()}")
             listOf(4, 10, 11, 12, 13, 15, 16, 17, 18).forEach { log("slot $it: ${describe(it)}") }
             click(10); log("click Script -> ${picked()}; slot 10: ${describe(10)}; slot 4: ${describe(4)}")
             click(15); log("click Word Filter -> ${picked()}; slot 15: ${describe(15)}")
@@ -1795,6 +1797,189 @@ class BotsCommand : KoinComponent {
             for (mode in dev.betrix.superSmashMobsBrawl.services.OtherMode.entries)
                 plugin.logger.info("[mode] tool test, $ability in ${mode.label}: ${say(dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(mode, tool.clone()))}")
         }
+    }
+
+    @Execute(name = "arttest")
+    @Description("Debug: Ability Art. Every picture a tool can show is looked up in the resource pack as it is served; a bot in the lobby carries each kit's tools with the switch on, off and on again; every tool a Buffed or Nerfed kit, a chest mode, a Mystery Ability and a Smash Crystal can make is named with the picture it shows. In every match being played, a fighter's tools, a Mystery Ability and a Smash Crystal, with the switch flipped off and on mid-match, and whether every ability still knows its tool afterwards. Logged as [art]")
+    fun artTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val art = dev.betrix.superSmashMobsBrawl.services.AbilityArt
+        val rules = dev.betrix.superSmashMobsBrawl.services.AbilityArtRules
+        val misc = dev.betrix.superSmashMobsBrawl.services.MiscSettings
+        val option = dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.ABILITY_ART
+        val presentation = dev.betrix.superSmashMobsBrawl.services.KitPresentation
+        val json = kotlinx.serialization.json.Json
+        fun log(text: String) = plugin.logger.info("[art] $text")
+        val kits = dataService.getAllKits().filter { it.userFacing && it.id in dev.betrix.superSmashMobsBrawl.services.KitMenuLayout.slots }
+        runCatching {
+            // ---- what there is a picture of
+            val abilities = kits.flatMap { kit -> kit.abilities.map { it.id } }.distinct()
+            val without = abilities.filter { it !in art.tools }
+            val wrongTool = abilities.filter { id -> art.tools[id]?.let { it != rules.toolOf(dataService.getAbility(id)?.hotbarItem ?: "") } == true }
+            log("${art.tools.size} abilities have a picture (${art.tools.values.groupingBy { it }.eachCount().toSortedMap()}), ${art.pictures.size} pictures with the handles and the bows' pulls; " +
+                "the ${kits.size} kits of the menu have ${abilities.size} abilities: ${without.size} without a picture $without, ${wrongTool.size} drawn on another tool than the ability's own $wrongTool")
+
+            // ---- the pack as it is served
+            val files = dev.betrix.superSmashMobsBrawl.services.ResourcePackService.served {
+                it.startsWith("assets/minecraft/items/") || it.contains("/ability/") || it.startsWith("assets/ssm/items/ruby_") ||
+                    it.startsWith("assets/ssm/items/unseen_minecraft_") || it.contains("ability_art")
+            }
+            if (files == null) log("no resource pack has been built yet")
+            else {
+                fun tree(path: String) = files[path]?.let { (json.parseToJsonElement(it.decodeToString()) as kotlinx.serialization.json.JsonObject)["model"] as? kotlinx.serialization.json.JsonObject }
+                fun models(of: kotlinx.serialization.json.JsonElement): List<String> = when (of) {
+                    is kotlinx.serialization.json.JsonObject -> of.entries.flatMap { (key, value) -> if (key == "model" && value is kotlinx.serialization.json.JsonPrimitive) listOf(value.content) else models(value) }
+                    is kotlinx.serialization.json.JsonArray -> of.flatMap(::models)
+                    else -> emptyList()
+                }
+                // A model of the pack's -> the picture it draws, if model and picture are both really in the pack.
+                fun pictureOf(model: String): String? {
+                    val name = model.removePrefix("ssm:item/ability/")
+                    if (name == model) return null
+                    val file = files["assets/ssm/models/item/ability/$name.json"] ?: return null
+                    val texture = (((json.parseToJsonElement(file.decodeToString()) as kotlinx.serialization.json.JsonObject)["textures"] as? kotlinx.serialization.json.JsonObject)
+                        ?.get("layer0") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return null
+                    return texture.removePrefix("ssm:item/ability/").takeIf { files.containsKey("assets/ssm/textures/item/ability/$it.png") }
+                }
+                fun case(of: kotlinx.serialization.json.JsonObject, ability: String) = (of["cases"] as? kotlinx.serialization.json.JsonArray)
+                    ?.map { it as kotlinx.serialization.json.JsonObject }?.firstOrNull { (it["when"] as? kotlinx.serialization.json.JsonPrimitive)?.content == ability }?.get("model")
+                var looked = 0
+                val bad = ArrayList<String>()
+                fun check(path: String, material: String, ruby: Boolean, own: String) {
+                    val definition = tree(path) ?: run { bad += "no $path"; return }
+                    val fallback = definition["fallback"]?.let(::models).orEmpty()
+                    if (fallback.isEmpty() || fallback.any { !it.startsWith(own) }) bad += "$path: with nothing written on the item it draws $fallback, not the item's own"
+                    for (ability in art.tools.keys) {
+                        looked++
+                        val want = rules.picture(material, ruby, ability, art.tools, art.pictures)
+                        val drawn = case(definition, ability)?.let(::models).orEmpty()
+                        val got = drawn.map(::pictureOf)
+                        if (material == "BOW" && want != null) { if (got.size != 4 || got.any { it == null } || got.first() != want) bad += "$path $ability: a bow and its three pulls should be drawn, the pack has $drawn" }
+                        else if (got.singleOrNull() != want && !(want == null && drawn.isEmpty())) bad += "$path $ability: should show $want, the pack shows $drawn"
+                    }
+                }
+                for (made in rules.HANDLES.keys) for (tool in rules.TOOLS)
+                    check("assets/minecraft/items/${made}_$tool.json", "${made}_$tool".uppercase(), false, "minecraft:item/${made}_$tool")
+                for (tool in rules.TOOLS) check("assets/ssm/items/ruby_$tool.json", "IRON_${tool.uppercase()}", true, "minecraft:item/iron_$tool")
+                check("assets/minecraft/items/bow.json", "BOW", false, "minecraft:item/bow")
+                val unseen = (rules.HANDLES.keys.flatMap { made -> rules.TOOLS.map { "${made}_$it" } } + "bow").map { "assets/ssm/items/unseen_minecraft_$it.json" }
+                val unseenWith = unseen.count { files[it]?.decodeToString()?.contains("custom_model_data") == true }
+                val icons = listOf("assets/ssm/items/ability_art.json", "assets/ssm/items/selected_ssm_ability_art.json").count { it in files }
+                log("the pack as served: ${files.keys.count { it.startsWith("assets/ssm/textures/item/ability/") }} pictures, ${files.keys.count { it.startsWith("assets/ssm/models/item/ability/") }} models; " +
+                    "$looked tool-and-ability pairs looked up in ${rules.HANDLES.size * rules.TOOLS.size + rules.TOOLS.size + 1} definitions, ${bad.size} wrong${if (bad.isEmpty()) "" else ": ${bad.take(12)}"}; " +
+                    "$unseenWith of ${unseen.size} unseen (invisible fighter's) models show the picture too; $icons of 2 icons of the switch")
+            }
+
+            // ---- every tool that can be made, and what it shows
+            val profile = BotManager.rosterProfiles().firstOrNull() ?: return@runCatching log("the roster is empty")
+            val bot = BotManager.spawn(profile) ?: return@runCatching log("could not spawn ${profile.name}")
+            dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
+            dev.betrix.superSmashMobsBrawl.services.HubService.tryTeleportToDefaultHub(bot)
+            val was = misc.on(bot.uniqueId, option)
+            try {
+                for (state in listOf(true, false, true)) {
+                    misc.set(bot.uniqueId, option, state)
+                    var tools = 0
+                    val drawn = ArrayList<String>()
+                    for (def in kits) {
+                        presentation.clearPreview(bot); presentation.equipPreview(bot, def)
+                        for (entry in def.abilities) { tools++; if (art.shown(bot.inventory.getItem(dataService.getAbility(entry.id)?.itemSlot ?: continue)) == entry.id) drawn += entry.id }
+                    }
+                    log("lobby, the switch ${if (state) "on" else "off"}: ${drawn.size} of $tools tools of ${kits.size} kits carried about the lobby show their own picture")
+                }
+                // The switch flipped while the tools are in the hotbar: they change where they are.
+                val skeleton = kits.first { it.id == "skeleton" }
+                presentation.clearPreview(bot); presentation.equipPreview(bot, skeleton)
+                fun hotbar() = (0..8).mapNotNull { bot.inventory.getItem(it)?.takeIf { item -> !item.type.isAir } }.joinToString { "${it.type.name.lowercase()}=${art.shown(it) ?: "plain"}" }
+                val first = hotbar()
+                misc.set(bot.uniqueId, option, false); art.refresh(bot); val off = hotbar()
+                misc.set(bot.uniqueId, option, true); art.refresh(bot)
+                log("lobby, a Skeleton's tools in the hotbar: [$first]; the switch flipped off: [$off]; and on again: [${hotbar()}]")
+                presentation.clearPreview(bot)
+
+                val stats = dev.betrix.superSmashMobsBrawl.services.KitStatsService
+                val wrong = ArrayList<String>()
+                val samples = ArrayList<String>()
+                for ((ability, tool) in art.tools) {
+                    val kit = kits.firstOrNull { k -> k.abilities.any { it.id == ability } }?.id ?: continue
+                    fun made(change: (org.bukkit.inventory.ItemStack) -> org.bukkit.inventory.ItemStack) =
+                        art.shown(art.dress(bot, change(presentation.abilityItem(kit, ability)), ability))
+                    val bow = tool == "bow"
+                    val looks = linkedMapOf(
+                        "normal" to (made { it } to ability),
+                        "Nerfed" to (made { stats.look(it, dev.betrix.superSmashMobsBrawl.kits.KitVerdict.NERFED, true) } to if (bow) ability else "${ability}_gold"),
+                        "Buffed" to (made { stats.look(it, dev.betrix.superSmashMobsBrawl.kits.KitVerdict.BUFFED, true) } to if (bow) ability else "${ability}_ruby"),
+                        "Buffed, holder without the pack" to (made { stats.look(it, dev.betrix.superSmashMobsBrawl.kits.KitVerdict.BUFFED, false) } to if (bow) ability else "${ability}_ruby"),
+                        "Skywars" to (made { dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(dev.betrix.superSmashMobsBrawl.services.OtherMode.SKYWARS, it) } to if (bow) ability else "${ability}_gold"),
+                        "Mystery Ability" to (made { dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.tool(dev.betrix.superSmashMobsBrawl.abilities.Borrowed(kit, 7, 7, 0.5, 0), ability) } to if (bow) ability else "${ability}_copper"))
+                    looks.forEach { (how, pair) -> if (pair.first != pair.second) wrong += "$ability $how shows ${pair.first}, not ${pair.second}" }
+                    if (ability in setOf("chicken_missile", "egg_blaster", "roped_arrow", "trade_scatter")) samples += "$ability: " + looks.entries.joinToString { "${it.key} ${it.value.first}" }
+                }
+                log("every way a kit's tool is made (normal, Nerfed, Buffed, Buffed without the pack, Skywars, Mystery Ability) for ${art.tools.size} abilities: ${wrong.size} show the wrong picture${if (wrong.isEmpty()) "" else " ${wrong.take(10)}"}")
+                samples.forEach { log("for example, $it") }
+
+                // A Smash Crystal's tool: the picture of the ability it powers up, with the dark handle; a tool of another kind than the ability's own stays as it is.
+                val crystals = dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.specs.filter { it.kind == dev.betrix.superSmashMobsBrawl.smash.SmashKind.TOOL }
+                val plain = ArrayList<String>()
+                val crystalWrong = ArrayList<String>()
+                for (spec in crystals) {
+                    val item = art.dress(bot, dev.betrix.superSmashMobsBrawl.smash.SmashItems.tool(dev.betrix.superSmashMobsBrawl.smash.SmashPower(spec, 0L)), spec.ability)
+                    val shown = art.shown(item)
+                    val want = spec.ability?.let { rules.picture(spec.material.name, false, it, art.tools, art.pictures) }
+                    if (shown != want) crystalWrong += "${spec.key} shows $shown, not $want"
+                    if (shown == null) plain += "${spec.name} (${spec.material.name.lowercase()} for ${spec.ability}, drawn on a ${art.tools[spec.ability]})"
+                }
+                log("Smash Crystal tools: ${crystals.size - plain.size} of ${crystals.size} show their ability's picture with the dark handle, ${crystalWrong.size} wrong $crystalWrong; left as they are: $plain")
+                misc.set(bot.uniqueId, option, false)
+                val offCrystals = crystals.count { art.shown(art.dress(bot, dev.betrix.superSmashMobsBrawl.smash.SmashItems.tool(dev.betrix.superSmashMobsBrawl.smash.SmashPower(it, 0L)), it.ability)) != null }
+                val offTools = art.tools.keys.count { ability -> kits.firstOrNull { k -> k.abilities.any { it.id == ability } }?.let { art.shown(art.dress(bot, presentation.abilityItem(it.id, ability), ability)) } != null }
+                log("with the switch off: $offTools kit tools and $offCrystals crystal tools show a picture (none should)")
+            } finally {
+                misc.set(bot.uniqueId, option, was)
+                BotManager.despawn(bot)
+            }
+
+            // ---- in a match
+            val smash = dev.betrix.superSmashMobsBrawl.smash.SmashService
+            for (game in minigameService.activeMinigames()) {
+                if (game.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) continue
+                val where = "${game.mode?.label ?: "the normal game"} on ${game.worldManager.getWorld()?.data?.id}"
+                val living = game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
+                val everybody = living.flatMap { fighter -> (0..40).mapNotNull { fighter.inventory.getItem(it) }.filter { art.abilityOf(it) != null } }
+                log("$where: ${living.size} fighters alive hold ${everybody.size} ability tools, ${everybody.count { art.shown(it) != null }} of them drawn as their ability (${everybody.groupingBy { it.type.name.lowercase().substringBefore('_') }.eachCount().toSortedMap()})")
+                val fighter = living.firstOrNull { f -> (0..8).any { f.inventory.getItem(it).let { i -> i == null || i.type.isAir } } } ?: continue
+                val kit = dev.betrix.superSmashMobsBrawl.services.KitService.getKitForPlayer(fighter) ?: continue
+                val whose = game.host ?: fighter.uniqueId
+                val before = misc.on(whose, option)
+                fun tools() = (0..40).mapNotNull { fighter.inventory.getItem(it) }.filter { art.abilityOf(it) != null }
+                    .joinToString { "${it.type.name.lowercase()}=${art.shown(it) ?: "plain"}" }
+                fun unknown() = kit.toolsUnknown().let { if (it.isEmpty()) "every ability knows its tool" else "abilities that no longer know their tool: $it" }
+                runCatching {
+                    smash.clear(fighter, true)
+                    log("$where, ${BotManager.displayNameOf(fighter)} (${kit.id}): [${tools()}]; ${unknown()}")
+                    // A Mystery Ability of another kit, and the first of the kit's crystals that is a tool.
+                    val lend = dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.everything().firstOrNull { it.first != kit.id && it.second !in kit.abilityIds() && art.tools[it.second] != "bow" }
+                    fighter.inventory.heldItemSlot = (0..8).first { fighter.inventory.getItem(it).let { i -> i == null || i.type.isAir } }
+                    val lent = lend != null && dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.grant(fighter, lend)
+                    val tier = dev.betrix.superSmashMobsBrawl.smash.SmashTier.entries.firstOrNull { dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.get(kit.id, it).kind == dev.betrix.superSmashMobsBrawl.smash.SmashKind.TOOL }
+                    val crystal = tier != null && smash.activate(fighter, tier)
+                    log("$where, with ${if (lent) "the Mystery Ability ${lend?.second}" else "no Mystery Ability"} and ${if (crystal) "the crystal ${dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.get(kit.id, tier!!).name}" else "no crystal"}: [${tools()}]")
+                    misc.set(whose, option, false); art.redraw(fighter)
+                    log("$where, the switch flipped off mid-match: [${tools()}]")
+                    smash.clear(fighter, true)
+                    log("$where, the crystal ended with the switch off: [${tools()}]; ${unknown()}")
+                    if (tier != null) smash.activate(fighter, tier)
+                    misc.set(whose, option, true); art.redraw(fighter)
+                    log("$where, the crystal used again and the switch flipped on: [${tools()}]")
+                    smash.clear(fighter, true)
+                    if (lend != null) kit.getAbility(lend.second)?.takeIf { it.borrowed != null }?.let(kit::release)
+                    log("$where, crystal ended and Mystery Ability handed back: [${tools()}]; ${unknown()}")
+                }.onFailure { log("$where: FAILED for ${BotManager.displayNameOf(fighter)}: $it"); it.printStackTrace() }
+                misc.set(whose, option, before)
+                art.redraw(fighter)
+            }
+            log("done")
+        }.onFailure { log("FAILED: $it"); it.printStackTrace() }
     }
 
     @Execute(name = "loot")

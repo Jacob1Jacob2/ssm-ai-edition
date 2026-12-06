@@ -18,8 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The odds and ends a player can switch for themselves, from the Misc Settings button of Game
  * Settings: their Auto L (kept by [AutoL], as before), whether a bot may rage quit a match they
- * host, and whether they get the server's resource pack. Each has a default, and only what a
- * player changed is written down.
+ * host, whether they get the server's resource pack, and whether their ability tools are drawn as
+ * their abilities. Each has a default, and only what a player changed is written down.
  */
 object MiscSettings {
     enum class Option(val key: String, val default: Boolean) {
@@ -27,6 +27,8 @@ object MiscSettings {
         RAGE_QUITS("rage-quits", false),
         /** This player is sent the server's resource pack (see [ResourcePackService]). */
         RESOURCE_PACK("resource-pack", true),
+        /** This player's ability tools are drawn as their abilities, and so are the tools of the bots in a match they host (see [AbilityArt]). */
+        ABILITY_ART("ability-art", true),
     }
 
     private val chosen = ConcurrentHashMap<Pair<UUID, Option>, Boolean>()
@@ -76,6 +78,12 @@ object MiscSettings {
 
     // ------------------------------------------------------------------ the menu
 
+    const val AUTO_L_SLOT = 9
+    const val RAGE_QUITS_SLOT = 11
+    const val RESOURCE_PACK_SLOT = 13
+    const val ABILITY_ART_SLOT = 15
+    const val BOT_CHAT_SLOT = 17
+
     private fun button(material: Material, name: String, on: Boolean, about: String) = ItemStack.of(material).apply {
         editMeta {
             it.displayName(Component.text("$name: ", NamedTextColor.YELLOW)
@@ -91,23 +99,35 @@ object MiscSettings {
         fun click(on: Boolean) = player.playSound(player.location, Sound.UI_BUTTON_CLICK, 0.6f, if (on) 1.4f else 0.9f)
         player.openInventory(brawlGui(Component.text("Misc Settings"), 27, selectionEffects = true) {
             onClick { isCancelled = true }
+            // (Five across the middle row, a gap between each.)
             val autoL = AutoL.on(id)
-            set(10, button(Material.NAME_TAG, "Auto L", autoL, "Says L in chat after each of your kills")) {
+            set(AUTO_L_SLOT, button(Material.NAME_TAG, "Auto L", autoL, "Says L in chat after each of your kills")) {
                 click(AutoL.toggle(id)); openMenu(player)
             }
             val quits = on(id, Option.RAGE_QUITS)
-            set(12, button(Material.IRON_DOOR, "Bot Rage Quits", quits, "Once in a while a bot leaves mid-match")) {
+            set(RAGE_QUITS_SLOT, button(Material.IRON_DOOR, "Bot Rage Quits", quits, "Once in a while a bot leaves mid-match")) {
                 set(id, Option.RAGE_QUITS, !quits); click(!quits); openMenu(player)
             }
             val pack = on(id, Option.RESOURCE_PACK)
-            set(14, button(Material.PAINTING, "Resource Pack", pack, "Map pictures and menu icons")) {
+            set(RESOURCE_PACK_SLOT, button(Material.PAINTING, "Resource Pack", pack, "Map pictures and menu icons")) {
                 set(id, Option.RESOURCE_PACK, !pack); click(!pack)
                 // (The pack is taken off or asked for now, not at the next join.)
                 ResourcePackService.apply(player)
                 openMenu(player)
             }
+            val art = on(id, Option.ABILITY_ART)
+            set(ABILITY_ART_SLOT, button(Material.IRON_AXE, "Ability Art", art, "Ability tools look like their ability").apply {
+                editMeta { it.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ATTRIBUTES) }
+                // (The button is one of them: the Chicken Missile's. A plain axe for somebody without the pack, who would see a missing model.)
+                if (ResourcePackService.hasPack(player)) setData(DataComponentTypes.ITEM_MODEL, AbilityArt.ICON)
+            }) {
+                set(id, Option.ABILITY_ART, !art); click(!art)
+                // (The tools in their hands change now, mid-match too.)
+                AbilityArt.refresh(player)
+                openMenu(player)
+            }
             // (The server's, not this player's: who writes the bots' chat, and its word filter. See [BotChatMenu].)
-            set(16, BotChatMenu.button(player)) { BotChatMenu.open(player) }
+            set(BOT_CHAT_SLOT, BotChatMenu.button(player)) { BotChatMenu.open(player) }
             // (It is opened with /settings now, from anywhere: there is no menu to go back to.)
             set(18, ItemStack.of(Material.REDSTONE_BLOCK).apply {
                 editMeta { it.displayName(Component.text("Close", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)) }

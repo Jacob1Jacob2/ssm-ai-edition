@@ -1,0 +1,286 @@
+# Ability tool textures, SSM AI Edition. Format: see tools/ArtTool.java.
+# Every texture is the game's own tool with its pixels recoloured; none adds or removes a pixel.
+
+base axe < classic/iron_axe.png
+= A:444444 B:FFFFFF C:C1C1C1 D:D8D8D8 G:969696 e:493615 f:684E1E h:281E0B i:896727
+base sword < classic/iron_sword.png
+= A:444444 B:FFFFFF C:D8D8D8 p:282828 q:6B6B6B r:969696 g:493615 h:684E1E i:896727 j:281E0B
+base shovel < classic/iron_shovel.png
+= A:444444 B:FFFFFF C:C1C1C1 D:D8D8D8 e:493615 g:896727 h:281E0B j:684E1E
+base pickaxe < classic/iron_pickaxe.png
+= A:444444 B:FFFFFF C:D8D8D8 D:C1C1C1 e:493615 f:684E1E g:896727 h:281E0B
+base hoe < classic/iron_hoe.png
+= A:444444 B:FFFFFF C:D8D8D8 D:C1C1C1 e:493615 f:684E1E g:896727 h:281E0B
+base bow < vanilla/textures__item__bow.png
+frame bow_pulling_0 < vanilla/textures__item__bow_pulling_0.png
+frame bow_pulling_1 < vanilla/textures__item__bow_pulling_1.png
+frame bow_pulling_2 < vanilla/textures__item__bow_pulling_2.png
+= W:493615 X:896727 Y:684E1E Z:281E0B S:444444 M:6B6B6B N:969696 T:FFFFFF U:B1B1B1 V:D8D8D8
+
+# ---------------------------------------------------------------- Skeleton
+@ bone_blast | axe | Skeleton | Bone Explosion
+map A:77735F B:FFFFF5 C:E3E0CC D:F2F0E0 G:B8B49C
+put 8,4:2E2E2E 10,4:2E2E2E 9,5:6A6656
+
+@ roped_arrow | bow | Skeleton | Roped Arrow
+map W:77735F X:FFFFF5 Y:E3E0CC Z:A8A48C S:C9A66B M:8A6A3A N:B08A4A
+
+# ---------------------------------------------------------------- Iron Golem
+@ iron_hook | pickaxe | Iron Golem | Iron Hook
+map A:5A5048 B:FFFFFF C:E6DDD2 D:CFC4B7
+put 8,3:5D8F3B 9,3:6FA548 13,8:5D8F3B
+
+@ fissure | axe | Iron Golem | Fissure
+map A:4A3520 B:A87A4A C:8B5E34 D:9B6B3D G:2A1A0C
+put 9,1:74C84E 10,1:4F9A36 8,2:74C84E 9,2:8FE07C 10,2:74C84E 11,2:4F9A36 9,3:2A1A0C 9,4:2A1A0C
+
+@ seismic_slam | shovel | Iron Golem | Seismic Slam
+map A:6F635A B:F2ECE4 C:DDD3C7 D:E6DDD2
+put 10,4:A32A22 12,4:A32A22 11,5:B9AC9E 11,6:A39484 13,3:5D8F3B 13,4:6FA548 13,5:5D8F3B
+
+# ---------------------------------------------------------------- Spider
+@ needler | sword | Spider | Needler
+map A:0A0A10 B:34343E C:D01818
+put 14,1:9CFF5A 13,1:5ACC2A 14,2:5ACC2A
+
+@ spin_web | axe | Spider | Spin Web
+map A:59636D B:FFFFFF C:98A2AC D:FFFFFF G:FFFFFF
+put 9,2:98A2AC 9,4:FFFFFF 7,4:98A2AC 12,7:FFFFFF
+
+# ---------------------------------------------------------------- Slime
+@ slime_rocket | sword | Slime | Slime Rocket
+map A:2F7A22 B:A8EE8C C:5CC044
+put 13,2:D8FFC8 10,5:D8FFC8 7,8:D8FFC8
+
+@ slime_slam | axe | Slime | Slime Slam
+map A:2F7A22 B:C8F8B0 C:74D054 D:94E474 G:4CA83A
+put 8,4:163A10 10,4:163A10 9,5:1E4A16
+
+# ---------------------------------------------------------------- Goat
+@ goated_hurr | axe | Goat | Goated Hurr
+map A:7A766A B:FFFFFF C:EEEAE0 D:F8F6F0 G:D8D4C8
+put 9,1:B89A6A 10,1:8A744A 8,2:C8AA7A 11,2:8A744A 9,2:D8BA8A 10,2:B89A6A 10,4:E8B830 11,4:F8F6F0 12,4:D88898 12,5:D8D4C8
+
+@ goated_ram | shovel | Goat | Goated Ram
+map A:5A4A2E B:E8D4A8 C:B89A6A D:D0B684
+put 12,3:8A744A 11,4:8A744A 10,5:8A744A 12,5:8A744A 11,6:8A744A
+
+# ---------------------------------------------------------------- Squid
+@ ink_shotgun | axe | Squid | Ink Shotgun
+map A:07070F B:4A4A6E C:16162A D:24243E G:0C0C18
+put 8,3:9A9AC8 7,4:6A6A98
+
+@ super_squid | sword | Squid | Super Squid
+map A:0E1826 B:3E6484 C:5E8CB0
+put 12,3:F0F0F0 6,8:7FB0D0 7,9:7FB0D0
+
+@ fish_flurry | shovel | Squid | Fish Flurry
+map A:5A2A08 B:FF9A3A C:E8701A D:F5852A
+put 12,3:101010 11,3:FFFFFF 12,4:FFFFFF 13,5:FFFFFF 10,5:FFFFFF 11,6:FFFFFF 11,7:1A1A1A
+
+# ---------------------------------------------------------------- Creeper
+@ sulphur_bomb | axe | Creeper | Sulphur Bomb
+map A:0E0E0E B:5E5E5E C:2B2B2B D:3F3F3F G:171717
+put 9,1:FF8A1E 10,1:FFF3A0 9,3:E9D54A 8,5:C9B63A 11,5:E9D54A 12,7:C9B63A
+
+@ explode | shovel | Creeper | Explode
+map A:1E5A1A B:7FD86C C:5BBF4B D:6FCB5E
+put 10,4:0B0B0B 12,4:0B0B0B 11,5:0B0B0B 10,6:0B0B0B 11,6:0B0B0B 12,6:0B0B0B
+
+# ---------------------------------------------------------------- Enderman
+@ blink | axe | Enderman | Blink
+map A:050505 B:2E2E2E C:161616 D:1F1F1F G:0D0D0D
+put 9,4:CC00FA 10,4:F0B0FF 9,1:C050E8 12,8:9A30C8
+
+@ block_toss | sword | Enderman | Block Toss
+map A:3A2614 B:6B4423 C:8B5E34
+put 13,0:3E8A2E 12,1:3E8A2E 11,2:3E8A2E 10,3:3E8A2E 9,4:3E8A2E 8,5:3E8A2E 7,6:3E8A2E 6,7:3E8A2E
+put 13,1:74C84E 12,2:74C84E 11,3:8FE07C 10,4:74C84E 9,5:74C84E 8,6:8FE07C 7,7:74C84E 6,8:74C84E
+
+# ---------------------------------------------------------------- Snowman
+@ blizzard | sword | Snowman | Blizzard
+map A:86A8D4 B:FFFFFF C:DCEEFF
+put 12,3:A8D0FF 9,6:A8D0FF 4,8:F08A1E 4,9:E07010 5,10:F08A1E 6,11:E07010
+
+@ ice_path | axe | Snowman | Ice Path
+map A:4A7FC8 B:FFFFFF C:9CC8F8 D:C4E0FF G:6FA8F0
+put 9,4:FFFFFF 11,7:E0F0FF
+
+# ---------------------------------------------------------------- Wolf
+@ cub_tackle | axe | Wolf | Cub Tackle
+map A:6A6660 B:FFFFFF C:DCD8D2 D:ECEAE6 G:C8C4BE
+put 10,4:141414 11,4:F4F2EE 12,4:141414 12,5:E86A80 12,6:C02020 11,7:C02020
+
+@ wolf_strike | shovel | Wolf | Wolf Strike
+map A:3E3E3E B:D0CCC6 C:A8A49E D:BCB8B2
+put 10,4:E01818 12,4:E01818 11,5:F4F2EE 11,6:141414 10,6:F4F2EE 12,6:F4F2EE
+
+# ---------------------------------------------------------------- Magma Cube
+@ magma_blast | axe | Magma Cube | Magma Blast
+map A:1A0804 B:6A2010 C:3A100A D:4E180C G:FF9A1E
+put 8,4:FFC83A 10,4:FFC83A 9,2:C8401A 12,7:FF7A10 8,5:C8401A
+
+@ flame_dash | shovel | Magma Cube | Flame Dash
+map A:B8240A B:FF9A2E C:FFE27A D:FFC040
+put 11,5:FFF8C8
+
+# ---------------------------------------------------------------- Witch
+@ daze_potion | axe | Witch | Daze Potion
+map A:4A1E78 B:E8C8FF C:9A4AE0 D:B878F0 G:6E2AB0
+put 9,1:9A7A4A 10,1:6E5230 8,2:8FA8B8 11,2:8FA8B8 9,2:E6F2F8 10,2:C8DCE8 9,4:F0D8FF
+
+@ bat_wave | shovel | Witch | Bat Wave
+map A:140E0A B:6E5644 C:3E2E22 D:4E3A2C
+put 10,4:F03030 12,4:F03030 11,6:F0F0F0
+
+# ---------------------------------------------------------------- Wither Skeleton
+@ guided_wither_skull | sword | Wither Skeleton | Guided Wither Skull
+map A:000000 B:1C1C1C C:4A4A4A
+put 13,1:E0E0E0 14,2:E0E0E0
+
+@ wither_image | axe | Wither Skeleton | Wither Image
+map A:050505 B:4A4A4A C:262626 D:343434 G:181818
+put 8,4:D8D8D8 10,4:D8D8D8 9,5:5A5A5A
+
+# ---------------------------------------------------------------- Zombie
+@ bile_blaster | axe | Zombie | Spew Bile
+map A:3E4E0C B:F0F87A C:A4BE1E D:C6DC3A G:74900E
+put 9,4:F0F87A 11,7:F0F87A 8,5:6A7A18
+
+@ deaths_grasp | bow | Zombie | Death's Grasp
+map W:2E5A28 X:6FB05A Y:4F8A40 Z:1E3E1A S:7A1010 M:1E7A8A N:2FA8B8
+
+# ---------------------------------------------------------------- Cow
+@ angry_herd | axe | Cow | Angry Herd
+map A:2A1E16 B:FFFFFF C:F2F2F2 D:FFFFFF G:F2F2F2
+put 9,1:C8C0B0 10,1:A8A090 9,2:3E2A1E 10,2:4A3424 8,3:4A3424 9,3:3E2A1E 8,5:4A3424 10,4:B01010 11,4:F0A8B0 12,4:D88898 12,5:C87888 11,6:4A3424 11,7:3E2A1E
+
+@ milk_spiral | shovel | Cow | Milk Spiral
+map A:7088A8 B:FFFFFF C:E4EEFA D:F4F8FF
+put 11,4:C4DAF4 12,5:C4DAF4 11,6:C4DAF4 10,5:C4DAF4
+
+# ---------------------------------------------------------------- Horse
+@ bone_kick | axe | Horse | Bone Kick
+map A:5A5648 B:FFFFF5 C:E3E0CC D:F2F0E0 G:B8B49C
+put 11,5:5A4838 10,6:4A3A2C 11,6:3A2C20 12,6:4A3A2C 11,7:3A2C20 12,7:2E2218 13,6:1E160E 13,7:1E160E 11,8:9A9A9A 12,8:C8C8C8
+
+@ bone_rush | shovel | Horse | Bone Rush
+map A:77735F B:FFFFF5 C:D8D4BC D:ECE9D6
+put 12,3:B8B49C 10,5:B8B49C
+
+# ---------------------------------------------------------------- Pig
+@ bouncy_bacon | axe | Pig | Bouncy Bacon
+map A:9A3A4A B:FFD8DC C:F07888 D:F8A0AC G:FFF0E8
+put 8,3:FFF0E8 9,4:FFF0E8 12,7:FFF0E8 9,3:C0404E 10,4:C0404E 11,5:C0404E 12,6:C0404E
+
+@ baby_bacon_bomb | shovel | Pig | Baby Bacon Bomb
+map A:A84E60 B:FFC8D0 C:F09AAA D:F8B0BC
+put 10,4:1A1A1A 12,4:1A1A1A 10,5:E88098 11,5:C85870 12,5:E88098
+
+# ---------------------------------------------------------------- Blaze
+@ inferno | sword | Blaze | Inferno
+map A:C2260B B:FF8A1E C:FFE27A
+put 13,1:F0661A 14,2:F0661A 14,1:FFB52E 7,8:FFF8C8 8,7:FFF8C8 6,9:FFF8C8
+
+@ firefly | axe | Blaze | Firefly
+map A:8A3A0A B:FFF2A0 C:F6C83A D:FFE070 G:D08A1A
+put 9,1:E8380E 10,1:FF8A1E 8,2:F0661A 11,2:E8380E 9,2:FFB52E 10,2:FF8A1E 8,4:3A2408 10,4:3A2408
+
+# ---------------------------------------------------------------- Chicken (the user's own two, as drawn)
+@ egg_blaster | sword | Chicken | Egg Blaster
+< user-egg_blaster.png
+mask: 3,12 4,12 5,12 1,13 2,13 3,13 1,14 3,14 1,15 2,15
+
+@ chicken_missile | axe | Chicken | Chicken Missile
+< user-chicken_missile.png
+mask: 8,7 9,7 7,8 8,8 9,8 6,9 7,9 8,9 5,10 6,10 7,10 4,11 5,11 6,11 3,12 4,12 5,12 2,13 3,13 4,13 2,14 3,14
+
+# ---------------------------------------------------------------- Guardian
+@ whirlpool_axe | axe | Guardian | Whirlpool Axe
+map A:14506A B:D8FFFA C:3FB0B8 D:6FD8D8 G:FFFFFF
+put 8,4:E8FFFF 9,3:FFFFFF
+
+@ water_splash | sword | Guardian | Water Splash
+map A:1A4AA0 B:6FC0FF C:2F86E8
+put 14,1:FFFFFF 13,1:E0F4FF 14,2:E0F4FF 12,3:BFE8FF 9,5:FFFFFF
+
+@ target_laser | pickaxe | Guardian | Target Laser
+map A:1A4A44 B:E0843C C:5FAF9A D:4F9F8A
+put 10,4:E02828 11,4:FF6A4A
+
+# ---------------------------------------------------------------- Mooshroom
+@ strawbury_swirl | axe | Mooshroom | Strawberry Swirl
+map A:A8305A B:FFE4EC C:F888B0 D:FFB0CC G:FFFFFF
+put 9,1:3FA03A 10,1:2F7F2C 9,2:E82048 10,2:C81838 8,4:FFFFFF 9,3:FFFFFF
+
+@ fungal_trampoline | pickaxe | Mooshroom | Fungal Trampoline
+map A:6E1010 B:FFFFFF C:E02C2C D:C81C1C
+put 8,3:FFFFFF 12,5:FFFFFF 13,8:FFFFFF
+
+@ mushroom_wall | shovel | Mooshroom | Spore Wall
+map A:6E1010 B:F04848 C:D01C1C D:E02C2C
+put 12,3:FFFFFF 10,5:FFFFFF 12,5:FFFFFF 11,7:FFFFFF
+
+# ---------------------------------------------------------------- Sheep
+@ static_laser | sword | Sheep | Static Laser
+map A:A87A08 B:FFE95A C:FFFFFF
+put 12,3:BFF4FF 10,5:BFF4FF 8,7:BFF4FF
+
+@ wool_mine | axe | Sheep | Wool Mine
+map A:6A6A6A B:FFFFFF C:E9E9E9 D:F6F6F6 G:D0D0D0
+put 9,4:FF2020 10,4:C01010 8,3:DADADA 11,5:DADADA
+
+@ wooly_rocket | shovel | Sheep | Wooly Rocket
+map A:6A6A6A B:FFFFFF C:E9E9E9 D:F6F6F6
+put 10,6:FF8A1E 11,6:FFC83A 11,7:E8380E 10,5:FFB52E 9,5:FF8A1E 11,8:C2260B 12,7:E8380E
+
+# ---------------------------------------------------------------- Villager
+@ sonic_hurr | axe | Villager | Sonic Hurr
+map A:6A4A3A B:D8A88C C:BD8B72 D:C99A80 G:A87860
+put 8,3:3A2A20 9,3:3A2A20 10,3:3A2A20 9,4:F4F4F4 10,4:2F8F3F 11,4:9A6A56 12,4:8A5A48 12,5:7A4E3E 11,6:6A4632 12,6:5A3A26 11,7:5A3A26 12,7:4A3020
+
+@ trade_scatter | hoe | Villager | Trade Scatter
+map A:0C5226 B:E0FFEC C:4FE088 D:22B85A
+put 11,4:17964A 12,5:17964A
+
+@ villager_arts | shovel | Villager | Villager Arts
+map A:4A3020
+put 11,3:E84848 12,3:D83030 13,3:C02020 10,4:F06060 11,4:D83030 12,4:C02020 13,4:D83030
+put 9,5:D0D0D0 10,5:B8B8B8 11,5:9A9A9A 12,5:B8B8B8 13,5:D0D0D0
+put 10,6:8FE040 11,6:6CC82A 12,6:8FE040 11,7:6CC82A
+
+# ---------------------------------------------------------------- Phantom
+@ ravenous_membrane | axe | Phantom | Ravenous Membrane
+map A:1A2452 B:9AA8E8 C:4A5CA8 D:6478C8 G:303E86
+put 8,4:7CFF4A 10,4:7CFF4A
+
+@ phantom_flight | shovel | Phantom | Phantom Flight
+map A:1A2452 B:8FA0E0 C:4A5CA8 D:6074C0
+put 10,4:7CFF4A 12,4:7CFF4A 11,6:C8C0A0
+
+# ---------------------------------------------------------------- Polar Bear
+@ bitter_smash | sword | Polar Bear | Bitter Smash
+map A:6E7880 B:FFFFFF C:E4EAF0
+put 13,0:1A1A1A 14,0:1A1A1A 15,0:1A1A1A 15,1:1A1A1A 15,2:1A1A1A 14,1:3A3A3A 11,4:C8D4E0 8,7:C8D4E0
+
+@ fish_gun | axe | Polar Bear | Fish Gun
+map A:6A2420 B:F0A898 C:C8483A D:E06858 G:9A3028
+put 10,4:101010 9,4:F8F8F8 10,6:F0D8C8 12,6:F0D8C8 11,7:F0D8C8 12,7:E8C8B8
+
+@ cub_carrier | shovel | Polar Bear | Cub Carrier
+map A:5E6870 B:FFFFFF C:EEF2F6 D:F8FAFC
+put 10,4:101010 12,4:101010 11,5:202020 11,6:D4DAE0
+
+# ---------------------------------------------------------------- Dolphin
+@ coral_crunch | axe | Dolphin | Coral Crunch
+map A:9A2450 B:FFC0D4 C:F0508A D:FF80A8 G:C83870
+put 9,2:F0D030 10,2:E0B020 9,1:B88A10 10,1:B88A10 11,5:4F7FF0 10,6:4F7FF0 12,6:6F9FFF 11,6:2F4FC0 11,7:3F5FD0 12,7:4F7FF0 13,6:1E2E80 13,7:1E2E80 11,8:1E2E80 12,8:1E2E80
+
+@ rippling_tsunami | sword | Dolphin | Rippling Tsunami
+map A:0E4A6A B:2FA8B0 C:1F86A0
+put 13,0:A8E0E8 12,1:A8E0E8 11,2:A8E0E8 10,3:A8E0E8 9,4:A8E0E8 8,5:A8E0E8 7,6:A8E0E8 6,7:A8E0E8
+put 13,1:F4FFFF 12,2:F4FFFF 11,3:F4FFFF 10,4:F4FFFF 9,5:F4FFFF 8,6:F4FFFF 7,7:F4FFFF 6,8:F4FFFF
+
+@ submerge | pickaxe | Dolphin | Submerge
+map A:34485A B:6FC0FF C:9AB4C6 D:7F9CB0
+put 8,3:E8F4FA 13,8:E8F4FA

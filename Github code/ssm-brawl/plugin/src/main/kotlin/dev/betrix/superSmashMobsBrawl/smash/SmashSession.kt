@@ -78,6 +78,14 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
     /** By a power's key: the slot and the kit's own tool that the power's tool is standing in for. */
     private val replaced=linkedMapOf<String,Pair<Int,ItemStack>>()
     private fun isPower(item:ItemStack?)=item?.itemMeta?.persistentDataContainer?.has(SmashItems.POWER,PersistentDataType.STRING)==true
+    /** A power's tool, drawn as the ability it powers up where its player has Ability Art on (and the tool is the kind that ability's picture is drawn on). */
+    private fun tool(power:SmashPower)=dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player,SmashItems.tool(power),power.spec.ability)
+    /** Ability Art was switched mid-match: the tools the session has put away, to come back later, are shown the other way too. */
+    fun redress(look:(ItemStack)->Unit) {
+        original.forEach {it?.let(look)}
+        stash?.forEach {it?.let(look)}
+        replaced.values.forEach {look(it.second)}
+    }
     private fun empty(slot:Int)=player.inventory.getItem(slot).let {it==null || it.type.isAir}
     private fun free(item:ItemStack?)=dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.free(item)
     /** Is the kit's tool for [ability] put away just now, with a crystal's tool in its place? (A found sword does not do that ability meanwhile.) */
@@ -115,7 +123,7 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
             // A form has empty hands, as in the normal game: the hotbar is put away until it is over.
             if(stash==null)stash=Array(9) {i->inv.getItem(i)?.takeIf {!it.type.isAir}?.clone().also {inv.setItem(i,null)}}
             inv.heldItemSlot=0
-            if(form.spec.key in setOf("squid:3","witch:3")) {makeRoom(0);inv.setItem(0,SmashItems.tool(form))}
+            if(form.spec.key in setOf("squid:3","witch:3")) {makeRoom(0);inv.setItem(0,tool(form))}
             return
         }
         stash?.let {kept->stash=null;kept.forEachIndexed {i,item->if(item!=null)putBack(i,item)}}
@@ -132,10 +140,10 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
                 replaced[power.spec.key]=stands to inv.getItem(stands)!!.clone()
                 // In the kit tool's own slot; or, if that had been put in the backpack, in a free slot of the hotbar: a crystal's tool is to be at hand.
                 val at=if(stands<=8)stands else (8 downTo 0).firstOrNull {empty(it)} ?: stands
-                inv.setItem(stands,null);inv.setItem(at,SmashItems.tool(power))
+                inv.setItem(stands,null);inv.setItem(at,tool(power))
             }
             // One that stands in for nothing is at the right of the hotbar, where the normal game has it.
-            else {val slot=(8 downTo 0).firstOrNull {empty(it)} ?: 8.also {makeRoom(8)};inv.setItem(slot,SmashItems.tool(power))}
+            else {val slot=(8 downTo 0).firstOrNull {empty(it)} ?: 8.also {makeRoom(8)};inv.setItem(slot,tool(power))}
         }
     }
     fun rebuild() {
@@ -155,14 +163,14 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
             // A usable star provides right-click-in-air and held-use packets for these
             // forms. Wither forms fire on attack and keep their hotbar empty.
             form()?.takeIf {it.spec.key in setOf("squid:3","witch:3")}?.let {p ->
-                player.inventory.setItem(0,SmashItems.tool(p))
+                player.inventory.setItem(0,tool(p))
             }
         }
         else powers.values.filter { it.spec.kind==SmashKind.TOOL || it.spec.kind==SmashKind.SUMMON }.forEach { power ->
             val slot=if(power.spec.ability==null)8 else original.indexOfFirst { it?.itemMeta?.persistentDataContainer?.get(NamespacedKey("super-smash-mobs-brawl","abilityid"),PersistentDataType.STRING)==power.spec.ability }.let {
                 if(it<0 && power.spec.material in setOf(Material.BOW,Material.CROSSBOW))original.indexOfFirst { item -> item?.type==Material.BOW }.coerceAtLeast(0) else it.coerceAtLeast(0)
             }
-            player.inventory.setItem(slot,SmashItems.tool(power))
+            player.inventory.setItem(slot,tool(power))
         }
         if(star!=null && form()==null) { val slot=(8 downTo 0).firstOrNull { player.inventory.getItem(it)==null } ?: player.inventory.firstEmpty();if(slot>=0)player.inventory.setItem(slot,star) }
         if(has("villager:3"))(KitService.getKitForPlayer(player)?.getAbility("villager_arts") as? dev.betrix.superSmashMobsBrawl.abilities.VillagerArtsAbility)?.perfection()

@@ -60,6 +60,18 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
     val toolKind: String?
         get() = if (borrowed == null && ::hotbarItemStack.isInitialized) dev.betrix.superSmashMobsBrawl.minigames.LootRules.toolKind(hotbarItemStack.type.name) else null
 
+    /**
+     * The player switched Ability Art mid-match: the copy of the tool kept here changes as the one
+     * in their inventory does ([dev.betrix.superSmashMobsBrawl.services.AbilityArt.redraw]), so
+     * that [teardown] still finds the tool it handed out.
+     */
+    fun redrawTool() {
+        if (::hotbarItemStack.isInitialized) dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player, hotbarItemStack, id)
+    }
+
+    /** Debug: is the tool, exactly as this ability remembers it, somewhere in the inventory (what [teardown] takes out)? */
+    fun toolKnown(): Boolean = ::hotbarItemStack.isInitialized && player.inventory.contains(hotbarItemStack)
+
     /** Set before [setup] when this ability came out of a Mystery Ability instead of the player's kit. */
     var borrowed: Borrowed? = null
 
@@ -179,10 +191,12 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
 
     override fun setup() {
         val lent = borrowed
-        hotbarItemStack = if (lent != null) MysteryAbility.tool(lent, id) else (kitData?.id ?: "hub").let { kit -> dev.betrix.superSmashMobsBrawl.services.KitStatsService.dress(player, kit, id,
+        val made = if (lent != null) MysteryAbility.tool(lent, id) else (kitData?.id ?: "hub").let { kit -> dev.betrix.superSmashMobsBrawl.services.KitStatsService.dress(player, kit, id,
             dev.betrix.superSmashMobsBrawl.services.KitPresentation.abilityItem(kit, id)) }
             // (Skywars and Survival Games: the tool in gold, with the mode's name at the end of its own.)
             .let { dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(minigameService.getMinigameForPlayer(player)?.mode, it) }
+        // (Last, once it is made of what it will be made of: drawn as its ability, if its player has that switched on.)
+        hotbarItemStack = dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player, made, id)
 
         val hotBarItemSlot =
             if (lent != null) lent.slot else when (player.inventory.getItem(abilityData.itemSlot)) {

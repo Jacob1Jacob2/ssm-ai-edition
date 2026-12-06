@@ -269,6 +269,12 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
 
     fun abilityIds(): List<String> = abilities.map { it.id }
 
+    /** Ability Art was switched: every ability's own copy of its tool follows (see [BrawlAbility.redrawTool]). */
+    fun redrawTools() = abilities.forEach { it.redrawTool() }
+
+    /** Debug: the abilities whose tool, as they remember it, is not in the inventory. */
+    fun toolsUnknown(): List<String> = abilities.filterNot { it.toolKnown() }.map { it.id }
+
     companion object {
         /** The ability with this id for [player], or null for an id nothing implements. */
         fun createAbility(id: String, player: Player): BrawlAbility? =

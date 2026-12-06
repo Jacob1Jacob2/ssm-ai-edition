@@ -207,6 +207,16 @@ object ResourcePackService : KoinComponent {
         }
     }
 
+    /** Debug: the files of the pack as it is served right now whose path [wanted] picks; null before there is a pack. */
+    fun served(wanted: (String) -> Boolean): Map<String, ByteArray>? {
+        val bytes = packBytes ?: return null
+        val found = LinkedHashMap<String, ByteArray>()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) { val entry = zip.nextEntry ?: break; if (wanted(entry.name)) found[entry.name] = zip.readBytes() }
+        }
+        return found
+    }
+
     /** Debug: as if [player]'s game had answered the pack with [status] (nobody can press "No" for a bot). */
     fun debugAnswer(player: Player, status: PlayerResourcePackStatusEvent.Status) = PlayerResourcePackStatusEvent(player, packId, status).callEvent()
 
@@ -221,7 +231,7 @@ object ResourcePackService : KoinComponent {
                 .packs(info)
                 .required(false)
                 .replace(true)
-                .prompt(Component.text("Map pictures, menu icons and classic scoreboard spacing. You can play without it, and turn it on later with /settings.", NamedTextColor.GOLD))
+                .prompt(Component.text("Map pictures, menu icons, ability art and classic scoreboard spacing. You can play without it, and turn it on later with /settings.", NamedTextColor.GOLD))
                 .build()
         )
     }
@@ -332,6 +342,8 @@ object ResourcePackService : KoinComponent {
         files["assets/ssm/items/lava_block.json"] =
             """{"model":{"type":"minecraft:model","model":"ssm:item/lava_block"}}""".toByteArray()
 
+        // (Before the selected icons: the Ability Art switch of Misc Settings is one that gets selected.)
+        AbilityArt.addIcon(files)
         SelectionIcons.assets(files)
         // (After the selected icons: those are made for every item model there is, and these need none.)
         dev.betrix.superSmashMobsBrawl.items.UnseenGear.assets(files)
@@ -342,6 +354,10 @@ object ResourcePackService : KoinComponent {
         // shape in the hand and in the hotbar, and no picture of the game's is copied into the pack.
         for (tool in RUBY_TOOLS) files["assets/ssm/items/ruby_$tool.json"] =
             """{"model":{"type":"minecraft:model","model":"minecraft:item/iron_$tool","tints":[{"type":"minecraft:constant","value":$RUBY_TINT}]}}""".toByteArray()
+
+        // Ability Art: every ability's tool drawn as the ability. (Last: it writes the ruby tools
+        // and the unseen ones again, to show the picture where a tool has one written on it.)
+        AbilityArt.addAssets(files)
 
         // Deterministic zip (fixed timestamps, sorted entries) so the hash only changes with content.
         val out = ByteArrayOutputStream()
