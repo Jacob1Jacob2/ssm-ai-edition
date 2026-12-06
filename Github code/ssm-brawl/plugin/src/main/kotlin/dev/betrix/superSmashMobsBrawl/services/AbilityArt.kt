@@ -35,16 +35,23 @@ import org.koin.core.component.inject
  * the tool's own, and is what says what the tool is made of: gold where it is weaker, ruby for a
  * Buffed kit, copper for a Mystery Ability, dark for a Smash Crystal's.
  *
+ * A tool with the Ability Upgrade (the arena item that makes it diamond for a few uses) is the one
+ * exception to the handle: its whole picture is tinted diamond blue (the user, 2026-12-06: "instead
+ * of the tool just being diamond make it also look like the normal item texture ... Just make it
+ * blue tinted").
+ *
  * The pictures are made by bot-testing\ability-textures (art.txt and ArtTool.java, which writes
- * resources/pack/ability-art.zip): the two the user drew themself are in it exactly as drawn.
+ * resources/pack/ability-art.zip): the Chicken Missile the user drew themself is in it exactly as drawn.
  */
 object AbilityArtRules {
     val TOOLS = listOf("sword", "axe", "shovel", "pickaxe", "hoe")
-    /** What a tool is made of -> the ending of the picture it is drawn with (its handle in that material). */
-    val HANDLES = linkedMapOf("iron" to "", "golden" to "_gold", "copper" to "_copper", "netherite" to "_crystal", "wooden" to RUBY)
+    /** What a tool is made of -> the ending of the picture it is drawn with (its handle in that material; all of it in diamond blue). */
+    val HANDLES = linkedMapOf("iron" to "", "golden" to "_gold", "copper" to "_copper", "netherite" to "_crystal", "wooden" to RUBY, "diamond" to DIAMOND)
     /** A Buffed kit's: the iron tool drawn as ruby by the pack, or a wooden one for somebody without it. */
     const val RUBY = "_ruby"
-    private val ENDING = Regex("(?:_gold|_ruby|_copper|_crystal|_pulling_\\d)$")
+    /** A tool with the Ability Upgrade. */
+    const val DIAMOND = "_diamond"
+    private val ENDING = Regex("(?:_gold|_ruby|_copper|_crystal|_diamond|_pulling_\\d)$")
 
     /** The kind of tool a material is ("IRON_AXE" -> "axe", "BOW" -> "bow"), or null for one no picture is drawn on. */
     fun toolOf(material: String): String? {

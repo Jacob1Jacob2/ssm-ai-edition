@@ -1913,12 +1913,29 @@ class BotsCommand : KoinComponent {
                         "Buffed" to (made { stats.look(it, dev.betrix.superSmashMobsBrawl.kits.KitVerdict.BUFFED, true) } to if (bow) ability else "${ability}_ruby"),
                         "Buffed, holder without the pack" to (made { stats.look(it, dev.betrix.superSmashMobsBrawl.kits.KitVerdict.BUFFED, false) } to if (bow) ability else "${ability}_ruby"),
                         "Skywars" to (made { dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(dev.betrix.superSmashMobsBrawl.services.OtherMode.SKYWARS, it) } to if (bow) ability else "${ability}_gold"),
-                        "Mystery Ability" to (made { dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.tool(dev.betrix.superSmashMobsBrawl.abilities.Borrowed(kit, 7, 7, 0.5, 0), ability) } to if (bow) ability else "${ability}_copper"))
+                        "Mystery Ability" to (made { dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.tool(dev.betrix.superSmashMobsBrawl.abilities.Borrowed(kit, 7, 7, 0.5, 0), ability) } to if (bow) ability else "${ability}_copper"),
+                        // (The Ability Upgrade makes the tool diamond where it lies; there is none for a bow.)
+                        "Ability Upgrade" to (made { stack -> if (!bow) stack.type = org.bukkit.Material.valueOf("DIAMOND_${tool.uppercase()}"); stack } to if (bow) ability else "${ability}_diamond"))
                     looks.forEach { (how, pair) -> if (pair.first != pair.second) wrong += "$ability $how shows ${pair.first}, not ${pair.second}" }
                     if (ability in setOf("chicken_missile", "egg_blaster", "roped_arrow", "trade_scatter")) samples += "$ability: " + looks.entries.joinToString { "${it.key} ${it.value.first}" }
                 }
-                log("every way a kit's tool is made (normal, Nerfed, Buffed, Buffed without the pack, Skywars, Mystery Ability) for ${art.tools.size} abilities: ${wrong.size} show the wrong picture${if (wrong.isEmpty()) "" else " ${wrong.take(10)}"}")
+                log("every way a kit's tool is made (normal, Nerfed, Buffed, Buffed without the pack, Skywars, Mystery Ability, Ability Upgrade) for ${art.tools.size} abilities: ${wrong.size} show the wrong picture${if (wrong.isEmpty()) "" else " ${wrong.take(10)}"}")
                 samples.forEach { log("for example, $it") }
+
+                // A Buffed kit's tool is drawn in ruby by the pack: with the Ability Upgrade it is diamond for its uses, and ruby again after them.
+                run {
+                    val items = dev.betrix.superSmashMobsBrawl.items.ItemService
+                    val upgrade = dev.betrix.superSmashMobsBrawl.items.ArenaItem.DIAMOND_AXE
+                    bot.inventory.clear()
+                    bot.inventory.setItem(0, art.dress(bot, stats.look(presentation.abilityItem("chicken", "chicken_missile"), dev.betrix.superSmashMobsBrawl.kits.KitVerdict.BUFFED, true), "chicken_missile"))
+                    fun look() = bot.inventory.getItem(0).let { "${it?.type?.name?.lowercase()}=${art.shown(it) ?: "plain"}" }
+                    val before = look()
+                    val given = items.give(bot, upgrade)
+                    val during = look()
+                    repeat(upgrade.uses + 1) { items.beginCast(bot, "chicken_missile") }
+                    log("a Buffed kit's tool (ruby) and the Ability Upgrade: [$before]; upgraded${if (given) "" else " (NOT given)"}: [$during]; used up: [${look()}]")
+                    bot.inventory.clear()
+                }
 
                 // A Smash Crystal's tool: the picture of the ability it powers up, with the dark handle; a tool of another kind than the ability's own stays as it is.
                 val crystals = dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.specs.filter { it.kind == dev.betrix.superSmashMobsBrawl.smash.SmashKind.TOOL }
@@ -1931,7 +1948,8 @@ class BotsCommand : KoinComponent {
                     if (shown != want) crystalWrong += "${spec.key} shows $shown, not $want"
                     if (shown == null) plain += "${spec.name} (${spec.material.name.lowercase()} for ${spec.ability}, drawn on a ${art.tools[spec.ability]})"
                 }
-                log("Smash Crystal tools: ${crystals.size - plain.size} of ${crystals.size} show their ability's picture with the dark handle, ${crystalWrong.size} wrong $crystalWrong; left as they are: $plain")
+                val enchanted = crystals.count { dev.betrix.superSmashMobsBrawl.smash.SmashItems.tool(dev.betrix.superSmashMobsBrawl.smash.SmashPower(it, 0L)).getData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE) == true }
+                log("Smash Crystal tools: ${crystals.size - plain.size} of ${crystals.size} show their ability's picture with the dark handle, ${crystalWrong.size} wrong $crystalWrong; left as they are: $plain; $enchanted of ${crystals.size} look enchanted")
                 misc.set(bot.uniqueId, option, false)
                 val offCrystals = crystals.count { art.shown(art.dress(bot, dev.betrix.superSmashMobsBrawl.smash.SmashItems.tool(dev.betrix.superSmashMobsBrawl.smash.SmashPower(it, 0L)), it.ability)) != null }
                 val offTools = art.tools.keys.count { ability -> kits.firstOrNull { k -> k.abilities.any { it.id == ability } }?.let { art.shown(art.dress(bot, presentation.abilityItem(it.id, ability), ability)) } != null }
@@ -1955,7 +1973,7 @@ class BotsCommand : KoinComponent {
                 val whose = game.host ?: fighter.uniqueId
                 val before = misc.on(whose, option)
                 fun tools() = (0..40).mapNotNull { fighter.inventory.getItem(it) }.filter { art.abilityOf(it) != null }
-                    .joinToString { "${it.type.name.lowercase()}=${art.shown(it) ?: "plain"}" }
+                    .joinToString { "${it.type.name.lowercase()}=${art.shown(it) ?: "plain"}${if (it.getData(io.papermc.paper.datacomponent.DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE) == true) " (enchanted)" else ""}" }
                 fun unknown() = kit.toolsUnknown().let { if (it.isEmpty()) "every ability knows its tool" else "abilities that no longer know their tool: $it" }
                 runCatching {
                     smash.clear(fighter, true)
@@ -1977,6 +1995,22 @@ class BotsCommand : KoinComponent {
                     smash.clear(fighter, true)
                     if (lend != null) kit.getAbility(lend.second)?.takeIf { it.borrowed != null }?.let(kit::release)
                     log("$where, crystal ended and Mystery Ability handed back: [${tools()}]; ${unknown()}")
+                    // The Ability Upgrade: the tool is diamond for four uses, and drawn as its ability tinted diamond blue.
+                    val items = dev.betrix.superSmashMobsBrawl.items.ItemService
+                    val upgrade = dev.betrix.superSmashMobsBrawl.items.ArenaItem.DIAMOND_AXE
+                    val given = items.give(fighter, upgrade)
+                    val upgraded = (0..8).mapNotNull { fighter.inventory.getItem(it) }.firstOrNull { it.type.name.startsWith("DIAMOND_") && art.abilityOf(it) != null }
+                    log("$where, ${if (given) "an Ability Upgrade picked up" else "no Ability Upgrade could be given"}: [${tools()}]")
+                    if (upgraded != null) {
+                        val id = art.abilityOf(upgraded)!!
+                        misc.set(whose, option, false); art.redraw(fighter)
+                        val off = tools()
+                        misc.set(whose, option, true); art.redraw(fighter)
+                        log("$where, the switch flipped off with the upgrade on: [$off]; and on again: [${tools()}]")
+                        // (Its four uses, and one more cast after them: what an ability does each time it is used.)
+                        repeat(upgrade.uses + 1) { items.beginCast(fighter, id) }
+                        log("$where, the upgrade used up: [${tools()}]")
+                    }
                 }.onFailure { log("$where: FAILED for ${BotManager.displayNameOf(fighter)}: $it"); it.printStackTrace() }
                 misc.set(whose, option, before)
                 art.redraw(fighter)

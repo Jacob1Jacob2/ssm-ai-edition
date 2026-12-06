@@ -26,7 +26,8 @@ import javax.imageio.ImageIO;
  *   mask: x,y x,y ...                      with "<": which of its pixels are the handle
  *
  * A handle pixel that is neither mapped nor put stays the handle, and is what a gold / ruby /
- * copper / crystal tool recolours.
+ * copper / crystal tool recolours. A tool with the Ability Upgrade is the whole picture tinted
+ * diamond blue (<id>_diamond.png; it needs classic/diamond_<tool>.png beside art.txt).
  *
  * build <art.txt> <out folder>            -> <id>.png and <id>_<variant>.png for every texture (and frames)
  * pack <art.txt> <out.zip>                -> the same files and index.txt in one zip: what the plugin carries (resources/pack/ability-art.zip)
@@ -186,6 +187,62 @@ public class ArtTool {
         return img;
     }
 
+    // ------------------------------------------------------------------ the diamond upgrade
+
+    /** The folder of art.txt: the game's own diamond tools are read from its classic\ folder. */
+    static Path root;
+    /**
+     * Diamond blue by how bright it is, dark to light. Bluer than the classic diamond tool's own
+     * blue-green (0x33EBCB), which turned a red or yellow picture olive and grey, not blue.
+     */
+    static final int[][] DIAMOND = {{0, 0x020A0C}, {34, 0x082C36}, {58, 0x0E4A5A}, {88, 0x15708A}, {120, 0x1E9AB8}, {149, 0x28BEDD}, {176, 0x3FDCF5}, {209, 0x8CECFB}, {255, 0xF0FDFF}};
+    /**
+     * How much of the diamond's colour goes into a pixel of the picture. Looked at on a sheet at
+     * 0.55, 0.6 and 0.78: below 0.7 a warm picture goes grey and not blue. (-Dtint=0.6 to try another.)
+     */
+    static double TINT = Double.parseDouble(System.getProperty("tint", "0.78"));
+
+    static int mix(int a, int b, double t) {
+        int out = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int x = (a >> shift) & 255, y = (b >> shift) & 255;
+            out |= ((int) Math.round(x + (y - x) * t) & 255) << shift;
+        }
+        return out;
+    }
+
+    /** The diamond colour as bright as [l] (0..255). */
+    static int diamondTone(int l) {
+        for (int i = 1; i < DIAMOND.length; i++)
+            if (l <= DIAMOND[i][0]) return mix(DIAMOND[i - 1][1], DIAMOND[i][1], (l - DIAMOND[i - 1][0]) / (double) (DIAMOND[i][0] - DIAMOND[i - 1][0]));
+        return DIAMOND[DIAMOND.length - 1][1];
+    }
+
+    /**
+     * The picture on a tool with the Ability Upgrade (the user, 2026-12-06: "instead of the tool
+     * just being diamond make it also look like the normal item texture ... Just make it blue
+     * tinted"): every pixel of the picture keeps its brightness and takes on the diamond's colour.
+     * The handle is as on the game's diamond tool: the wood stays wood, and a sword's guard, which
+     * is diamond there, is diamond blue here. The same pixels as the picture: none comes or goes.
+     */
+    static BufferedImage diamond(Art art) throws Exception {
+        int[] own = load(root.resolve("classic/diamond_" + art.tool + ".png"));
+        int[] iron = load(root.resolve("classic/iron_" + art.tool + ".png"));
+        BufferedImage img = art.image();
+        for (int i = 0; i < N * N; i++) {
+            int p = art.px[i];
+            if ((p >>> 24) == 0) continue;
+            int c;
+            if (!art.handle[i]) c = mix(p, diamondTone(lum(p)), TINT);
+            // (a part of the handle that the game's diamond tool draws in diamond: as bright as it is there)
+            else if ((own[i] >>> 24) != 0 && (own[i] & 0xFFFFFF) != (iron[i] & 0xFFFFFF)) c = diamondTone(lum(own[i]) + 20);
+            else c = p;
+            img.setRGB(i % N, i / N, (p & 0xFF000000) | (c & 0xFFFFFF));
+        }
+        return img;
+    }
+    static boolean upgradable(Art art) { return !art.tool.equals("bow"); }
+
     // ------------------------------------------------------------------ pictures
 
     static void paste(Graphics2D g, BufferedImage img, int ox, int oy, int scale, Color back) {
@@ -225,8 +282,8 @@ public class ArtTool {
 
     static void variants(List<Art> arts, File out) throws Exception {
         int big = 8, pad = 12, cell = N * big + pad;
-        String[] names = {"Normal", "Weaker (gold)", "Buffed (ruby)", "Mystery (copper)", "Crystal"};
-        String[] keys = {null, "gold", "ruby", "copper", "crystal"};
+        String[] names = {"Normal", "Weaker (gold)", "Buffed (ruby)", "Mystery (copper)", "Crystal", "Upgrade (diamond)"};
+        String[] keys = {null, "gold", "ruby", "copper", "crystal", "diamond"};
         int left = 150, top = 34, rowH = cell + 6;
         BufferedImage img = new BufferedImage(left + names.length * cell + pad, top + arts.size() * rowH + pad, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();
@@ -241,8 +298,12 @@ public class ArtTool {
             g.drawString(a.name, pad, oy + 24);
             g.setColor(DIM); g.setFont(new Font("SansSerif", Font.PLAIN, 12));
             g.drawString(a.kit, pad, oy + 44);
-            for (int v = 0; v < keys.length; v++)
-                paste(g, keys[v] == null ? a.image() : recolour(a, keys[v]), left + v * cell, oy, big, SLOT);
+            for (int v = 0; v < keys.length; v++) {
+                if ("diamond".equals(keys[v]) && !upgradable(a)) continue;
+                paste(g, keys[v] == null ? a.image() : "diamond".equals(keys[v]) ? diamond(a) : recolour(a, keys[v]), left + v * cell, oy, big, SLOT);
+                // (and at the size of a hotbar slot, in its corner)
+                paste(g, keys[v] == null ? a.image() : "diamond".equals(keys[v]) ? diamond(a) : recolour(a, keys[v]), left + v * cell, oy, 2, HOTBAR);
+            }
             r++;
         }
         g.dispose();
@@ -267,7 +328,7 @@ public class ArtTool {
         return out.toByteArray();
     }
 
-    /** Every file of the set, by name: <id>.png, its four handle variants where it has a handle, a bow's pulled frames. */
+    /** Every file of the set, by name: <id>.png, its four handle variants where it has a handle, its diamond one, a bow's pulled frames. */
     static Map<String, byte[]> files(List<Art> all) throws Exception {
         LinkedHashMap<String, byte[]> files = new LinkedHashMap<>();
         for (Art art : all) {
@@ -276,12 +337,14 @@ public class ArtTool {
             boolean any = false;
             for (boolean h : art.handle) any |= h;
             if (any) for (String v : RAMPS.keySet()) files.put(art.id + "_" + v + ".png", png(recolour(art, v)));
+            if (upgradable(art)) files.put(art.id + "_diamond.png", png(diamond(art)));
             for (Map.Entry<String, int[]> f : art.frames.entrySet()) files.put(f.getKey() + ".png", png(Art.image(f.getValue())));
         }
         return files;
     }
 
     public static void main(String[] a) throws Exception {
+        root = Paths.get(a[1]).toAbsolutePath().getParent();
         List<Art> all = parse(Paths.get(a[1]));
         switch (a[0]) {
             case "build" -> {

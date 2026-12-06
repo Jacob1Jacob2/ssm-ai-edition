@@ -33,6 +33,13 @@ object ItemService : KoinComponent {
     private val arenas = mutableMapOf<BrawlMinigame, ItemArena>()
     private val casts = mutableMapOf<Pair<UUID, String>, Double>()
     private val upgrades = mutableMapOf<Pair<UUID, String>, Pair<Int, Material>>()
+    /**
+     * The ruby look an upgraded tool had (a Buffed kit's, for somebody with the resource pack: the
+     * iron tool drawn in ruby). It is taken off for as long as the tool is diamond, or the tool
+     * would go on looking ruby and nobody could see the upgrade; it comes back with the tool's
+     * own material.
+     */
+    private val upgradeLooks = mutableMapOf<Pair<UUID, String>, net.kyori.adventure.key.Key>()
     private val cooldowns = mutableMapOf<UUID, Int>()
     private val frozen = mutableMapOf<UUID, Int>()
     private val hidden = mutableMapOf<UUID, Int>()
@@ -114,6 +121,10 @@ object ItemService : KoinComponent {
             val key = player.uniqueId to id
             upgrades[key] = kind.uses to (upgrades[key]?.second ?: item.type)
             item.type = kind.material
+            item.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)?.takeIf { it.namespace() == "ssm" && it.value().startsWith("ruby_") }?.let {
+                upgradeLooks.putIfAbsent(key, it)
+                item.resetData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)
+            }
             item.editMeta { meta -> meta.setEnchantmentGlintOverride(false) }
             ItemPresentation.durability(item, kind.uses, kind.uses)
             player.inventory.setItem(slot, dev.betrix.superSmashMobsBrawl.utils.AbilityTools.prepare(item))
@@ -152,10 +163,12 @@ object ItemService : KoinComponent {
             }
             else {
                 upgrades.remove(key)
+                val look = upgradeLooks.remove(key)
                 for (slot in 0..8) {
                     val item = player.inventory.getItem(slot) ?: continue
                     if (item.itemMeta?.persistentDataContainer?.get(abilityKey, PersistentDataType.STRING) == id) {
                         item.type = upgrade.second; ItemPresentation.clearDurability(item); item.editMeta { it.setEnchantmentGlintOverride(false) }
+                        look?.let { item.setData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL, it) }
                         player.inventory.setItem(slot, dev.betrix.superSmashMobsBrawl.utils.AbilityTools.prepare(item))
                     }
                 }
@@ -388,6 +401,7 @@ object ItemService : KoinComponent {
         DiamondHelmet.clear(player)
         reveal(player); frozen.remove(player.uniqueId); cooldowns.remove(player.uniqueId); lives.remove(player.uniqueId)
         upgrades.keys.removeIf { it.first == player.uniqueId }; casts.keys.removeIf { it.first == player.uniqueId }
+        upgradeLooks.keys.removeIf { it.first == player.uniqueId }
         if (appleCaps.remove(player.uniqueId) != null) {
             player.absorptionAmount = 0.0
             absorptionCaps.remove(player.uniqueId)?.let { player.getAttribute(org.bukkit.attribute.Attribute.MAX_ABSORPTION)?.baseValue = it }

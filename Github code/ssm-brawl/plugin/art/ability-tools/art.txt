@@ -186,10 +186,18 @@ put 13,1:F0661A 14,2:F0661A 14,1:FFB52E 7,8:FFF8C8 8,7:FFF8C8 6,9:FFF8C8
 map A:8A3A0A B:FFF2A0 C:F6C83A D:FFE070 G:D08A1A
 put 9,1:E8380E 10,1:FF8A1E 8,2:F0661A 11,2:E8380E 9,2:FFB52E 10,2:FF8A1E 8,4:3A2408 10,4:3A2408
 
-# ---------------------------------------------------------------- Chicken (the user's own two, as drawn)
+# ---------------------------------------------------------------- Chicken
+# The Egg Blaster was the user's own drawing (user-egg_blaster.png) until 2026-12-06: "You should redo
+# the egg blaster I made I feel like you would do it better". Three eggs flying up the blade, the one
+# at the guard cracked open with its yolk showing (their drawing had the yolk there too).
 @ egg_blaster | sword | Chicken | Egg Blaster
-< user-egg_blaster.png
-mask: 3,12 4,12 5,12 1,13 2,13 3,13 1,14 3,14 1,15 2,15
+map A:6B4A2A B:FFFFFF C:FFF3D6
+put 11,3:6B4A2A 12,4:6B4A2A 8,6:6B4A2A 9,7:6B4A2A
+put 14,2:E9D6B0 13,3:E9D6B0 11,5:E9D6B0 10,6:E9D6B0
+put 13,2:FFFFFF 10,5:FFFFFF
+put 7,8:F9B501 6,9:F28A0A 8,8:FFD23F 7,9:FFD23F 8,7:FFFFFF 7,7:FFFFFF 6,8:FFFFFF
+
+# The Chicken Missile is the user's own, as drawn.
 
 @ chicken_missile | axe | Chicken | Chicken Missile
 < user-chicken_missile.png

@@ -37,13 +37,13 @@ class AbilityArtTest : StringSpec({
         tools.values.groupingBy { it }.eachCount().toSortedMap() shouldBe sortedMapOf("axe" to 26, "bow" to 2, "hoe" to 1, "pickaxe" to 4, "shovel" to 15, "sword" to 12)
     }
 
-    "a tool has its picture with each handle, a bow its three pulls, and every picture is the size of the game's own" {
+    "a tool has its picture with each handle and in diamond, a bow its three pulls, and every picture is the size of the game's own" {
         for ((ability, tool) in tools) {
-            val wanted = if (tool == "bow") listOf("", "_pulling_0", "_pulling_1", "_pulling_2") else listOf("", "_gold", "_ruby", "_copper", "_crystal")
+            val wanted = if (tool == "bow") listOf("", "_pulling_0", "_pulling_1", "_pulling_2") else listOf("", "_gold", "_ruby", "_copper", "_crystal", "_diamond")
             wanted.filter { "$ability$it" !in pictures } shouldBe emptyList()
         }
         pictures.keys.filter { AbilityArtRules.abilityOf(it) !in tools } shouldBe emptyList()
-        pictures.size shouldBe 58 * 5 + 2 * 4
+        pictures.size shouldBe 58 * 6 + 2 * 4
         pictures.filter { (_, png) -> ImageIO.read(ByteArrayInputStream(png)).let { it.width != 16 || it.height != 16 } }.keys shouldBe emptySet()
     }
 
@@ -70,14 +70,35 @@ class AbilityArtTest : StringSpec({
         wrong shouldBe emptyList()
     }
 
+    "a tool with the Ability Upgrade is its picture tinted diamond blue: the same pixels, bluer" {
+        fun pixels(name: String) = ImageIO.read(ByteArrayInputStream(pictures.getValue(name))).let { image -> IntArray(256) { image.getRGB(it % 16, it / 16) } }
+        fun there(pixel: Int) = (pixel ushr 24) >= 0x20
+        // How much bluer than red a pixel is.
+        fun blue(pixel: Int) = (pixel and 0xFF) - ((pixel shr 16) and 0xFF)
+        val wrong = ArrayList<String>()
+        for ((ability, tool) in tools) {
+            if (tool == "bow") continue
+            val plain = pixels(ability)
+            val diamond = pixels("${ability}_diamond")
+            if ((0 until 256).any { there(plain[it]) != there(diamond[it]) }) wrong += "${ability}_diamond has other pixels"
+            val drawn = (0 until 256).filter { there(plain[it]) }
+            // The head of the tool is tinted (the wood of the handle is the diamond tool's own, so it stays), and what is tinted is blue.
+            val changed = drawn.filter { (plain[it] and 0xFFFFFF) != (diamond[it] and 0xFFFFFF) }
+            if (changed.size < 5) wrong += "$ability: only ${changed.size} of ${drawn.size} pixels are tinted"
+            if (changed.count { blue(diamond[it]) > 0 } < changed.size * 9 / 10) wrong += "$ability: tinted, but not blue"
+        }
+        wrong shouldBe emptyList()
+    }
+
     "what a material is drawn with" {
         AbilityArtRules.toolOf("IRON_AXE") shouldBe "axe"
         AbilityArtRules.toolOf("golden_pickaxe") shouldBe "pickaxe"
         AbilityArtRules.toolOf("NETHERITE_SWORD") shouldBe "sword"
+        AbilityArtRules.toolOf("DIAMOND_SWORD") shouldBe "sword"
         AbilityArtRules.toolOf("BOW") shouldBe "bow"
-        // Nothing is drawn on these: a crossbow is another shape, and no ability tool is stone or diamond.
+        // Nothing is drawn on these: a crossbow is another shape, and no ability tool is stone.
         AbilityArtRules.toolOf("CROSSBOW") shouldBe null
-        AbilityArtRules.toolOf("DIAMOND_SWORD") shouldBe null
+        AbilityArtRules.toolOf("DIAMOND_HELMET") shouldBe null
         AbilityArtRules.toolOf("STONE_AXE") shouldBe null
         AbilityArtRules.toolOf("IRON_INGOT") shouldBe null
         AbilityArtRules.toolOf("NETHER_STAR") shouldBe null
@@ -88,6 +109,10 @@ class AbilityArtTest : StringSpec({
         picture("NETHERITE_AXE", "chicken_missile") shouldBe "chicken_missile_crystal"
         picture("WOODEN_AXE", "chicken_missile") shouldBe "chicken_missile_ruby"
         picture("IRON_AXE", "chicken_missile", ruby = true) shouldBe "chicken_missile_ruby"
+        // The Ability Upgrade makes the tool diamond: the picture, tinted.
+        picture("DIAMOND_AXE", "chicken_missile") shouldBe "chicken_missile_diamond"
+        picture("DIAMOND_SWORD", "egg_blaster") shouldBe "egg_blaster_diamond"
+        picture("DIAMOND_SWORD", "chicken_missile") shouldBe null
         picture("IRON_SWORD", "egg_blaster") shouldBe "egg_blaster"
         picture("BOW", "roped_arrow") shouldBe "roped_arrow"
         // A picture fits the tool it was drawn on and no other.
@@ -96,6 +121,7 @@ class AbilityArtTest : StringSpec({
         picture("CROSSBOW", "roped_arrow") shouldBe null
         picture("IRON_AXE", "not_an_ability") shouldBe null
         AbilityArtRules.abilityOf("needler_gold") shouldBe "needler"
+        AbilityArtRules.abilityOf("needler_diamond") shouldBe "needler"
         AbilityArtRules.abilityOf("roped_arrow_pulling_2") shouldBe "roped_arrow"
         AbilityArtRules.abilityOf("wool_mine") shouldBe "wool_mine"
     }
@@ -154,14 +180,19 @@ class AbilityArtTest : StringSpec({
         // (And none is made up for an item the pack had no unseen model of.)
         files.containsKey("assets/ssm/items/unseen_minecraft_iron_sword.json") shouldBe false
         // Nothing else of the game's is touched.
-        files.keys.filter { it.startsWith("assets/minecraft/") }.size shouldBe 5 * 5 + 1
+        files.keys.filter { it.startsWith("assets/minecraft/") }.size shouldBe 6 * 5 + 1
     }
 
-    "the two the user drew are in the pack exactly as drawn" {
+    "the Chicken Missile the user drew is in the pack exactly as drawn, and the Egg Blaster is the sword recoloured" {
         fun sha(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02X".format(it) }
         sha(pictures.getValue("chicken_missile")).take(12) shouldBe "4B5827F7BE74"
         // (Its handle in gold is another picture.)
         (sha(pictures.getValue("chicken_missile_gold")) == sha(pictures.getValue("chicken_missile"))) shouldBe false
+        // The Egg Blaster was the user's own drawing too, a few pixels off the sword; drawn again on
+        // 2026-12-06 at their word, it has the sword's pixels like every other sword here.
+        fun shape(name: String) = ImageIO.read(ByteArrayInputStream(pictures.getValue(name))).let { image -> (0 until 256).filter { (image.getRGB(it % 16, it / 16) ushr 24) >= 0x20 } }
+        shape("egg_blaster") shouldBe shape("needler")
+        shape("egg_blaster").size shouldBe 84
     }
 
     "Ability Art is on for a player who has never touched the switch" {

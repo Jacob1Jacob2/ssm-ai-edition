@@ -58,7 +58,11 @@ object SmashItems {
             it.persistentDataContainer.set(POWER,PersistentDataType.STRING,power.spec.key)
             it.lore(toolLore(power))
         }
-        setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE,!power.spec.material.name.startsWith("NETHERITE_") && (power.spec.tier!=SmashTier.LIGHT || power.spec.key=="zombie:0"))
+        // A crystal that turns one of the kit's tools into a stronger one says so: the tool looks enchanted
+        // (the user, 2026-12-06: "make the tool also look enchanted so they know thats what the crystal did
+        // was make their tool stronger"). Until then a netherite tool had no glint, and with Ability Art on
+        // only its dark handle told it from the kit's own.
+        setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE,power.spec.kind==SmashKind.TOOL || (power.spec.tier!=SmashTier.LIGHT || power.spec.key=="zombie:0"))
         if(power.spec.uses>0) {
             setData(DataComponentTypes.MAX_STACK_SIZE,1)
             setData(DataComponentTypes.MAX_DAMAGE,power.spec.uses)
