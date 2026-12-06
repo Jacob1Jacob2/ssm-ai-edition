@@ -1871,8 +1871,10 @@ class BotsCommand : KoinComponent {
             }
 
             // ---- every tool that can be made, and what it shows
-            val profile = BotManager.rosterProfiles().firstOrNull() ?: return@runCatching log("the roster is empty")
-            val bot = BotManager.spawn(profile) ?: return@runCatching log("could not spawn ${profile.name}")
+            // (In a match of sixteen the first of the roster is playing: whoever is free walks the lobby, and with nobody free only this part is skipped.)
+            val bot = BotManager.rosterProfiles().firstNotNullOfOrNull { BotManager.spawn(it) }
+            if (bot == null) log("no bot is free to walk the lobby: that part is skipped")
+            else {
             dev.betrix.superSmashMobsBrawl.services.LobbyService.assign(bot, 1)
             dev.betrix.superSmashMobsBrawl.services.HubService.tryTeleportToDefaultHub(bot)
             val was = misc.on(bot.uniqueId, option)
@@ -1937,6 +1939,7 @@ class BotsCommand : KoinComponent {
             } finally {
                 misc.set(bot.uniqueId, option, was)
                 BotManager.despawn(bot)
+            }
             }
 
             // ---- in a match
