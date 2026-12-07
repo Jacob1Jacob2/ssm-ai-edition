@@ -120,7 +120,7 @@ class HungerPassive(player: Player) : BrawlPassive("hunger", player), KoinCompon
 
     /** The points this player's own game is told the bar holds, with the double jump in hand or not. (Asked by tests too: a bot has no game to tell.) */
     fun shown(jumpInHand: Boolean = player.allowFlight): Int = HungerRules.shown(player.foodLevel, jumpInHand,
-        minigameService.getMinigameForPlayer(player)?.mode?.grounded == true)
+        minigameService.getMinigameForPlayer(player)?.mode?.realHunger == true)
 
     private fun reset() {
         player.feed()

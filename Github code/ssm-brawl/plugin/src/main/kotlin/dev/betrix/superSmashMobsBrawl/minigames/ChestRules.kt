@@ -65,10 +65,10 @@ object ChestRules {
     fun corruptFrom(duelFrom: Int): Int = if (duelFrom < 0) CORRUPT_AFTER else minOf(duelFrom + DUEL_GRACE, CORRUPT_AFTER)
 
     /** How far out from the middle the map still stands, [since] seconds after the corruption started on a map that reached [outer] blocks out. */
-    fun corruptReach(since: Int, outer: Double): Double = when {
+    fun corruptReach(since: Int, outer: Double, inner: Double = CORRUPT_INNER): Double = when {
         since <= 0 -> outer
-        since >= CORRUPT_SECONDS -> minOf(outer, CORRUPT_INNER)
-        else -> outer - (outer - minOf(outer, CORRUPT_INNER)) * since / CORRUPT_SECONDS
+        since >= CORRUPT_SECONDS -> minOf(outer, inner)
+        else -> outer - (outer - minOf(outer, inner)) * since / CORRUPT_SECONDS
     }
 
     /** How wide the border of a match is [seconds] in, on a map whose border starts [full] wide. */

@@ -18,7 +18,18 @@ enum class JumpKind(val id: String, val launch: JumpSim.Launch, val flown: Boole
     WOLF("wolf", JumpSim.WOLF, true),
     /** The goat crouches on the ground to charge its leap: half takes a second and a half, all of it three. */
     GOAT("goat", JumpSim.GOAT, true, listOf(0.5f to JumpSim.GOAT_HALF, 1f to JumpSim.GOAT_FULL)),
-    SPIDER("spider", JumpSim.SPIDER, false);
+    SPIDER("spider", JumpSim.SPIDER, false),
+
+    // The same jumps as SSM Skywars and SSM Survival Games have them: three quarters of the push.
+    WEAK("weak", JumpSim.WEAK_STANDARD, true),
+    WEAK_FLAPS("weak", JumpSim.WEAK_STANDARD, false),
+    WEAK_BOUNCY("weak-bouncy", JumpSim.WEAK_BOUNCY, true),
+    WEAK_WOLF("weak-wolf", JumpSim.WEAK_WOLF, true),
+    WEAK_GOAT("weak-goat", JumpSim.WEAK_GOAT, true, listOf(0.5f to JumpSim.WEAK_GOAT_HALF, 1f to JumpSim.WEAK_GOAT_FULL)),
+    WEAK_SPIDER("weak-spider", JumpSim.WEAK_SPIDER, false);
+
+    /** A chicken's: planned with the plain jump of its strength, flown its own way. */
+    val flaps: Boolean get() = this == FLAPS || this == WEAK_FLAPS
 
     /** The highest landing this jump gets onto at all, charged as far as it goes. */
     val rise: Double get() = JumpSim.reachOf(charged.lastOrNull()?.second ?: launch).rise
@@ -45,9 +56,13 @@ data class Mobility(val up: Double, val across: Double, val climb: Double = 0.0,
      * The kind of fighter whose long jumps this one plans with ([ArenaJumps] keeps one set for
      * each): its own, but for the chicken, which uses the ones worked out for a standard jump.
      */
-    val home: Mobility get() = if (jumps == JumpKind.FLAPS) JUMPER else this
+    val home: Mobility get() = when (jumps) { JumpKind.FLAPS -> JUMPER; JumpKind.WEAK_FLAPS -> WEAK_JUMPER; else -> this }
 
     companion object {
+        /** What the weaker air jump of Skywars and Survival Games is planned to give: see [WEAK_JUMPER]. */
+        const val WEAK_UP = 3.0
+        const val WEAK_ACROSS = 4.5
+
         /** No air jump in hand: steps, hops and short running jumps only. */
         val WALKER = Mobility(1.25, 3.0)
         /** The standard double jump. */
@@ -89,24 +104,38 @@ data class Mobility(val up: Double, val across: Double, val climb: Double = 0.0,
          * Domes). So only the hop across a one-block gap is planned on, and the rest is bridged.
          */
         val CAREFUL = Mobility(1.25, 2.0)
-        /** The chicken in Skywars and Survival Games: two flaps and no more. */
-        val TWO_FLAPS = Mobility(7.0, 7.0, jumps = JumpKind.FLAPS)
-        /** The spider there: its leap is gone with everybody's air jump, its walls are still floor. */
-        val WALL_WALKER = Mobility(1.25, 3.0, 48.0, JumpKind.SPIDER)
+
+        // SSM Skywars and SSM Survival Games from 2026-12-06: everybody has their air jump again,
+        // three quarters of the push of it (the user: "you should be able to double jump but it
+        // should be less than normal same with the chicken flaps"). Flown by JumpSim that gets
+        // onto a ledge 3.5 blocks up and over a gap of 7.5 at a run, where the normal jump has
+        // 5.5 and 10.25; the rules here are the normal game's (4.5 and 6) cut down by as much
+        // (ChestRulesTest holds them inside what is flown).
+        /** The standard double jump there. */
+        val WEAK_JUMPER = Mobility(WEAK_UP, WEAK_ACROSS, jumps = JumpKind.WEAK)
+        /** The chicken there: eight flaps on a full bar as anywhere, each worth about two blocks. */
+        val WEAK_FLIER = Mobility(13.0, WEAK_ACROSS, jumps = JumpKind.WEAK_FLAPS)
+        /** The spider there: a shorter leap, and walls are floor as they always were. */
+        val WEAK_CLIMBER = Mobility(WEAK_UP, WEAK_ACROSS, 48.0, JumpKind.WEAK_SPIDER)
+        val WEAK_BOUNCER = Mobility(WEAK_UP, WEAK_ACROSS, jumps = JumpKind.WEAK_BOUNCY)
+        val WEAK_POUNCER = Mobility(WEAK_UP, WEAK_ACROSS, jumps = JumpKind.WEAK_WOLF)
+        val WEAK_LEAPER = Mobility(WEAK_UP, WEAK_ACROSS, jumps = JumpKind.WEAK_GOAT)
 
         /**
-         * [grounded] is a match of Skywars or Survival Games, where nobody has an air jump: a
-         * chicken has two flaps there and a spider only its walls. (In the normal game both are
-         * what they are whether or not they have the breath for it just now: see above.)
+         * [weak] is a match of Skywars or Survival Games, where every air jump is three quarters
+         * of itself. A kit with no air jump just now ([airJump] false, somebody too hungry for it
+         * say) hops as carefully there as everybody did while the modes had no air jump at all.
+         * (A chicken and a spider are what they are whether or not they have the breath for it
+         * just now: see above.)
          */
-        fun of(kitId: String?, airJump: Boolean, grounded: Boolean = false): Mobility = when (kitId) {
-            "chicken" -> if (grounded) TWO_FLAPS else FLIER
-            "spider" -> if (grounded) WALL_WALKER else CLIMBER
-            else -> if (grounded) CAREFUL else if (!airJump) WALKER else when (kitId) {
-                "slime", "magma_cube" -> BOUNCER
-                "wolf" -> POUNCER
-                "goat" -> LEAPER
-                else -> JUMPER
+        fun of(kitId: String?, airJump: Boolean, weak: Boolean = false): Mobility = when (kitId) {
+            "chicken" -> if (weak) WEAK_FLIER else FLIER
+            "spider" -> if (weak) WEAK_CLIMBER else CLIMBER
+            else -> if (!airJump) (if (weak) CAREFUL else WALKER) else when (kitId) {
+                "slime", "magma_cube" -> if (weak) WEAK_BOUNCER else BOUNCER
+                "wolf" -> if (weak) WEAK_POUNCER else POUNCER
+                "goat" -> if (weak) WEAK_LEAPER else LEAPER
+                else -> if (weak) WEAK_JUMPER else JUMPER
             }
         }
     }

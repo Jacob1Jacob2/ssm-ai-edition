@@ -39,7 +39,12 @@ object OtherGamemodes : KoinComponent {
     /** A player's choices: the mode last picked, and for each mode a map of it, or null for any. */
     data class Choice(var mode: OtherMode = OtherMode.DOMINATION, val maps: MutableMap<OtherMode, String> = mutableMapOf(),
         /** Chest Items: how full the chests of Skywars and Survival Games are (LootRules.CHEST_LEVELS), whatever Items says in Game Settings. */
-        var chests: Int = dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT)
+        var chests: Int = dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT,
+        /**
+         * The map modifiers of these modes, apart from the ones Choose Map has for the normal game
+         * (the user plays that with Reverse on; here they start off): the four eyes beside the chest.
+         */
+        var reverse: ReverseMode = ReverseMode.OFF, var reflect: ReflectMode = ReflectMode.OFF, var scale: MapScale = MapScale.NORMAL)
 
     private val choices = ConcurrentHashMap<UUID, Choice>()
     private var file: File? = null
@@ -66,16 +71,26 @@ object OtherGamemodes : KoinComponent {
     fun store(choice: Choice): String =
         (listOf(choice.mode.id) + choice.maps.entries.sortedBy { it.key.ordinal }.map { "${it.key.id}=${it.value}" } +
             // (Chest Items only when it is not what it starts as: a file written before there was such a thing reads the same.)
-            (if (choice.chests != dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT) listOf("$CHESTS=${choice.chests}") else emptyList())).joinToString(",")
+            (if (choice.chests != dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_DEFAULT) listOf("$CHESTS=${choice.chests}") else emptyList()) +
+            // (And a map modifier only when it is on.)
+            listOfNotNull("$REVERSE=${choice.reverse.name.lowercase()}".takeIf { choice.reverse != ReverseMode.OFF },
+                "$REFLECT=${choice.reflect.name.lowercase()}".takeIf { choice.reflect != ReflectMode.OFF },
+                "$SIZE=${choice.scale.name.lowercase()}".takeIf { choice.scale != MapScale.NORMAL })).joinToString(",")
     private const val CHESTS = "chests"
+    private const val REVERSE = "reverse"
+    private const val REFLECT = "reflect"
+    private const val SIZE = "size"
 
     fun restore(saved: String): Choice {
         val parts = saved.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         val choice = Choice(OtherMode.of(parts.firstOrNull()) ?: OtherMode.DOMINATION)
         for (part in parts.drop(1)) {
-            if (part.substringBefore('=') == CHESTS) {
-                part.substringAfter('=', "").toIntOrNull()?.takeIf { it in dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_LEVELS }?.let { choice.chests = it }
-                continue
+            val value = part.substringAfter('=', "")
+            when (part.substringBefore('=')) {
+                CHESTS -> { value.toIntOrNull()?.takeIf { it in dev.betrix.superSmashMobsBrawl.minigames.LootRules.CHEST_LEVELS }?.let { choice.chests = it }; continue }
+                REVERSE -> { ReverseMode.entries.find { it.name.equals(value, true) }?.let { choice.reverse = it }; continue }
+                REFLECT -> { ReflectMode.entries.find { it.name.equals(value, true) }?.let { choice.reflect = it }; continue }
+                SIZE -> { MapScale.entries.find { it.name.equals(value, true) }?.let { choice.scale = it }; continue }
             }
             val mode = OtherMode.of(part.substringBefore('=')) ?: continue
             part.substringAfter('=', "").takeIf { it.isNotBlank() }?.let { choice.maps[mode] = it }
@@ -102,6 +117,20 @@ object OtherGamemodes : KoinComponent {
     const val BACK_SLOT = 45
     const val PLAY_SLOT = 47
     const val CHESTS_SLOT = 49
+    /** The map modifiers, in the four slots right of the chest (the user, 2026-12-06: "theres 4 slots next to the chest which is perfect spot to put the reverse, flip, big or small"). */
+    const val REVERSE_SLOT = 50
+    const val REFLECT_SLOT = 51
+    const val BIGGER_SLOT = 52
+    const val SMALLER_SLOT = 53
+
+    /**
+     * Why a mode cannot be played on a map made this size, or null where it can. A button of the
+     * menu that would do nothing says so and is dark, and the match is played at the map's own size.
+     */
+    fun refused(mode: OtherMode, scale: MapScale): String? = null
+
+    /** The size a match of [mode] is played at with [choice]: the one picked, if the mode can have it. */
+    fun scaleFor(mode: OtherMode, choice: Choice): MapScale = choice.scale.takeIf { refused(mode, it) == null } ?: MapScale.NORMAL
 
     /**
      * The maps a mode is to have and the block each is shown as, in the order of the user's
@@ -194,6 +223,32 @@ object OtherGamemodes : KoinComponent {
                 player.playSound(player.location, Sound.UI_BUTTON_CLICK, 0.6f, 1.2f)
                 openMenu(player)
             }
+            // The map modifiers of these three modes: the same four eyes as Choose Map has, kept apart from those.
+            fun modifier(slot: Int, name: String, model: net.kyori.adventure.key.Key, active: Boolean, about: String, refused: String? = null, click: () -> Unit) {
+                val eye = ItemStack.of(Material.ENDER_EYE).apply {
+                    editMeta {
+                        it.displayName(plain(name, if (refused != null) NamedTextColor.DARK_GRAY else if (active) NamedTextColor.AQUA else NamedTextColor.GRAY))
+                        it.lore(listOf(gray(about)) + if (refused != null) listOf(plain(refused, NamedTextColor.RED)) else footer(false, "", "Click to change"))
+                    }
+                    setData(DataComponentTypes.ITEM_MODEL, model)
+                    setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, active && refused == null)
+                }
+                set(slot, if (refused != null) MenuIcons.dark(eye) else eye) {
+                    if (refused != null) return@set unavailable(player)
+                    click()
+                    save()
+                    player.playSound(player.location, Sound.UI_BUTTON_CLICK, 0.6f, 1.2f)
+                    openMenu(player)
+                }
+            }
+            modifier(REVERSE_SLOT, "Reverse: ${choice.reverse.label}", ResourcePackService.REVERSE_EYE_MODEL, choice.reverse != ReverseMode.OFF,
+                "Mirror the whole map") { choice.reverse = ReverseMode.entries[(choice.reverse.ordinal + 1) % ReverseMode.entries.size] }
+            modifier(REFLECT_SLOT, "Reflect: ${choice.reflect.label}", net.kyori.adventure.key.Key.key("ssm", "eye_reflect"), choice.reflect != ReflectMode.OFF,
+                "Keep one half and mirror it") { choice.reflect = ReflectMode.entries[(choice.reflect.ordinal + 1) % ReflectMode.entries.size] }
+            modifier(BIGGER_SLOT, "2× Bigger: ${if (choice.scale == MapScale.BIG) "On" else "Off"}", net.kyori.adventure.key.Key.key("ssm", "eye_expand"), choice.scale == MapScale.BIG,
+                "Twice the size", refused(choice.mode, MapScale.BIG)) { choice.scale = if (choice.scale == MapScale.BIG) MapScale.NORMAL else MapScale.BIG }
+            modifier(SMALLER_SLOT, "2× Smaller: ${if (choice.scale == MapScale.SMALL) "On" else "Off"}", net.kyori.adventure.key.Key.key("ssm", "eye_shrink"), choice.scale == MapScale.SMALL,
+                "Half the size", refused(choice.mode, MapScale.SMALL)) { choice.scale = if (choice.scale == MapScale.SMALL) MapScale.NORMAL else MapScale.SMALL }
             val mode = choice.mode
             val playable = mapsOf(mode).isNotEmpty()
             if (playable) set(PLAY_SLOT, item(Material.EMERALD_BLOCK, "Play", NamedTextColor.GREEN, listOf(
@@ -236,10 +291,13 @@ object OtherGamemodes : KoinComponent {
     /**
      * The setup a match of [mode] is played with: everything [base] has from Game Settings, with
      * the mode's own number of players, its own map, and what the mode fixes (two teams in
-     * Domination, one life in the other two). The map modifiers stay off: these maps are played as
-     * built (the user, 2026-11-30: "Off for now").
+     * Domination, one life in the other two). The map modifiers are the modes' own ([modifiers],
+     * the four eyes of this menu; none for a match that names none), not the ones Choose Map has
+     * for the normal game. (They were off altogether, by the user's "Off for now" of 2026-11-30,
+     * until 2026-12-06: "now the map modifiers lets add them here".)
      */
-    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?, random: kotlin.random.Random = kotlin.random.Random.Default, chests: Int? = null): GameSetupService.Setup = base.copy().apply {
+    fun setupFor(base: GameSetupService.Setup, mode: OtherMode, map: String?, random: kotlin.random.Random = kotlin.random.Random.Default, chests: Int? = null,
+                 modifiers: Choice? = null): GameSetupService.Setup = base.copy().apply {
         this.mode = mode
         modeMap = map
         // ([chests]: Chest Items as the player has it; null for a match that goes by the Items setting, as a test's does.)
@@ -249,9 +307,9 @@ object OtherGamemodes : KoinComponent {
         playersRandom = false
         if (mode.oneLife) lives = 1
         if (mode.alwaysTeams) matchMode = MatchMode.TEAMS
-        reverseMap = false; reverseRandom = false
-        reflectMode = ReflectMode.OFF
-        mapScale = MapScale.NORMAL
+        reverseMode = modifiers?.reverse ?: ReverseMode.OFF
+        reflectMode = modifiers?.reflect ?: ReflectMode.OFF
+        mapScale = modifiers?.let { scaleFor(mode, it) } ?: MapScale.NORMAL
     }
 
     fun start(player: Player) {
@@ -261,6 +319,6 @@ object OtherGamemodes : KoinComponent {
             player.sendMessage(plain("${mode.label} has no maps installed yet.", NamedTextColor.YELLOW))
             return
         }
-        GameSetupService.startGame(player, setupFor(GameSetupService.setupOf(player), mode, pickedMap(player.uniqueId, mode)?.id, chests = choice.chests))
+        GameSetupService.startGame(player, setupFor(GameSetupService.setupOf(player), mode, pickedMap(player.uniqueId, mode)?.id, chests = choice.chests, modifiers = choice))
     }
 }

@@ -27,16 +27,26 @@ class DefaultWorldManager(private val minigame: BrawlMinigame) :
     private var brawlWorld: BrawlGameWorld? = null
 
     override suspend fun loadWorld(gameId: String): Result<BrawlGameWorld, Exception> {
-        // One of the other modes plays on its own maps, as they were built: the one picked in
-        // Other Gamemodes, or any of them that has a place to start for everybody.
+        // One of the other modes plays on its own maps: the one picked in Other Gamemodes, or any
+        // of them that has a place to start for everybody, with the map modifiers picked there
+        // (OtherGamemodes.setupFor puts them into the match's settings; none unless some were).
         minigame.mode?.let { mode ->
             val maps = dataService.getModeMaps(mode.id)
             val map = minigame.settings.modeMap?.let { id -> maps.firstOrNull { it.id == id } }
                 ?: maps.filter { it.spawnPoints.size >= minigame.allPlayers().size }.randomOrNull()
                 ?: maps.randomOrNull()
                 ?: return Err(RuntimeException("${mode.label} has no maps installed."))
+            val transform = minigame.settings.resolveTransform()
+            // (A map this size made over takes seconds, Survival Games at twice the size about
+            // twenty-five: said, so that the wait in the lobby is not taken for a start that failed.)
+            if (transform.key.isNotEmpty() && (mode == dev.betrix.superSmashMobsBrawl.services.OtherMode.SURVIVAL_GAMES ||
+                    transform.scale == dev.betrix.superSmashMobsBrawl.services.MapScale.BIG)) {
+                val line = net.kyori.adventure.text.Component.text("Game> ", net.kyori.adventure.text.format.NamedTextColor.BLUE)
+                    .append(net.kyori.adventure.text.Component.text("Building the map (${transform.description}), one moment...", net.kyori.adventure.text.format.NamedTextColor.WHITE))
+                minigame.allPlayers().forEach { it.player?.sendMessage(line) }
+            }
             return try {
-                worldService.copyAndLoadWorld(map, gameId).map { it as BrawlGameWorld }.also { result -> result.map { loaded -> brawlWorld = loaded } }
+                worldService.copyAndLoadWorld(map, gameId, transform = transform).map { it as BrawlGameWorld }.also { result -> result.map { loaded -> brawlWorld = loaded } }
             } catch (e: Exception) {
                 Err(e)
             }

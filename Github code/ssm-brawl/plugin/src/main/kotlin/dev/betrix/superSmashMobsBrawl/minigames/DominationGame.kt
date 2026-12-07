@@ -77,6 +77,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
     private val skipped = HashMap<UUID, Pair<Int, Long>>()
     private var ticks = 0L
     private var began = false
+    /** How far from a platform's middle somebody still stands on it: [PLATFORM_REACH], or twice that on a map made twice the size. */
+    private var reach = PLATFORM_REACH
     private lateinit var world: World
     private val plugin get() = Bukkit.getPluginManager().getPlugin("super-smash-mobs-brawl")!!
 
@@ -115,11 +117,26 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         // 2026-12-01: "each beacon is supposed to have a name not just A B C D"), or a letter.
         val named = map.beacons.withIndex().associate { (i, b) -> Triple(b.x.toInt(), b.y.toInt(), b.z.toInt()) to (map.beaconNames.getOrNull(i) ?: "") }
         val along = map.beacons.sortedBy { b -> hypot(b.x - blueHome.first, b.z - blueHome.second) - hypot(b.x - redHome.first, b.z - redHome.second) }
+        // On a map made twice the size (the 2× Bigger of Other Gamemodes) every block of a platform
+        // is eight: the beacon two by two by two, the wool and the glass two layers each, ten by
+        // ten, the posts six out and ten up. [s] is that two; on any other map it is one. (A map
+        // made smaller has its platforms put back at their own size: MapResampler's stamps.)
+        val s = if (loaded.transform.scale == dev.betrix.superSmashMobsBrawl.services.MapScale.BIG) 2 else 1
+        reach = PLATFORM_REACH * s
         along.forEachIndexed { index, b ->
             val bx = b.x.toInt(); val by = b.y.toInt(); val bz = b.z.toInt()
             world.getChunkAt(bx shr 4, bz shr 4)
             // (A beacon's beam is drawn by its block entity, which a downloaded map may lack: asking for its state gives it one.)
             world.getBlockAt(bx, by, bz).takeIf { it.type == org.bukkit.Material.BEACON }?.state
+            // Of the eight beacons a bigger map has there, one is kept: the others would stand on
+            // each other with no beam. The block over it is clear glass for the beam, the rest wool.
+            if (s == 2) for (dx in 0..1) for (dy in 0..1) for (dz in 0..1) {
+                if (dx == 0 && dy == 0 && dz == 0) continue
+                val extra = world.getBlockAt(bx + dx, by + dy, bz + dz)
+                if (extra.type != org.bukkit.Material.BEACON) continue
+                extra.setType(if (dx == 0 && dz == 0) Material.GLASS else Material.WHITE_WOOL, false)
+                kept += extra
+            }
             // The platform is two layers (all fifteen beacons of the five maps are built so): the glass
             // that is stood on, five by five, and under it the wool round the beacon. Those are what
             // is turned, the wool first and then the glass, each from the outside in, the glass over
@@ -127,23 +144,26 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             // wool on the beacon's level than the glass covers (a round floor under a square one),
             // hidden under the platform's frame: until 2026-12-01 that was counted too, so nothing
             // was seen to turn for the first second and a half there.
-            val order = compareByDescending<Block> { maxOf(abs(it.x - bx), abs(it.z - bz)) }.thenBy { it.x }.thenBy { it.z }
+            val midX = bx + s / 2.0 - .5; val midZ = bz + s / 2.0 - .5
+            val order = compareByDescending<Block> { maxOf(abs(it.x - midX), abs(it.z - midZ)) }.thenBy { it.y }.thenBy { it.x }.thenBy { it.z }
             val glass = ArrayList<Block>(); val wool = ArrayList<Block>(); val trim = ArrayList<Block>()
-            for (dx in -3..3) for (dz in -3..3)
-                world.getBlockAt(bx + dx, by + 1, bz + dz).takeIf { it.type.name.endsWith("_STAINED_GLASS") }?.let(glass::add)
+            val across = -3 * s..3 * s + s - 1
+            for (dx in across) for (dz in across) for (dy in 0 until s)
+                world.getBlockAt(bx + dx, by + s + dy, bz + dz).takeIf { it.type.name.endsWith("_STAINED_GLASS") }?.let(glass::add)
             val covered = glass.map { it.x to it.z }.toSet()
-            for (dx in -3..3) for (dz in -3..3) world.getBlockAt(bx + dx, by, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let {
+            for (dx in across) for (dz in across) for (dy in 0 until s) world.getBlockAt(bx + dx, by + dy, bz + dz).takeIf { it.type.name.endsWith("_WOOL") }?.let {
                 if (glass.isEmpty() || (it.x to it.z) in covered) wool += it else trim += it
             }
             wool.sortWith(order); glass.sortWith(order)
             val cells = wool + glass
-            val floor = if (glass.isNotEmpty()) by + 2.0 else by + 1.0
+            val floor = if (glass.isNotEmpty()) by + 2.0 * s else by + 1.0 * s
             val name = named[Triple(bx, by, bz)]?.takeIf { it.isNotBlank() } ?: "Beacon ${'A' + index}"
             // The posts stand just outside the platform's corners, their wool four blocks over the
             // glass (looked at on 2026-12-01: all hundred of them are there, on walls, fences and
             // pillars of whatever the place is built of).
-            val corners = POST_CORNERS.mapNotNull { (dx, dz) -> world.getBlockAt(bx + dx, by + POST_HEIGHT, bz + dz).takeIf { it.type.name.endsWith("_WOOL") } }
-            val beacon = Beacon(name, Location(world, bx + .5, floor, bz + .5), cells, trim, DominationRules.Point(cells.size, wool.size), corners)
+            val corners = POST_CORNERS.flatMap { (cx, cz) -> (0 until s * s * s).mapNotNull { n ->
+                world.getBlockAt(bx + cx * s + (n and 1) % s, by + POST_HEIGHT * s + (n shr 1 and 1) % s, bz + cz * s + (n shr 2) % s).takeIf { it.type.name.endsWith("_WOOL") } } }.distinct()
+            val beacon = Beacon(name, Location(world, bx + s / 2.0, floor, bz + s / 2.0), cells, trim, DominationRules.Point(cells.size, wool.size), corners)
             beacons += beacon
             kept += cells; kept += trim; kept += corners; kept += world.getBlockAt(bx, by, bz)
             repaint(beacon)
@@ -240,7 +260,7 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
 
     private fun onPlatform(p: Player, beacon: Beacon): Boolean {
         val at = p.location
-        return abs(at.x - beacon.centre.x) <= PLATFORM_REACH && abs(at.z - beacon.centre.z) <= PLATFORM_REACH &&
+        return abs(at.x - beacon.centre.x) <= reach && abs(at.z - beacon.centre.z) <= reach &&
             at.y >= beacon.centre.y - 0.6 && at.y <= beacon.centre.y + 3.5
     }
 

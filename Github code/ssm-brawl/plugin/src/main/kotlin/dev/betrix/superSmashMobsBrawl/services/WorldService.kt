@@ -131,7 +131,13 @@ object WorldService : KoinComponent {
                     // (A map of one of the other modes was trimmed when it was made ready, and what stands
                     // outside its world border is scenery to keep: only its world settings are seen to.)
                     if (map is GameMapDef) ArenaSanitizer.prepare(targetWorldPath, map.takeIf { it.mode.isEmpty() })
-                    if (transform.active && map is GameMapDef) MapResampler.transformCopy(targetWorldPath, map, transform)
+                    if (transform.active && map is GameMapDef) {
+                        val began = System.nanoTime()
+                        MapResampler.transformCopy(targetWorldPath, map, transform)
+                        // (How long a map modifier takes: a map of the other modes is many times the size of an arena.)
+                        if (map.mode.isNotEmpty() || dev.betrix.superSmashMobsBrawl.bots.BotManager.debug)
+                            plugin.logger.info("[maps] ${map.id} made over as ${transform.key} in ${(System.nanoTime() - began) / 1_000_000} ms")
+                    }
                 } catch (error: Exception) {
                     if (Files.exists(targetWorldPath)) deleteWorldFolder(targetWorldPath)
                     throw error

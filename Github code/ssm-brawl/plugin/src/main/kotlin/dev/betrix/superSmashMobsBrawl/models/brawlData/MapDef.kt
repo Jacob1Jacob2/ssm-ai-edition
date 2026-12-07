@@ -57,7 +57,18 @@ data class GameMapDef(
     val kitSpots: List<SpawnPoint> = emptyList(),
     /** Skywars and Survival Games: every chest of the map (the block). */
     val chests: List<SpawnPoint> = emptyList(),
-) : MapDef()
+    /**
+     * The line (an x) Reflect mirrors this map across, where that is not the middle of its world
+     * border: the block a Domination map's middle beacon stands on, the middle of the ring a
+     * Skywars or Survival Games map starts in.
+     */
+    val reflectX: Double? = null,
+    /** Everything built on a map of the other modes, scenery outside its world border included: min x, min z, max x, max z. */
+    val extent: List<Int> = emptyList(),
+) : MapDef() {
+    /** The x Reflect mirrors across. */
+    val mirrorLine: Double get() = reflectX ?: worldBorderCenterX
+}
 
 @Serializable
 data class HubMapDef(

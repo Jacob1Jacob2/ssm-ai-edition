@@ -22,10 +22,10 @@ class GoatedLeapPassive(player:Player) : DoubleJumpPassive("goated_leap",player)
             if(!dev.betrix.superSmashMobsBrawl.smash.SmashService.ownsXp(player))player.exp=charge
         })
     }
-    override fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
+    override fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
         direction.clone().setY(0.0).multiply(0.9).setY(0.9+charge*1.1)
     override fun activate() {
-        player.velocity=launchVelocity(player.location.direction)
+        player.velocity=kitLaunch(player.location.direction)
         charge=0f; player.exp=0f
     }
 }

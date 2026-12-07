@@ -89,6 +89,23 @@ object JumpSim {
     val GOAT_HALF = Launch { pitch -> (0.9 * cos(Math.toRadians(pitch))) to (0.9 + 0.5 * 1.1) }
     val GOAT_FULL = Launch { pitch -> (0.9 * cos(Math.toRadians(pitch))) to (0.9 + 1.1) }
 
+    /**
+     * The jumps above as SSM Skywars and SSM Survival Games have them: the same push the same way,
+     * and [dev.betrix.superSmashMobsBrawl.services.OtherMode.WEAK_JUMP] of it (DoubleJumpPassive
+     * scales whatever the kit's own jump gave). One of each, since a reach is looked up by which.
+     */
+    private fun weaker(launch: Launch): Launch {
+        val by = dev.betrix.superSmashMobsBrawl.services.OtherMode.WEAK_JUMP
+        return Launch { pitch -> launch.speeds(pitch).let { (across, up) -> across * by to up * by } }
+    }
+    val WEAK_STANDARD = weaker(STANDARD)
+    val WEAK_BOUNCY = weaker(BOUNCY)
+    val WEAK_WOLF = weaker(WOLF)
+    val WEAK_SPIDER = weaker(SPIDER)
+    val WEAK_GOAT = weaker(GOAT)
+    val WEAK_GOAT_HALF = weaker(GOAT_HALF)
+    val WEAK_GOAT_FULL = weaker(GOAT_FULL)
+
     const val GRAVITY = 0.08
     const val FALL_DRAG = 0.98
     const val AIR_DRAG = 0.91

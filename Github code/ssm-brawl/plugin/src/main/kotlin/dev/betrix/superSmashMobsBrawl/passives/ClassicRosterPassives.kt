@@ -69,9 +69,9 @@ class FuelTheFirePassive(player: Player) : BrawlPassive("fuel_the_fire", player)
 }
 
 class WolfJumpPassive(player: Player) : DoubleJumpPassive("wolf_jump", player) {
-    override fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector = direction.clone().multiply(1.1)
+    override fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector = direction.clone().multiply(1.1)
     override fun activate() {
-        player.velocity = launchVelocity(player.eyeLocation.direction)
+        player.velocity = kitLaunch(player.eyeLocation.direction)
     }
 }
 
@@ -80,8 +80,8 @@ class VillagerJumpPassive(player: Player) : DoubleJumpPassive("villager_jump", p
         val art = (kitService.getKitForPlayer(player)?.getAbility("villager_arts") as? VillagerArtsAbility)?.activeArt
         return art == VillagerArt.SPEEDSTER || dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:3")
     }
-    override fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
-        (if (speedster()) direction.clone().multiply(1.1) else super.launchVelocity(direction))
+    override fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
+        (if (speedster()) direction.clone().multiply(1.1) else super.kitLaunch(direction))
             .multiply(if(dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"villager:1")) 1.3 else 1.0)
     override fun activate() {
         if (speedster()) player.velocity = player.eyeLocation.direction.multiply(1.1)

@@ -15,9 +15,9 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     /** Two teams of ten, beacons to capture, and a team's health to drain with them ([dev.betrix.superSmashMobsBrawl.minigames.DominationGame]). */
     DOMINATION("dom", "SSM Domination", 20, Material.BEACON, listOf("Two teams: capture the beacons", "to drain the other team")),
     /** Twelve islands over the void, chests, blocks to bridge with. One life. */
-    SKYWARS("sw", "SSM Skywars", 12, Material.FEATHER, listOf("Islands, chests and blocks", "One life, no double jump")),
+    SKYWARS("sw", "SSM Skywars", 12, Material.FEATHER, listOf("Islands, chests and blocks", "One life, weaker double jump")),
     /** Twenty-four round the middle of a big map, chests all over it. One life. */
-    SURVIVAL_GAMES("sg", "SSM Survival Games", 24, Material.DIAMOND_SWORD, listOf("A big map, chests all over it", "One life, no double jump"));
+    SURVIVAL_GAMES("sg", "SSM Survival Games", 24, Material.DIAMOND_SWORD, listOf("A big map, chests all over it", "One life, weaker double jump"));
 
     /**
      * How many play a match of this for the number of players picked in Game Settings. These
@@ -36,8 +36,23 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     /** Always two teams. (The other two are whatever mode Game Settings has: everybody for themselves unless teams were picked.) */
     val alwaysTeams: Boolean get() = this == DOMINATION
 
-    /** No double jump here, and a Chicken gets two flaps (the user, 2026-11-30: "double jumping would break the gamemode"). */
-    val grounded: Boolean get() = this != DOMINATION
+    /**
+     * How strong an air jump is here: the push every kit's double jump, leap or pounce gives, and
+     * each of a Chicken's flaps. Skywars and Survival Games had none at first (the user, 2026-11-30:
+     * "double jumping would break the gamemode"), and have a weaker one since 2026-12-06 ("you
+     * should be able to double jump but it should be less than normal same with the chicken flaps
+     * and the amount of flaps will go back to normal"). "Less than normal" came with no number:
+     * three quarters of the push is mine, which is a little over half as high and as far.
+     */
+    val jumpScale: Double get() = if (weakened) WEAK_JUMP else 1.0
+
+    /**
+     * The hunger bar is the real one here, so a player under three bars cannot run (the user,
+     * 2026-12-01: "Yes, show it"). In the normal game and Domination the bar is kept just over
+     * that. (A player's own game lets them run at any hunger while the double jump is in hand:
+     * with the jump back in these modes, that is most of the time on the ground.)
+     */
+    val realHunger: Boolean get() = this != DOMINATION
 
     /**
      * Skywars and Survival Games play every kit weaker than the normal game does (the user,
@@ -60,6 +75,9 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     val toolTag: String? get() = if (weakened) "[$label]" else null
 
     companion object {
+        /** The push of an air jump in Skywars and Survival Games, as a share of the normal game's. */
+        const val WEAK_JUMP = 0.75
+
         fun of(id: String?): OtherMode? = entries.find { it.id.equals(id, ignoreCase = true) }
 
         /**

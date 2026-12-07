@@ -83,7 +83,7 @@ class SpiderLeapPassive(player: Player) :
                 player.fallDistance = 0f
 
                 playDoubleJumpSound()
-                activate()
+                jumpNow()
 
                 canDoubleJump = false
                 lastJumpTimeMs = System.currentTimeMillis()
@@ -94,11 +94,11 @@ class SpiderLeapPassive(player: Player) :
     // Wall climb owns XP; the normal double jump is free.
     override fun canUseJump(): Boolean = true
 
-    override fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector = direction.clone().multiply(power)
+    override fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector = direction.clone().multiply(power)
 
     override fun activate() {
         // Spider leap goes exactly in the direction the player is looking
-        player.velocity = launchVelocity(player.location.direction)
+        player.velocity = kitLaunch(player.location.direction)
 
         // Interact with wall climb passive if present
         val kit = kitService.getKitForPlayer(player)

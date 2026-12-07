@@ -155,10 +155,8 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
                         return@forEach
                     }
                 }
-            // Skywars and Survival Games have no double jump of any kind (the user, 2026-11-30:
-            // "double jumping would break the gamemode"), except the Chicken, which has no other
-            // way back and keeps two flaps (FlapPassive counts them).
-            if (minigameInstance?.mode?.grounded == true && made is DoubleJumpPassive && made !is FlapPassive) return@forEach
+            // (Skywars and Survival Games had no double jump until 2026-12-06; they have a weaker
+            // one now, which is DoubleJumpPassive's own doing: OtherMode.jumpScale.)
             passives.add(made)
         }
 

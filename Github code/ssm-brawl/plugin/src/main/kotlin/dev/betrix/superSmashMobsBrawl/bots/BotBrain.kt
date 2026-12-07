@@ -283,8 +283,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
      * the bot had every way to, and it then sat that out for fifteen seconds.)
      */
     private fun mobility() = KitService.getKitForPlayer(player).let {
-        // (Skywars and Survival Games have no air jump: the map being played says which mode it is.)
-        Mobility.of(it?.id, it?.jumpPassive() != null, dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.grounded == true)
+        // (Skywars and Survival Games have a weaker air jump: the map being played says which mode it is.)
+        Mobility.of(it?.id, it?.jumpPassive() != null, (dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.jumpScale ?: 1.0) < 1.0)
     }
 
     /** The tick a step of the route last asked for a goat's leap to be charged. */
@@ -310,7 +310,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         if (kit.jumpPassive() == null) return
         val kind = mobility().jumps
         // (A chicken plans with the standard jump on purpose, and a villager's changes with its art.)
-        if (kind == JumpKind.FLAPS || kit.id == "villager") return
+        if (kind.flaps || kit.id == "villager") return
         for (pitch in doubleArrayOf(0.0, -40.0, -80.0)) {
             val (across, lift) = jumpLaunch(pitch)
             val (plannedAcross, plannedLift) = kind.launch.speeds(pitch)
@@ -6526,7 +6526,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // (Too hungry to run where a player would be: a player's own game stops them, a bot has to be told.)
         nms.isSprinting = forward > 0.8f && !player.isSneaking && !player.isFlying &&
             dev.betrix.superSmashMobsBrawl.utils.HungerRules.runs(player.foodLevel, player.allowFlight,
-                dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.grounded == true)
+                dev.betrix.superSmashMobsBrawl.services.OtherMode.of(lastMap?.mode)?.realHunger == true)
     }
 
     private fun releaseInputs() {

@@ -63,7 +63,7 @@ open class EnergyDoubleJumpPassive(
                 player.fallDistance = 0f
 
                 playDoubleJumpSound()
-                activate()
+                jumpNow()
 
                 lastJumpTimeMs = System.currentTimeMillis()
             }

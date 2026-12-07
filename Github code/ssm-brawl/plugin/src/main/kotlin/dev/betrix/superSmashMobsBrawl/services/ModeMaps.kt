@@ -88,7 +88,23 @@ object ModeMaps {
             beaconNames = blocks(d["beacons"]).map { b -> i["beacon ${b.first} ${b.second} ${b.third}"] ?: "" },
             kitSpots = blocks(d["kit spots"]).map(::stand),
             chests = blocks(d["chests"]).map(::block),
+            reflectX = reflectLine(mode, centreX, beacons.map { it.x }, spawns.map { it.x }),
+            extent = bounds?.let { listOf(it[0], it[2], it[3], it[5]) } ?: emptyList(),
         )
+    }
+
+    /**
+     * Where Reflect cuts a map of [mode] in two. Domination: through the middle of the beacon
+     * nearest the map's middle, if one stands there (all five maps have one within a block and a
+     * half), so its platform is whole afterwards and not one half of it twice. Skywars and
+     * Survival Games: through the middle of the ring everybody starts in, which is not always the
+     * middle of the map (Tropia's is fifty blocks west of it), so there is one ring afterwards.
+     * Always the middle or the edge of a block: mirrored blocks then land on blocks.
+     */
+    fun reflectLine(mode: OtherMode, centreX: Double, beaconX: List<Double>, spawnX: List<Double>): Double {
+        if (mode == OtherMode.DOMINATION)
+            return beaconX.map { it + .5 }.minByOrNull { kotlin.math.abs(it - centreX) }?.takeIf { kotlin.math.abs(it - centreX) <= 3.5 } ?: centreX
+        return if (spawnX.isEmpty()) centreX else Math.round(spawnX.average() * 2) / 2.0
     }
 
     /** "dom_oldvillage" with a picture called "old village.png" is "Old Village". */

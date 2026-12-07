@@ -24,6 +24,19 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
     protected var lastJumpTimeMs: Long = 0L
     protected var canDoubleJump: Boolean = true
 
+    /**
+     * How much of its push an air jump has in this match: all of it, but in Skywars and Survival
+     * Games, where every kit's is weaker ([dev.betrix.superSmashMobsBrawl.services.OtherMode.jumpScale]).
+     * It is the mode's doing and the same for every kit: no kit's own numbers are changed.
+     */
+    protected val modeJump: Double by lazy { minigameService.getMinigameForPlayer(player)?.mode?.jumpScale ?: 1.0 }
+
+    /** The jump itself, as the kit has it and then as the mode has it. */
+    protected fun jumpNow() {
+        activate()
+        if (modeJump != 1.0) player.velocity = player.velocity.multiply(modeJump)
+    }
+
     override fun setup() {
         player.allowFlight = true
         setupRechargeTask()
@@ -83,7 +96,7 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
                 player.fallDistance = 0f
 
                 playDoubleJumpSound()
-                activate()
+                jumpNow()
 
                 canDoubleJump = false
                 lastJumpTimeMs = System.currentTimeMillis()
@@ -124,10 +137,13 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
     }
 
     /**
-     * The velocity this jump gives in the air when looking along [direction]. Every kit's jump is
-     * different; bots aim theirs with this, so it must mirror [activate].
+     * The velocity this jump gives in the air when looking along [direction], in this match. Bots
+     * aim theirs with this.
      */
-    open fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
+    fun launchVelocity(direction: org.bukkit.util.Vector): org.bukkit.util.Vector = kitLaunch(direction).multiply(modeJump)
+
+    /** The same as the kit has it, whatever the mode. Every kit's jump is different, and this must mirror [activate]. */
+    protected open fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
         dev.betrix.superSmashMobsBrawl.extensions.launchVector(direction, power, true, power, 0.0, height)
 
     protected open fun groundCheck(): Boolean {

@@ -28,12 +28,16 @@ class OtherModesTest : StringSpec({
         OtherMode.of(null) shouldBe null
     }
 
-    "Skywars and Survival Games are one life with no double jump and gold tools; Domination is none of those" {
+    "Skywars and Survival Games are one life with a weaker double jump, a real hunger bar and gold tools; Domination is none of those" {
         OtherMode.SKYWARS.oneLife shouldBe true
         OtherMode.SURVIVAL_GAMES.oneLife shouldBe true
         OtherMode.DOMINATION.oneLife shouldBe false
-        OtherMode.SKYWARS.grounded shouldBe true
-        OtherMode.DOMINATION.grounded shouldBe false
+        OtherMode.SKYWARS.jumpScale shouldBe OtherMode.WEAK_JUMP
+        OtherMode.SURVIVAL_GAMES.jumpScale shouldBe OtherMode.WEAK_JUMP
+        OtherMode.DOMINATION.jumpScale shouldBe 1.0
+        OtherMode.SKYWARS.realHunger shouldBe true
+        OtherMode.SURVIVAL_GAMES.realHunger shouldBe true
+        OtherMode.DOMINATION.realHunger shouldBe false
         // (Named as the modes are: the user, 2026-12-01, "it should be named SSM Skywars instead of just skywars and SSM Survival games".)
         OtherMode.SKYWARS.label shouldBe "SSM Skywars"
         OtherMode.SURVIVAL_GAMES.label shouldBe "SSM Survival Games"
@@ -71,8 +75,20 @@ class OtherModesTest : StringSpec({
         dom.items shouldBe true
         dom.itemIntervalSeconds shouldBe 30
         dom.lives shouldBe 6
-        // These maps are played as built: no modifier comes along.
+        // The map modifiers of Choose Map are the normal game's: none of them comes along.
         dom.resolveTransform().active shouldBe false
+        // The modes have their own, the four eyes of Other Gamemodes (the user, 2026-12-06: "now the map modifiers lets add them here").
+        val eyes = OtherGamemodes.Choice(reverse = ReverseMode.ON, reflect = ReflectMode.RIGHT, scale = MapScale.SMALL)
+        OtherGamemodes.setupFor(mine.copy(reverseMap = false), OtherMode.SKYWARS, null, modifiers = eyes).resolveTransform() shouldBe
+            MapTransform(true, ReflectMode.RIGHT, MapScale.SMALL)
+        OtherGamemodes.setupFor(mine, OtherMode.DOMINATION, null, modifiers = OtherGamemodes.Choice()).resolveTransform().active shouldBe false
+        OtherGamemodes.setupFor(mine, OtherMode.DOMINATION, null, modifiers = OtherGamemodes.Choice(reverse = ReverseMode.RANDOM)).reverseMode shouldBe ReverseMode.RANDOM
+        // A size a mode cannot be played at is not played: the map's own size instead.
+        for (mode in OtherMode.entries) for (scale in MapScale.entries) {
+            val played = OtherGamemodes.setupFor(mine, mode, null, modifiers = OtherGamemodes.Choice(scale = scale)).mapScale
+            played shouldBe (if (OtherGamemodes.refused(mode, scale) == null) scale else MapScale.NORMAL)
+            OtherGamemodes.refused(mode, MapScale.NORMAL) shouldBe null
+        }
         // And the player's own setup is as it was.
         mine.mode shouldBe null
         mine.players shouldBe 16
@@ -94,6 +110,90 @@ class OtherModesTest : StringSpec({
         // Nothing saved, or something that is no mode: Domination, any map.
         OtherGamemodes.restore("") shouldBe OtherGamemodes.Choice()
         OtherGamemodes.restore("nonsense,xx=1") shouldBe OtherGamemodes.Choice()
+        // The four eyes are kept with it, each only while it is on.
+        val eyes = OtherGamemodes.Choice(OtherMode.DOMINATION, reverse = ReverseMode.RANDOM, reflect = ReflectMode.LEFT, scale = MapScale.BIG)
+        OtherGamemodes.store(eyes) shouldBe "dom,reverse=random,reflect=left,size=big"
+        OtherGamemodes.restore(OtherGamemodes.store(eyes)) shouldBe eyes
+        OtherGamemodes.store(OtherGamemodes.Choice(OtherMode.SURVIVAL_GAMES, scale = MapScale.SMALL)) shouldBe "sg,size=small"
+        OtherGamemodes.restore("sw,reverse=on,size=huge,reflect=up") shouldBe OtherGamemodes.Choice(OtherMode.SKYWARS, reverse = ReverseMode.ON)
+    }
+
+    "the four eyes are the four slots right of the chest" {
+        // (The user's picture of 2026-12-06: the bottom row is the redstone block, the emerald block, the chest and four empty slots.)
+        listOf(OtherGamemodes.REVERSE_SLOT, OtherGamemodes.REFLECT_SLOT, OtherGamemodes.BIGGER_SLOT, OtherGamemodes.SMALLER_SLOT) shouldBe listOf(50, 51, 52, 53)
+        OtherGamemodes.CHESTS_SLOT shouldBe 49
+    }
+
+    "a map of the other modes takes its beacons, chests and villagers with it under a map modifier" {
+        val data = """
+            mode: dom
+            bounds: -83 45 -100 88 102 93
+            border: -0.5 -0.5 139
+            spawns: 67 63 64, 64 63 67, -67 63 -64, -67 63 -62
+            kit spots: -58 63 -58, 58 63 58
+            beacons: 0 59 0, -60 57 14, 60 57 -14
+            chests: 2 52 -59, 3 52 -59, -5 53 -57
+        """.trimIndent()
+        val info = "name: Civilization\nmode: dom\nbeacon 0 59 0: Fountain\nbeacon -60 57 14: Observatory\nbeacon 60 57 -14: Shrine\n"
+        val map = ModeMaps.parse("dom_civilization", data, info)!!
+        fun at(list: List<dev.betrix.superSmashMobsBrawl.models.SpawnPoint>) = list.map { Triple(it.x, it.y, it.z) }
+        // Reflect cuts through the middle of the beacon in the middle, not the middle of the border half a block off it.
+        map.reflectX shouldBe 0.5
+        map.mirrorLine shouldBe 0.5
+        map.extent shouldBe listOf(-83, -100, 88, 93)
+
+        // Reverse: the block at x is the block at -x-1, and a place to stand at x is at -x.
+        val rev = MapTransform(reverse = true).definition(map)
+        at(rev.beacons) shouldBe listOf(Triple(-1.0, 59.0, 0.0), Triple(59.0, 57.0, 14.0), Triple(-61.0, 57.0, -14.0))
+        rev.beaconNames shouldBe listOf("Fountain", "Observatory", "Shrine")
+        at(rev.chests) shouldBe listOf(Triple(-3.0, 52.0, -59.0), Triple(-4.0, 52.0, -59.0), Triple(4.0, 53.0, -57.0))
+        at(rev.kitSpots) shouldBe listOf(Triple(57.5, 63.0, -57.5), Triple(-58.5, 63.0, 58.5))
+        rev.worldBorderCenterX shouldBe 0.5
+        rev.layout shouldBe "rev"
+
+        // Reflect Left: the west half and its mirror image. The Fountain is on the line and is there
+        // once; the Observatory is there twice and told apart by which side it is on; the Shrine is gone.
+        val left = MapTransform(reflect = ReflectMode.LEFT).definition(map)
+        at(left.beacons) shouldBe listOf(Triple(0.0, 59.0, 0.0), Triple(-60.0, 57.0, 14.0), Triple(60.0, 57.0, 14.0))
+        left.beaconNames shouldBe listOf("Fountain", "West Observatory", "East Observatory")
+        at(left.chests) shouldBe listOf(Triple(-5.0, 53.0, -57.0), Triple(5.0, 53.0, -57.0))
+        left.spawnPoints.size shouldBe 4
+        at(left.kitSpots) shouldBe listOf(Triple(-57.5, 63.0, -57.5), Triple(58.5, 63.0, -57.5))
+        val right = MapTransform(reflect = ReflectMode.RIGHT).definition(map)
+        right.beaconNames shouldBe listOf("Fountain", "East Shrine", "West Shrine")
+        at(right.beacons) shouldBe listOf(Triple(0.0, 59.0, 0.0), Triple(60.0, 57.0, -14.0), Triple(-60.0, 57.0, -14.0))
+
+        // Twice the size: a beacon and a chest are the lowest corner of the eight blocks each would be.
+        val big = MapTransform(scale = MapScale.BIG).definition(map)
+        at(big.beacons) shouldBe listOf(Triple(0.0, 118.0, 0.0), Triple(-120.0, 114.0, 28.0), Triple(120.0, 114.0, -28.0))
+        at(big.chests) shouldBe listOf(Triple(4.0, 104.0, -118.0), Triple(6.0, 104.0, -118.0), Triple(-10.0, 106.0, -114.0))
+        big.worldBorderSize shouldBe 278.0
+        // Half the size: two chests side by side are one, and a platform is put back whole with its floor at the ground's new height.
+        val small = MapTransform(scale = MapScale.SMALL).definition(map)
+        at(small.chests) shouldBe listOf(Triple(1.0, 26.0, -30.0), Triple(-3.0, 26.0, -29.0))
+        at(small.beacons) shouldBe listOf(Triple(0.0, 29.0, 0.0), Triple(-30.0, 28.0, 7.0), Triple(30.0, 28.0, -7.0))
+        small.worldBorderSize shouldBe 69.5
+
+        // What is made over is everything built, scenery outside the border too; an arena's is its border.
+        MapTransform(reverse = true).range(map).toList() shouldBe listOf(-89, -100, 83, 94)
+        MapTransform(reflect = ReflectMode.LEFT).range(map).toList() shouldBe listOf(-83, -100, 84, 94)
+        MapTransform(scale = MapScale.BIG).range(map).toList() shouldBe listOf(-166, -200, 178, 188)
+        MapTransform(reverse = true).range(map.copy(extent = emptyList(), worldBorderCenterX = 10.0, worldBorderSize = 40.0)).toList() shouldBe listOf(-30, -21, 10, 20)
+    }
+
+    "Skywars and Survival Games are mirrored across the middle of the ring everybody starts in" {
+        // Tropia's ring is round block 0 and its border is fifty blocks east of that: one ring afterwards, not two.
+        ModeMaps.reflectLine(OtherMode.SURVIVAL_GAMES, 50.5, emptyList(), listOf(-13.5, 14.5, 14.5, -13.5)) shouldBe 0.5
+        ModeMaps.reflectLine(OtherMode.SKYWARS, -3.0, emptyList(), listOf(-56.5, 51.5, -34.5, 29.5)) shouldBe -2.5
+        // A Domination map with no beacon near its middle: the middle of its border.
+        ModeMaps.reflectLine(OtherMode.DOMINATION, 10.0, listOf(40.0, -30.0), emptyList()) shouldBe 10.0
+        ModeMaps.reflectLine(OtherMode.DOMINATION, 67.5, listOf(96.0, 66.0, 35.0), emptyList()) shouldBe 66.5
+        // The border afterwards is round the line, and as wide as twice the half that was kept.
+        val map = ModeMaps.parse("sg_tropia", "mode: sg\nbounds: -363 0 -372 463 131 431\nborder: 50.5 30.0 827\nspawns: -14 53 -14, 14 53 14, 14 53 -14, -14 53 14", "mode: sg")!!
+        map.reflectX shouldBe 0.5
+        MapTransform(reflect = ReflectMode.LEFT).definition(map).let { it.worldBorderCenterX shouldBe 0.5; it.worldBorderSize shouldBe 827.0; it.spawnPoints.size shouldBe 4 }
+        MapTransform(reflect = ReflectMode.RIGHT).definition(map).let { it.worldBorderCenterX shouldBe 0.5; it.worldBorderSize shouldBe 927.0 }
+        MapTransform(reverse = true, reflect = ReflectMode.RIGHT).definition(map).worldBorderCenterX shouldBe -0.5
     }
 
     "Chest Items is the two chest modes' own: kept with what was picked, and what fills the chests whatever Items says" {

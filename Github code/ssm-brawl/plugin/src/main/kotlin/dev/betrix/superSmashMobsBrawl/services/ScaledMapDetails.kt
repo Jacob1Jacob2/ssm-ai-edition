@@ -136,10 +136,15 @@ object ScaledMapDetails {
         m.display.remove(); loaded.remove(m.display.uniqueId)
     }
     fun removeUnsupported() {
-        val doomed = loaded.values.filter { m ->
+        // (Over a copy, and only where every block looked at is loaded: on a map bigger than what
+        // is loaded round its players, a look into the next chunk loaded it, its details were
+        // added to this list while it was being gone through, and the task failed every second.
+        // Found 2026-12-06 on Survival Games at twice the size.)
+        val doomed = loaded.values.toList().filter { m ->
             if (!m.display.isValid) return@filter true
             val o = m.origin
-            if (!o.world.isChunkLoaded(o.blockX shr 4, o.blockZ shr 4)) return@filter false
+            if (!(o.world.isChunkLoaded((o.blockX - 1) shr 4, (o.blockZ - 1) shr 4) && o.world.isChunkLoaded((o.blockX + 2) shr 4, (o.blockZ - 1) shr 4) &&
+                  o.world.isChunkLoaded((o.blockX - 1) shr 4, (o.blockZ + 2) shr 4) && o.world.isChunkLoaded((o.blockX + 2) shr 4, (o.blockZ + 2) shr 4))) return@filter false
             val data = m.display.block
             when {
                 data is org.bukkit.block.data.type.Ladder -> {

@@ -26,25 +26,25 @@ class HungerRulesTest : StringSpec({
     }
 
     "the normal game shows three and a half bars while the double jump is spent, so nobody stops running" {
-        HungerRules.shown(4, jumpInHand = false, grounded = false) shouldBe 7
-        HungerRules.shown(6, jumpInHand = false, grounded = false) shouldBe 7
-        HungerRules.shown(4, jumpInHand = true, grounded = false) shouldBe 4
-        HungerRules.shown(7, jumpInHand = false, grounded = false) shouldBe 7
-        HungerRules.shown(15, jumpInHand = false, grounded = false) shouldBe 15
+        HungerRules.shown(4, jumpInHand = false, real =false) shouldBe 7
+        HungerRules.shown(6, jumpInHand = false, real =false) shouldBe 7
+        HungerRules.shown(4, jumpInHand = true, real =false) shouldBe 4
+        HungerRules.shown(7, jumpInHand = false, real =false) shouldBe 7
+        HungerRules.shown(15, jumpInHand = false, real =false) shouldBe 15
     }
 
     "Skywars and Survival Games show the bar as it is, all the way down" {
         for (points in 0..20) {
-            HungerRules.shown(points, jumpInHand = false, grounded = true) shouldBe points
-            HungerRules.shown(points, jumpInHand = true, grounded = true) shouldBe points
+            HungerRules.shown(points, jumpInHand = false, real =true) shouldBe points
+            HungerRules.shown(points, jumpInHand = true, real =true) shouldBe points
         }
     }
 
     "a bot runs wherever a player would: always in the normal game, above three bars where the bar is real" {
-        HungerRules.runs(0, mayFly = false, grounded = false) shouldBe true
-        HungerRules.runs(7, mayFly = false, grounded = true) shouldBe true
-        HungerRules.runs(6, mayFly = false, grounded = true) shouldBe false
-        HungerRules.runs(0, mayFly = false, grounded = true) shouldBe false
-        HungerRules.runs(2, mayFly = true, grounded = true) shouldBe true
+        HungerRules.runs(0, mayFly = false, real =false) shouldBe true
+        HungerRules.runs(7, mayFly = false, real =true) shouldBe true
+        HungerRules.runs(6, mayFly = false, real =true) shouldBe false
+        HungerRules.runs(0, mayFly = false, real =true) shouldBe false
+        HungerRules.runs(2, mayFly = true, real =true) shouldBe true
     }
 })

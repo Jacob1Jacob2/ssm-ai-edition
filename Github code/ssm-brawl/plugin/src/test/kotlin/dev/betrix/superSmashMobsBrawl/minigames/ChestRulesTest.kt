@@ -266,20 +266,49 @@ class ChestRulesTest : StringSpec({
         OtherMode.SKYWARS.toolTag shouldBe "[SSM Skywars]"
     }
 
-    "without a double jump a kit is planned for as a walker; a Chicken has its two flaps and a Spider its walls" {
-        Mobility.of("creeper", airJump = false, grounded = true) shouldBe Mobility.CAREFUL
-        // (With nothing to put a short hop right, only a one-block gap is jumped: less than a walker's running jump.)
+    "with the weaker double jump every kit is planned for with less of its own jump, and the Chicken has all its flaps" {
+        // (The user, 2026-12-06: "you should be able to double jump but it should be less than normal same with the chicken flaps and the amount of flaps will go back to normal".)
+        OtherMode.WEAK_JUMP shouldBe 0.75
+        Mobility.of("creeper", airJump = true, weak = true) shouldBe Mobility.WEAK_JUMPER
+        Mobility.of("creeper", airJump = true) shouldBe Mobility.JUMPER
+        Mobility.of("chicken", airJump = true, weak = true) shouldBe Mobility.WEAK_FLIER
+        Mobility.of("chicken", airJump = true) shouldBe Mobility.FLIER
+        Mobility.of("spider", airJump = false, weak = true) shouldBe Mobility.WEAK_CLIMBER
+        // (A spider is a climber whether or not it has the breath to leap just now.)
+        Mobility.of("spider", airJump = false) shouldBe Mobility.CLIMBER
+        Mobility.of("slime", airJump = true, weak = true) shouldBe Mobility.WEAK_BOUNCER
+        Mobility.of("wolf", airJump = true, weak = true) shouldBe Mobility.WEAK_POUNCER
+        Mobility.of("goat", airJump = true, weak = true) shouldBe Mobility.WEAK_LEAPER
+        // With no air jump in hand there (somebody too hungry for it) only a one-block gap is jumped: less than a walker's running jump.
+        Mobility.of("creeper", airJump = false, weak = true) shouldBe Mobility.CAREFUL
+        Mobility.of("creeper", airJump = false) shouldBe Mobility.WALKER
         (Mobility.CAREFUL.across < Mobility.WALKER.across) shouldBe true
         Mobility.CAREFUL.airborne shouldBe false
-        Mobility.of("creeper", airJump = false) shouldBe Mobility.WALKER
-        Mobility.of("creeper", airJump = true) shouldBe Mobility.JUMPER
-        Mobility.of("chicken", airJump = true, grounded = true) shouldBe Mobility.TWO_FLAPS
-        Mobility.of("chicken", airJump = true) shouldBe Mobility.FLIER
-        Mobility.of("spider", airJump = false, grounded = true) shouldBe Mobility.WALL_WALKER
-        // (In the normal game a spider is a climber whether or not it has the breath to leap just now.)
-        Mobility.of("spider", airJump = false) shouldBe Mobility.CLIMBER
-        Mobility.WALKER.airborne shouldBe false
-        Mobility.WALL_WALKER.airborne shouldBe false
-        (Mobility.TWO_FLAPS.up < Mobility.FLIER.up) shouldBe true
+        // Every one of them is in the air again, and none gets as far as it does in the normal game.
+        val pairs = listOf(Mobility.WEAK_JUMPER to Mobility.JUMPER, Mobility.WEAK_FLIER to Mobility.FLIER, Mobility.WEAK_CLIMBER to Mobility.CLIMBER,
+            Mobility.WEAK_BOUNCER to Mobility.BOUNCER, Mobility.WEAK_POUNCER to Mobility.POUNCER, Mobility.WEAK_LEAPER to Mobility.LEAPER)
+        for ((weak, full) in pairs) {
+            weak.airborne shouldBe true
+            (weak.up < full.up && weak.across < full.across) shouldBe true
+            (weak.jumps.rise < full.jumps.rise) shouldBe true
+            // Three quarters of the push, whichever way it looks.
+            for (pitch in doubleArrayOf(0.0, -40.0, -80.0)) {
+                val (a, u) = weak.jumps.launch.speeds(pitch)
+                val (fa, fu) = full.jumps.launch.speeds(pitch)
+                (kotlin.math.abs(a - fa * 0.75) < 1e-9 && kotlin.math.abs(u - fu * 0.75) < 1e-9) shouldBe true
+            }
+        }
+        // A chicken still plans with the plain jump of its strength, and files its jumps with it.
+        Mobility.WEAK_FLIER.home shouldBe Mobility.WEAK_JUMPER
+        Mobility.FLIER.home shouldBe Mobility.JUMPER
+        (Mobility.WEAK_JUMPER.jumps.id != Mobility.JUMPER.jumps.id) shouldBe true
+        // What the rules promise is what the weaker jump really does in open air: a ledge that
+        // much overhead from beside it, and a gap that wide to a landing at its own height.
+        val reach = dev.betrix.superSmashMobsBrawl.bots.JumpSim.reachOf(Mobility.WEAK_JUMPER.jumps.launch)
+        // (Flown 2026-12-06: a ledge 3.5 up and a gap of 7.5 at a run, where the normal jump has 5.5 and 10.25.)
+        reach.rise shouldBe 3.5
+        reach.at(0.0) shouldBe 7.5
+        (reach.rise >= Mobility.WEAK_UP) shouldBe true
+        (reach.at(0.0) >= Mobility.WEAK_ACROSS) shouldBe true
     }
 })

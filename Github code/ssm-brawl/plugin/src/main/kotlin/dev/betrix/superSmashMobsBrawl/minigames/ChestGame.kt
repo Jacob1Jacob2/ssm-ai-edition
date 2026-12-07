@@ -32,7 +32,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 
 /**
- * Skywars and Survival Games: one life, no double jump, and things to find in the map's chests
+ * Skywars and Survival Games: one life, a weaker double jump, and things to find in the map's chests
  * ([LootRules] says what, [ChestRules] has the other numbers).
  *
  * A chest is a chest: opened, taken from and put into, and what is found is the finder's to carry,
@@ -96,6 +96,10 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val loaded = game.worldManager.getWorld() ?: return
         world = loaded.world
         map = loaded.data
+        // A map made twice the size has its islands twice as far apart, and half the size half as far.
+        spread = loaded.transform.scale.factor.coerceAtLeast(1.0)
+        inner = (ChestRules.CORRUPT_INNER * loaded.transform.scale.factor).coerceAtLeast(8.0)
+        homeChest = HOME_CHEST * loaded.transform.scale.factor.coerceAtLeast(1.0)
         fullBorder = map.worldBorderSize
         world.worldBorder.setCenter(map.worldBorderCenterX, map.worldBorderCenterZ)
         world.worldBorder.size = fullBorder
@@ -154,10 +158,19 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (skywars) {
             // As far out as the furthest island, and a little: what is corrupted is the map, not the empty sky round it.
             corruptOuter = ((map.spawnPoints.map { hypot(it.x - midX, it.z - midZ) } + map.chests.map { hypot(it.x - midX, it.z - midZ) }).maxOrNull() ?: (fullBorder / 2)) + CORRUPT_MARGIN
-            corruption = Corruption(world, midX, midZ, corruptOuter, ChestRules.CORRUPT_INNER, maxOf(world.minHeight, map.voidLevel.toInt() - 8)) { x, y, z ->
+            corruption = Corruption(world, midX, midZ, corruptOuter, inner, maxOf(world.minHeight, map.voidLevel.toInt() - 8)) { x, y, z ->
                 supply?.owns(world.getBlockAt(x, y, z)) == true }
         }
     }
+
+    /**
+     * What the map modifiers of Other Gamemodes change of the mode's own distances: how much
+     * further things are on a map made twice the size ([spread]: 2 there, else 1), how far out the
+     * corruption of Skywars stops ([inner]), and how near a chest is its island's ([homeChest]).
+     */
+    private var spread = 1.0
+    private var inner = ChestRules.CORRUPT_INNER
+    private var homeChest = HOME_CHEST
 
     /** The chests by the inventory that is theirs, to know which lid to shut. */
     private val chestOf = HashMap<org.bukkit.inventory.Inventory, Chest>()
@@ -218,9 +231,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (skywars) {
             // Everybody can build off the island they start on: the chest nearest each has a good stack.
             val home = map.spawnPoints.mapNotNull { s -> all.minByOrNull { c -> hypot(c.x + .5 - s.x, c.z + .5 - s.z) + abs(c.y - s.y) }
-                ?.takeIf { c -> hypot(c.x + .5 - s.x, c.z + .5 - s.z) < HOME_CHEST } }.toSet()
+                ?.takeIf { c -> hypot(c.x + .5 - s.x, c.z + .5 - s.z) < homeChest } }.toSet()
+            // (Twice as far to the next island: twice the blocks to get there, a full stack.)
+            val islandBlocks = (ChestRules.ISLAND_BLOCKS * spread).toInt().coerceAtMost(64)
             for (chest in all) {
-                if (chest in home) { put(chest, ChestLoot.stack(BLOCKS.random(random), ChestRules.ISLAND_BLOCKS)); blocks += ChestRules.ISLAND_BLOCKS }
+                if (chest in home) { put(chest, ChestLoot.stack(BLOCKS.random(random), islandBlocks)); blocks += islandBlocks }
                 // (With items on, the other chests' blocks are the common items they are.)
                 else if (!on && random.nextDouble() < ChestRules.BLOCK_CHANCE) { put(chest, ChestLoot.stack(BLOCKS.random(random), ChestRules.BLOCK_STACK)); blocks += ChestRules.BLOCK_STACK }
             }
@@ -757,7 +772,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             fighters().forEach { it.playSound(it.location, Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.4f) }
             log("corruption starts ${seconds}s in, from ${corruptOuter.toInt()} blocks out")
         }
-        val taken = going.shrink(ChestRules.corruptReach(seconds + hurried - from, corruptOuter))
+        val taken = going.shrink(ChestRules.corruptReach(seconds + hurried - from, corruptOuter, inner))
         if (taken > 0 && seconds % 2 == 0) going.rumble()
         // A chest that went with its island is no chest any more.
         chests.values.removeIf { c -> going.taken(c.x + .5, c.z + .5).also { gone -> if (gone) { c.inventory.viewers.toList().forEach { it.closeInventory() }; chestOf.remove(c.inventory) } } }
@@ -828,7 +843,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         var last = from
         var out = false
         var i = 1
-        while (i <= minOf(length.toInt() + 6, MAX_BRIDGE + 12)) {
+        while (i <= minOf(length.toInt() + 6, (MAX_BRIDGE * spread).toInt() + 12)) {
             val x = floor(from.x + .5 + dx / length * i).toInt(); val z = floor(from.z + .5 + dz / length * i).toInt()
             // Ground here is something solid within a few blocks of the height the line is at, with room over it.
             // (Once out over nothing, what it comes to may be a good deal higher than where it left: the island in the middle
@@ -906,7 +921,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             val (edge, land) = gap(from, goal) ?: return@mapNotNull null
             if (land in refused) return@mapNotNull null
             val cells = ChestRules.bridge(edge.x, edge.y, edge.z, land.x, land.y, land.z)
-            if (cells.size < MIN_BRIDGE || cells.size > MAX_BRIDGE || !overNothing(cells)) null
+            if (cells.size < MIN_BRIDGE || cells.size > MAX_BRIDGE * spread || !overNothing(cells)) null
             else Triple(cells, edge, land) to cells.size - worth
         }
         // The shortest of them that these blocks pay for.
@@ -1011,7 +1026,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             .sortedBy { it.location.distanceSquared(at) }.take(3).map { it.location to 0.0 }
         val islands = chests.values.map { it.centre(world) }.filter { c ->
             val far = hypot(c.x - at.x, c.z - at.z)
-            far in 6.0..ISLAND_SEARCH && hypot(centre.x - c.x, centre.z - c.z) < out - 4.0
+            far in 6.0..ISLAND_SEARCH * spread && hypot(centre.x - c.x, centre.z - c.z) < out - 4.0
         }
         // (Nearer the middle is worth a longer bridge: half a block for every block gained.)
         return (islands + centre).map { it to (out - hypot(centre.x - it.x, centre.z - it.z)) * 0.5 }
@@ -1030,7 +1045,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         // (In the first minute of Survival Games it looks in every chest it comes by, whatever it is holding: it is what everybody is doing.)
         val early = early(bot)
         val rushing = rushing(bot)
-        val reach = if (skywars) SKY_CHESTS else if (early) EARLY_CHESTS else GAMES_CHESTS
+        val reach = (if (skywars) SKY_CHESTS else if (early) EARLY_CHESTS else GAMES_CHESTS) * spread
         // (Whoever ran from the middle does not go back to its chests while that minute lasts: the
         // nearest chest it had not looked in was one of those, and it walked back into the fight it had left.)
         val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || !c.empty) &&
@@ -1089,11 +1104,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     }
 
     override fun intro(): List<String> = if (skywars) listOf(
-        "${game.allPlayers().size} players, one life each, no double jump",
+        "${game.allPlayers().size} players, one life each, a weaker double jump",
         "Loot the chests and build across with blocks",
         "The map corrupts from the outside in after ${ChestRules.CORRUPT_AFTER} seconds",
     ) else listOf(
-        "${game.allPlayers().size} players, one life each, no double jump",
+        "${game.allPlayers().size} players, one life each, a weaker double jump",
         "Loot the chests all over the map",
         "The border closes in after ${ChestRules.BORDER_HOLDS} seconds",
     )

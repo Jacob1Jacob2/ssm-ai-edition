@@ -56,6 +56,10 @@ object KitPresentation : KoinComponent {
     /** On a tool carried about the lobby: "kit:ability". */
     val cardKey = NamespacedKey("ssm", "kit_preview_ability")
     private val cardAt = HashMap<java.util.UUID, Pair<String, Int>>()
+    /** The note a card comes with: a note block's highest, F sharp (pitch 2). */
+    private val CARD_SOUND = org.bukkit.Sound.BLOCK_NOTE_BLOCK_PLING
+    const val CARD_PITCH = 2.0f
+    const val CARD_VOLUME = 0.7f
     /** The abilities that run on the XP bar and have no cooldown to name (as BrawlAbility.usesEnergy has them). */
     private val onTheBar = setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight")
 
@@ -73,7 +77,11 @@ object KitPresentation : KoinComponent {
         cardAt[player.uniqueId] = which to now
         val lines = cardLines(player, which.substringBefore(':'), which.substringAfter(':'))
         lines.forEach(player::sendMessage)
-        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug) plugin.logger.info("[menu] ${player.name} clicked the lobby tool of $which: ${lines.size} lines of chat")
+        // The note that goes with it (the user, 2026-12-06: "its missing that high F# note noteblock
+        // noise"): a note block's top note, the pling this plugin's menus and a recharged ability have.
+        if (lines.isNotEmpty()) player.playSound(player.location, CARD_SOUND, CARD_VOLUME, CARD_PITCH)
+        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug) plugin.logger.info("[menu] ${player.name} clicked the lobby tool of $which: ${lines.size} lines of chat" +
+            if (lines.isNotEmpty()) ", and the note block's pling at pitch $CARD_PITCH (F#), volume $CARD_VOLUME" else "")
     }
 
     /** The lines of that card (a test reads them). */

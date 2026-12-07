@@ -1034,6 +1034,107 @@ class BotsCommand : KoinComponent {
         sender.sendMessage("Mode test matches: Smash Crystals ${if (modeCrystals > 0) "every $modeCrystals seconds" else "off"}")
     }
 
+    /** The map modifiers of the matches "bots modegame" and "bots otherstart" start (the four eyes of Other Gamemodes); none unless "bots modemods" named some. */
+    private var modeMods = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.Choice()
+
+    @Execute(name = "modemods")
+    @Description("Debug: the map modifiers of the matches 'bots modegame' and 'bots otherstart' start from now on: any of rev, left, right, big, small joined with + (rev+left+big), or off")
+    fun modeModifiers(@Context sender: CommandSender, @Arg mods: String) {
+        if (!allowed(sender)) return
+        val parts = mods.lowercase().split('+', ',').map { it.trim() }.toSet()
+        modeMods = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.Choice(
+            reverse = if ("rev" in parts || "reverse" in parts) dev.betrix.superSmashMobsBrawl.services.ReverseMode.ON else dev.betrix.superSmashMobsBrawl.services.ReverseMode.OFF,
+            reflect = if ("left" in parts) dev.betrix.superSmashMobsBrawl.services.ReflectMode.LEFT else if ("right" in parts) dev.betrix.superSmashMobsBrawl.services.ReflectMode.RIGHT
+                else dev.betrix.superSmashMobsBrawl.services.ReflectMode.OFF,
+            scale = if ("big" in parts) dev.betrix.superSmashMobsBrawl.services.MapScale.BIG else if ("small" in parts) dev.betrix.superSmashMobsBrawl.services.MapScale.SMALL
+                else dev.betrix.superSmashMobsBrawl.services.MapScale.NORMAL)
+        sender.sendMessage("Mode test matches: reverse ${modeMods.reverse.label}, reflect ${modeMods.reflect.label}, size ${modeMods.scale.label}")
+    }
+
+    @Execute(name = "modcheck")
+    @Description("Debug: in every match of one of the other modes, whether what the map has is where the match thinks it is under its map modifiers: a floor under every place to start, a chest at every chest, the border, the beacons; logged as [modcheck]")
+    fun modCheck(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        for (game in minigameService.activeMinigames().filter { it.mode != null }) {
+            val loaded = game.worldManager.getWorld() ?: continue
+            val map = loaded.data; val world = loaded.world
+            fun log(text: String) = plugin.logger.info("[modcheck] ${map.id} [${loaded.transform.key.ifEmpty { "as built" }}]: $text")
+            runCatching {
+                val border = world.worldBorder
+                log("${game.mode?.label}; border ${"%.1f".format(border.center.x)} ${"%.1f".format(border.center.z)} size ${border.size.toInt()} (the map says ${map.worldBorderCenterX} ${map.worldBorderCenterZ} ${map.worldBorderSize.toInt()}); void ${map.voidLevel}; height ${world.minHeight}..${world.maxHeight}")
+                // A place to start: something to stand on within two blocks under it, room for a body, inside the border.
+                var floors = 0; var room = 0; var inside = 0
+                val bad = ArrayList<String>()
+                for (s in map.spawnPoints) {
+                    val x = kotlin.math.floor(s.x).toInt(); val y = kotlin.math.floor(s.y).toInt(); val z = kotlin.math.floor(s.z).toInt()
+                    val floor = (1..3).any { world.getBlockAt(x, y - it, z).type.isSolid }
+                    val clear = !world.getBlockAt(x, y, z).type.isSolid && !world.getBlockAt(x, y + 1, z).type.isSolid
+                    val within = border.isInside(org.bukkit.Location(world, s.x, s.y, s.z))
+                    if (floor) floors++; if (clear) room++; if (within) inside++
+                    if (!(floor && clear && within) && bad.size < 6) bad += "$x $y $z${if (!floor) " no floor" else ""}${if (!clear) " no room" else ""}${if (!within) " outside" else ""}"
+                }
+                val apart = map.spawnPoints.minOfOrNull { a -> map.spawnPoints.filter { it !== a }.minOfOrNull { kotlin.math.hypot(it.x - a.x, it.z - a.z) + kotlin.math.abs(it.y - a.y) } ?: 99.0 } ?: 0.0
+                log("${map.spawnPoints.size} places to start: $floors with a floor, $room with room, $inside inside the border; the nearest two are ${"%.1f".format(apart)} apart${if (bad.isEmpty()) "" else "; wrong: $bad"}")
+                if (map.chests.isNotEmpty()) {
+                    var blocks = 0; var drawn = 0; var doubles = 0; var within = 0
+                    val missing = ArrayList<String>()
+                    for (c in map.chests) {
+                        val block = world.getBlockAt(c.x.toInt(), c.y.toInt(), c.z.toInt())
+                        val chest = block.type == org.bukkit.Material.CHEST || block.type == org.bukkit.Material.TRAPPED_CHEST
+                        if (chest) blocks++ else if (missing.size < 6) missing += "${block.x} ${block.y} ${block.z} is ${block.type.name.lowercase()}"
+                        if (chest && block.state is org.bukkit.block.Chest) drawn++
+                        if (chest && (block.blockData as? org.bukkit.block.data.type.Chest)?.type != org.bukkit.block.data.type.Chest.Type.SINGLE) doubles++
+                        if (border.isInside(block.location.add(.5, 0.0, .5))) within++
+                    }
+                    // (Twice the size a chest must not be eight: the seven blocks round each are counted.)
+                    val extra = if (loaded.transform.scale != dev.betrix.superSmashMobsBrawl.services.MapScale.BIG) 0 else map.chests.sumOf { c ->
+                        (0..7).count { n -> n != 0 && world.getBlockAt(c.x.toInt() + (n and 1), c.y.toInt() + (n shr 1 and 1), c.z.toInt() + (n shr 2)).type.name.endsWith("CHEST") } }
+                    log("${map.chests.size} chests: $blocks are chest blocks, $drawn with what draws them, $doubles halves of a double chest, $within inside the border" +
+                        (if (loaded.transform.scale == dev.betrix.superSmashMobsBrawl.services.MapScale.BIG) ", $extra more chest blocks beside them" else "") + if (missing.isEmpty()) "" else "; wrong: $missing")
+                }
+                (game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame)?.let { dom ->
+                    log("${dom.beacons.size} beacons: " + dom.beacons.joinToString("; ") { b ->
+                        "${b.name} at ${b.centre.blockX} ${b.centre.blockY} ${b.centre.blockZ}, ${b.rule.wool} wool and ${b.rule.size - b.rule.wool} glass, ${b.posts.size} posts" +
+                            ", beacon block ${if ((-1..1).any { dy -> world.getBlockAt(b.centre.blockX, b.centre.blockY - 2 + dy, b.centre.blockZ).type == org.bukkit.Material.BEACON } ||
+                                world.getBlockAt(b.centre.blockX - 1, b.centre.blockY - 4, b.centre.blockZ - 1).type == org.bukkit.Material.BEACON) "there" else "MISSING"}" })
+                    log("kit villagers: ${map.kitSpots.size} spots, " + map.kitSpots.joinToString { s ->
+                        val under = (1..3).any { world.getBlockAt(kotlin.math.floor(s.x).toInt(), kotlin.math.floor(s.y).toInt() - it, kotlin.math.floor(s.z).toInt()).type.isSolid }
+                        "${s.x} ${s.y} ${s.z}${if (under) "" else " NO FLOOR"}" } + "; ${dom.status()}")
+                }
+                // Ways: everywhere a fighter gets to on foot and by jumping (the bots' own rules, the
+                // mode's own jump) from each place to start. Half the size a doorway three blocks
+                // high is one and a half: a base can be a room nobody leaves.
+                val weak = (game.mode?.jumpScale ?: 1.0) < 1.0
+                val terrain = dev.betrix.superSmashMobsBrawl.bots.ArenaTerrain(world, map.voidLevel.toInt(),
+                    if (weak) dev.betrix.superSmashMobsBrawl.bots.Mobility.WEAK_JUMPER else dev.betrix.superSmashMobsBrawl.bots.Mobility.JUMPER, loadChunks = true)
+                val cap = if (game.mode == dev.betrix.superSmashMobsBrawl.services.OtherMode.SURVIVAL_GAMES) 20000 else 150000
+                fun flood(from: dev.betrix.superSmashMobsBrawl.bots.RouteNode): Set<dev.betrix.superSmashMobsBrawl.bots.RouteNode> {
+                    val seen = hashSetOf(from); val queue = ArrayDeque(listOf(from))
+                    while (queue.isNotEmpty() && seen.size < cap) for (e in terrain.neighbours(queue.removeFirst())) if (seen.add(e.node)) queue.addLast(e.node)
+                    return seen
+                }
+                fun near(set: Set<dev.betrix.superSmashMobsBrawl.bots.RouteNode>, x: Double, y: Double, z: Double, reach: Double) =
+                    set.any { kotlin.math.hypot(it.x + .5 - x, it.z + .5 - z) <= reach && kotlin.math.abs(it.y - y) <= reach }
+                val starts = map.spawnPoints.map { s -> terrain.surface(kotlin.math.floor(s.x).toInt(), kotlin.math.floor(s.z).toInt(), s.y, 1.5, 3.0) }
+                val dom = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.DominationGame
+                if (dom != null) {
+                    // (One flood for each base: the first place to start of each half of the list.)
+                    val text = listOf(0, map.spawnPoints.size / 2).mapNotNull { i -> starts.getOrNull(i)?.let { i to flood(it) } }.joinToString("; ") { (i, set) ->
+                        val got = dom.beacons.filter { b -> near(set, b.centre.x, b.centre.y, b.centre.z, if (loaded.transform.scale == dev.betrix.superSmashMobsBrawl.services.MapScale.BIG) 6.0 else 3.0) }
+                        "from start ${i + 1}: ${set.size} blocks, ${got.size} of ${dom.beacons.size} points${if (got.size == dom.beacons.size) "" else " (NOT ${dom.beacons.filter { it !in got }.joinToString { it.name }})"}, " +
+                            "${starts.count { it != null && it in set }} of ${starts.size} places to start, ${map.kitSpots.count { near(set, it.x, it.y, it.z, 4.0) }} of ${map.kitSpots.size} kit villagers" }
+                    log("ways: $text")
+                } else {
+                    // (Each place to start by itself: how far it gets, and whether to a chest.)
+                    val floods = starts.map { it?.let(::flood) ?: emptySet() }
+                    val sizes = floods.map { it.size }.sorted()
+                    val chestless = floods.count { set -> map.chests.none { c -> near(set, c.x + .5, c.y, c.z + .5, 2.5) } }
+                    log("ways: from each place to start ${sizes.firstOrNull()} to ${sizes.lastOrNull()} blocks (the cap is $cap); ${starts.count { it == null }} with nothing to stand on; $chestless that get to no chest")
+                }
+            }.onFailure { log("FAILED: $it"); it.printStackTrace() }
+        }
+    }
+
     @Execute(name = "modegameof")
     @Description("Debug: as modegame, with the number of players picked in Game Settings (2, 4, 8 or 16): a share of the mode's own size")
     fun modeGameOf(@Context sender: CommandSender, @Arg mode: String, @Arg map: String, @Arg difficulty: String, @Arg seconds: Int, @Arg players: Int) =
@@ -1045,7 +1146,7 @@ class BotsCommand : KoinComponent {
         if (!allowed(sender)) return
         val def = dataService.getKit("chicken") ?: return sender.sendMessage("No chicken kit")
         val kits = dev.betrix.superSmashMobsBrawl.services.KitService
-        for (game in minigameService.activeMinigames().filter { it.mode?.grounded == true && it.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS }) {
+        for (game in minigameService.activeMinigames().filter { it.mode?.weakened == true && it.getState() == dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS }) {
             val fighter = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
             fun log(text: String) = plugin.logger.info("[mode] flap test, ${BotManager.displayNameOf(fighter)}: $text")
             runCatching {
@@ -1328,10 +1429,10 @@ class BotsCommand : KoinComponent {
         val base = dev.betrix.superSmashMobsBrawl.services.GameSetupService.Setup(
             players = picked, difficulty = if (difficulty == "any" || idle) null else BotDifficulty.parse(difficulty), botsIdle = idle,
             items = seconds > 0, crystals = modeCrystals > 0, crystalIntervalSeconds = modeCrystals.coerceAtLeast(1), itemIntervalSeconds = seconds.coerceAtLeast(1))
-        val setup = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.setupFor(base, which, chosen?.id)
+        val setup = dev.betrix.superSmashMobsBrawl.services.OtherGamemodes.setupFor(base, which, chosen?.id, modifiers = modeMods)
         // (Anybody on the roster, at that difficulty: one difficulty alone has too few names for a match of twenty.)
         val bots = BotManager.startBotGame(def, setup.players, setup.difficulty, null, setup = setup, anyProfile = true)
-        plugin.logger.info("[mode] ${which.label} on ${chosen?.id ?: "a random map"}: ${bots.size} bots ($picked picked of 16)")
+        plugin.logger.info("[mode] ${which.label} on ${chosen?.id ?: "a random map"}: ${bots.size} bots ($picked picked of 16); reverse ${setup.reverseMode.label}, reflect ${setup.reflectMode.label}, size ${setup.mapScale.label}")
         sender.sendMessage("${which.label} game: ${bots.size} bots")
     }
 
@@ -1467,6 +1568,8 @@ class BotsCommand : KoinComponent {
             val chosen = if (map.startsWith("@")) null else menu.mapsOf(which).firstOrNull { it.id.equals(map, true) || it.id.equals("${which.id}_$map", true) }?.id
             menu.pick(host, which, chosen)
             host.closeInventory()
+            // (The map modifiers "bots modemods" named, as if the stand-in had clicked the four eyes.)
+            menu.choiceOf(host.uniqueId).let { it.reverse = modeMods.reverse; it.reflect = modeMods.reflect; it.scale = modeMods.scale }
             plugin.logger.info("[othermenu] ${BotManager.displayNameOf(host)} picked ${which.label} on ${chosen ?: "a random map"} and presses Play; $before bots stood in lobby $lobby")
             menu.start(host)
             val game = minigameService.getMinigameForPlayer(host)
@@ -2149,6 +2252,16 @@ class BotsCommand : KoinComponent {
                 click(row + menu.RANDOM_COLUMN); log("${mode.label}: clicked the eye -> ${state()}; the eye: ${describe(row + menu.RANDOM_COLUMN)}")
                 click(row + menu.MODE_COLUMN); log("${mode.label}: clicked the mode -> ${state()}; the mode: ${describe(row + menu.MODE_COLUMN)}; play: ${describe(menu.PLAY_SLOT)}")
             }
+            // The four eyes right of the chest: each clicked until it is back where it began, and what a match would be played with at every step.
+            fun mods() = menu.choiceOf(bot.uniqueId).let { c ->
+                val s = menu.setupFor(dev.betrix.superSmashMobsBrawl.services.GameSetupService.setupOf(bot), c.mode, null, modifiers = c)
+                "kept as '${menu.store(c)}'; a match: reverse=${s.reverseMode} reflect=${s.reflectMode} scale=${s.mapScale}" }
+            for ((slot, clicks) in listOf(menu.REVERSE_SLOT to 3, menu.REFLECT_SLOT to 3, menu.BIGGER_SLOT to 1, menu.SMALLER_SLOT to 2, menu.BIGGER_SLOT to 2)) repeat(clicks) {
+                click(slot); log("clicked slot $slot -> ${describe(slot)}; ${mods()}")
+            }
+            // (The normal game's own modifiers are another thing: what Choose Map has is not touched.)
+            val own = dev.betrix.superSmashMobsBrawl.services.GameSetupService.setupOf(bot)
+            log("the bot's Game Settings still say reverse=${own.reverseMode} reflect=${own.reflectMode} scale=${own.mapScale}")
             val setup = menu.setupFor(dev.betrix.superSmashMobsBrawl.services.GameSetupService.setupOf(bot), menu.choiceOf(bot.uniqueId).mode, null)
             log("a match from here: mode=${setup.mode?.id} players=${setup.players} lives=${setup.lives} matchMode=${setup.matchMode} reverse=${setup.reverseMode} scale=${setup.mapScale}")
             click(menu.BACK_SLOT); log("clicked the redstone block -> '${title()}'")
