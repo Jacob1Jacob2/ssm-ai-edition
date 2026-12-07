@@ -213,16 +213,47 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     }
     fun crystal(player: UUID, tier: String, now: Long) = voiced(0.9) && offer("crystal", player, tier.take(48), now, 1)
     fun start(now: Long) = offer("start", null, "", now, 0)
-    fun camp(player: UUID, now: Long) = now >= (quietUntil[player] ?: 0L) && offer("camp", player, "", now, 0)
+
+    /**
+     * Skywars ("sw") or Survival Games ("sg"), and until when on the match's clock everybody in it
+     * is still seeing to their chests. Until then nobody is called out for camping or hiding, and
+     * no line says so in passing: in the user's four matches of 2026-12-06 a bot had "stop camping
+     * lol", "u can come out now" or "where u hiding" out inside the first minute and a half of
+     * every one, at players who were opening the chests of their own island like everybody else.
+     */
+    var chestMode: String? = null
+    var lootingUntil = 0L
+    fun looting(now: Long) = chestMode != null && now < lootingUntil
+    /** Is [text] (whoever wrote it, a model included) something not to be said right now? */
+    fun unfit(text: String, now: Long) = looting(now) && BotLines.CAMPING.containsMatchIn(text.lowercase())
+
+    /**
+     * Something of the chest modes' own happened: [what] is "loot" ([actor] has been through a
+     * chest; [detail] names the best thing in it, or is empty for nothing), "supply" (a supply
+     * drop is on its way down), "border" (Survival Games' border has started in), "corrupt"
+     * (Skywars' map has started going) or "grace" (Survival Games' first seconds are over).
+     */
+    fun modeEvent(what: String, actor: UUID?, detail: String, now: Long): Boolean {
+        if (chestMode == null) return false
+        // (Two dozen bots are in and out of chests all the time: one word about it every so often, whoever says it.
+        // Four of the first four lines of a match were somebody's empty chest.)
+        if (what == "loot" && now - lastLoot < LOOT_GAP_MS) return false
+        if (!voiced(when (what) { "loot" -> if (detail.isEmpty()) 0.25 else 0.6; "grace" -> 0.5; else -> 0.9 }) || !offer(what, actor, detail.take(48), now, 0)) return false
+        if (what == "loot") lastLoot = now
+        return true
+    }
+    private var lastLoot = -LOOT_GAP_MS
+
+    fun camp(player: UUID, now: Long) = !looting(now) && now >= (quietUntil[player] ?: 0L) && offer("camp", player, "", now, 0)
     fun prompt(now: Long) = offer("status", null, "", now, 0)
     /** [attacker] landed [hits] hits on the bot [victim] that took a large share of its health at once. */
     fun burst(victim: UUID, attacker: UUID, hits: Int, now: Long) = offer("burst", attacker, "", now, 2, victim, hits)
     /** [player] has stayed on one level for [seconds] while the bot [hunter] could not get a hit in.
      * [height] is 1 when they are above the hunter, -1 when below, 0 when level. */
     fun holding(player: UUID, hunter: UUID, seconds: Int, height: Int, now: Long) =
-        now >= (quietUntil[player] ?: 0L) && offer("hold", player, height.toString(), now, 1, hunter, seconds)
+        !looting(now) && now >= (quietUntil[player] ?: 0L) && offer("hold", player, height.toString(), now, 1, hunter, seconds)
     /** The bot [bot] has died to [camper] sitting in one spot [deaths] times and is not walking into it again. */
-    fun trapped(bot: UUID, camper: UUID, deaths: Int, now: Long) = offer("trap", camper, "", now, 2, bot, deaths)
+    fun trapped(bot: UUID, camper: UUID, deaths: Int, now: Long) = !looting(now) && offer("trap", camper, "", now, 2, bot, deaths)
     /** The bot [bot] is backing off at low health, chased by [threat] if anyone. */
     fun retreat(bot: UUID, threat: UUID?, now: Long) = voiced(0.75) && offer("retreat", bot, "", now, 0, threat)
     /**
@@ -265,6 +296,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     /** Generate at delivery time, so lives, kits and online participants are never stale. */
     fun poll(now: Long, fighters: List<Fighter>, enemies: (UUID, UUID) -> Boolean): Reply? {
         prune(now)
+        lines.looting = looting(now)
         if (mode == BotPersonality.SILENT) { pending = null; followups.clear(); return null }
         enroll(fighters)
         followups.firstOrNull()?.takeIf { now >= it.due }?.let { next ->
@@ -305,7 +337,9 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         val involved = bots.find { it.id == request.other }
         val speaker = when (request.kind) {
             "burst", "trap" -> involved ?: return null
-            "retreat" -> bots.find { it.id == actor?.id } ?: return null
+            "retreat", "loot" -> bots.find { it.id == actor?.id } ?: return null
+            // (Said by somebody who is still in it.)
+            "supply", "border", "corrupt", "grace" -> BotCharacter.pick(bots.filter { it.lives > 0 }, random) { it.name } ?: return null
             // The end of a match seen from outside it: one of those who are out.
             "watch" -> BotCharacter.pick(bots.filter { it.lives <= 0 }, random) { it.name } ?: return null
             // A run of kills: the one it has just been done to says so, or else anybody it is being done to.
@@ -371,7 +405,13 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                 // A toxic or a salty one that was farmed last time means what it says about it.
                 if (a.farmedMe && personalityOf(speaker.id) != BotPersonality.CHILL && human.fighting && enemies(speaker.id, human.id)) owed = human.id
                 say.startKnown(human, a, a.fresh(clock()))
-            } ?: say.start(fighters.firstOrNull { !it.bot })
+            } ?: chestMode?.let { say.chestStart(it == "sw", fighters.firstOrNull { !it.bot }) } ?: say.start(fighters.firstOrNull { !it.bot })
+            // The chest modes' own: what a chest had in it, the supply drop, the border, the map going.
+            "loot" -> if (speaker.fighting) say.loot(request.detail) else null
+            "supply" -> if (speaker.fighting) say.supply() else null
+            "border" -> if (speaker.fighting) say.border() else null
+            "corrupt" -> if (speaker.fighting) say.corrupt() else null
+            "grace" -> if (speaker.fighting) say.graceOver() else null
             // (About somebody it is up against: "nobody ever hits kin" is not said of a teammate.)
             "status" -> fighters.filter { it.fighting }.maxByOrNull { it.lives }
                 ?.takeIf { it.id == speaker.id || enemies(speaker.id, it.id) }?.let(say::status)
@@ -477,8 +517,13 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                     (if (a.mouthed) " ${human.name} talked trash at you then." else "")
             } ?: "")
             "status" -> fighters.filter { it.fighting }.maxByOrNull { it.lives }?.let { "${it.name} is ahead with ${lives(it.lives)}." }
+            "loot" -> if (request.detail.isEmpty()) "You just opened a chest and there was nothing in it for you." else "You just opened a chest and found ${request.detail.lowercase()} in it."
+            "supply" -> "A supply drop with a smash crystal in it is coming down in the middle of the map: whoever gets to it first has it."
+            "border" -> "The border of the map has started closing in: everybody has to move towards the middle now."
+            "corrupt" -> "The map has started falling away from the outside in: everybody has to get to the middle now."
+            "grace" -> "The first seconds in which nobody could be hurt are over: the fighting starts now."
             else -> null
-        }
+        }?.let { it + if (looting(now) && request.kind != "chat") " (The match has only just started and everybody is still opening chests: nobody is camping or hiding.)" else "" }
     }
 
     /**
@@ -974,6 +1019,8 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     companion object {
         /** How long a bot keeps going after the fighter it said it would. */
         const val GRUDGE_MS = 30_000L
+        /** No two lines about what was in a chest nearer each other than this, whoever says them. */
+        const val LOOT_GAP_MS = 20_000L
         /** How long a bot that said at the start it was coming for somebody keeps at it. */
         const val OWED_MS = 45_000L
 

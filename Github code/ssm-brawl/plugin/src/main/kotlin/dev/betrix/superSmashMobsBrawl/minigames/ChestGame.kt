@@ -61,6 +61,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     /** What the chest items do when they are used (see [LootPlay]). */
     private lateinit var play: LootPlay
 
+    /** Those who are out, and whom they are watching (see [Watching]). */
+    private val watching by lazy { Watching(plugin, game, { alive() }) { log(it) } }
+    /** For a test: the same. */
+    fun testWatching(): Watching = watching
+
     /** A bridge a bot is building: the blocks still to put down, and the block it stands on to put the next one. */
     private class Bridge(val cells: List<ChestRules.Cell>, var standOn: ChestRules.Cell, val to: ChestRules.Cell) { var next = 0; var idle = 0 }
 
@@ -91,6 +96,9 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private fun fighters(): List<Player> = game.allPlayers().mapNotNull { it.player }.filter { it.isOnline && !game.connectionManager.isDisconnected(it) }
     private fun alive(): List<Player> = fighters().filter { it.world == world && it.gameMode == GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
     private fun say(text: String) = fighters().forEach { it.sendMessage(Component.text("Game> ", NamedTextColor.BLUE).append(Component.text(text, NamedTextColor.WHITE))) }
+    /** Something the bots may have a word to say about (the mode's own lines: see BotDialogue.modeEvent). */
+    private fun talk(what: String, bot: Player? = null, detail: String = "") =
+        dev.betrix.superSmashMobsBrawl.services.BotConversationService.modeEvent(game, what, bot, detail)
 
     override fun setup() {
         val loaded = game.worldManager.getWorld() ?: return
@@ -147,18 +155,34 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         })
         // Kills and assists, for the sidebar: whoever hurt somebody in their last ten seconds and did not get the kill assisted in it.
         listeners.add(event<dev.betrix.superSmashMobsBrawl.events.BrawlDeathEvent>(priority = org.bukkit.event.EventPriority.LOWEST) {
-            if (game.allPlayers().any { it.uniqueId == player.uniqueId })
-                hurtBy[player.uniqueId] = dev.betrix.superSmashMobsBrawl.services.CombatLogService.recentAttackers(player, ASSIST_MS)
+            if (game.allPlayers().none { it.uniqueId == player.uniqueId }) return@event
+            hurtBy[player.uniqueId] = dev.betrix.superSmashMobsBrawl.services.CombatLogService.recentAttackers(player, ASSIST_MS)
+            // One life: whoever died is out, and watches the rest ([Watching]). A second and a half on,
+            // so that what killed them, and whoever was watching them, is seen out first.
+            val gone = player
+            Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                if (!began || game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld()?.world != world) return@Runnable
+                watching.died(gone)
+                if (gone.isOnline && (!BotManager.isBot(gone) || gone.uniqueId in BotManager.standIns)) watching.begin(gone)
+            }, 30L)
         })
         listeners.add(event<dev.betrix.superSmashMobsBrawl.events.BrawlKillEvent> {
             if (game.allPlayers().none { it.uniqueId == killer.uniqueId }) return@event
             kills.merge(killer.uniqueId, 1, Int::plus)
             hurtBy.remove(victim.uniqueId)?.filter { it != killer.uniqueId && it != victim.uniqueId }?.forEach { assists.merge(it, 1, Int::plus) }
         })
+        // Survival Games' grace period: what one fighter (or what they threw, shot or summoned) would do to another is not done.
+        listeners.add(event<BrawlDamageEvent>(priority = org.bukkit.event.EventPriority.LOWEST) {
+            if (!grace || damager !is Damager.DamagerLivingEntity) return@event
+            val hurt = victim as? Player ?: return@event
+            if (game.allPlayers().any { it.uniqueId == hurt.uniqueId }) isCancelled = true
+        })
         if (skywars) {
             // As far out as the furthest island, and a little: what is corrupted is the map, not the empty sky round it.
             corruptOuter = ((map.spawnPoints.map { hypot(it.x - midX, it.z - midZ) } + map.chests.map { hypot(it.x - midX, it.z - midZ) }).maxOrNull() ?: (fullBorder / 2)) + CORRUPT_MARGIN
-            corruption = Corruption(world, midX, midZ, corruptOuter, inner, maxOf(world.minHeight, map.voidLevel.toInt() - 8)) { x, y, z ->
+            // (That is where the count starts. What is built further out than that goes too, first and fast: see [Corruption].)
+            corruption = Corruption(world, midX, midZ, corruptOuter, inner, maxOf(world.minHeight, map.voidLevel.toInt() - 8),
+                map.extent.takeIf { it.size == 4 && !oldCorruption }) { x, y, z ->
                 supply?.owns(world.getBlockAt(x, y, z)) == true }
         }
     }
@@ -297,8 +321,58 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         return bot.inventory.addItem(item.clone()).values.firstOrNull()
     }
 
+    /** Survival Games, its first seconds: nobody can hurt anybody yet ([ChestRules.GRACE_SECONDS]). */
+    private val grace: Boolean get() = !skywars && began && !oldStart && time < ChestRules.GRACE_SECONDS
+    /** Its second half: time to be out of the middle ([ChestRules.GRACE_LEAVE]). */
+    private val leaving: Boolean get() = grace && time >= ChestRules.GRACE_LEAVE
+    /** Bots that have been sent out of the middle once. */
+    private val sentOut = HashSet<UUID>()
+
+    /**
+     * With the grace period half over, a bot that is still in the middle runs for a chest further
+     * out the way it came from, as the ones that ran at the start did, and looks after chests and
+     * nobody for a while after that: nobody is left standing in a crowd when the fighting starts.
+     */
+    private fun clearOut(bot: Player) {
+        if (!leaving || bot.uniqueId in runners || bot.uniqueId in sentOut) return
+        val at = bot.location
+        if (hypot(at.x - midX, at.z - midZ) >= ChestRules.AWAY_NEAR) return
+        sentOut += bot.uniqueId
+        rushers -= bot.uniqueId
+        earlyUntil[bot.uniqueId] = maxOf(earlyUntil[bot.uniqueId] ?: 0,
+            ChestRules.GRACE_SECONDS + kotlin.random.Random.nextInt(ChestRules.GRACE_QUIET_FROM, ChestRules.GRACE_QUIET_TO + 1))
+        chestGoals.remove(bot.uniqueId)
+        val to = awayFor(bot)
+        if (to != null) runners[bot.uniqueId] = to
+        log("${BotManager.displayNameOf(bot)} leaves the middle ${seconds}s in" + (to?.let { " for the chest at ${it.x} ${it.y} ${it.z}" } ?: ": no chest out its way, it just gets clear"))
+    }
+
+    /** The bar across the top of everybody's screen that counts it down. */
+    private var graceBar: net.kyori.adventure.bossbar.BossBar? = null
+
+    private fun graceStep() {
+        val bar = graceBar ?: return
+        val left = ChestRules.GRACE_SECONDS - time
+        if (left > 0) {
+            bar.name(Component.text("Grace period: ", NamedTextColor.WHITE).append(Component.text("${kotlin.math.ceil(left).toInt()}s", NamedTextColor.GREEN)).decoration(TextDecoration.BOLD, true))
+            bar.progress((left / ChestRules.GRACE_SECONDS).toFloat().coerceIn(0f, 1f))
+            return
+        }
+        fighters().forEach { it.hideBossBar(bar); it.playSound(it.location, Sound.ENTITY_ENDER_DRAGON_GROWL, 0.5f, 1.2f) }
+        graceBar = null
+        say("The grace period is over: fight!")
+        talk("grace")
+        log("the grace period is over ${seconds}s in: ${alive().size} of ${fighters().size} alive, ${chests.values.count { it.empty }} of ${chests.size} chests emptied")
+    }
+
     override fun begin() {
         began = true
+        if (!skywars && !oldStart) {
+            say("Grace period: nobody can be hurt for the first ${ChestRules.GRACE_SECONDS} seconds.")
+            graceBar = net.kyori.adventure.bossbar.BossBar.bossBar(Component.empty(), 1f, net.kyori.adventure.bossbar.BossBar.Color.GREEN,
+                net.kyori.adventure.bossbar.BossBar.Overlay.PROGRESS).also { bar -> fighters().forEach { it.showBossBar(bar) } }
+            graceStep()
+        }
         if (skywars) truce() else opening()
         nextSupply = game.settings.crystalDelaySeconds()
         runnables.add(repeatingTask(STEP_TICKS.toLong()) { step() })
@@ -316,6 +390,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (opened || bots.isEmpty()) return
         opened = true
         for (bot in bots) {
+            startedAt.getOrPut(bot.uniqueId) { bot.location.clone() }
             val away = if (random.nextDouble() < ChestRules.RUSH_SHARE) null else awayFor(bot)
             if (away == null) rushers += bot.uniqueId else { runners[bot.uniqueId] = away; earlyUntil[bot.uniqueId] = ChestRules.earlyEnd(random) }
         }
@@ -431,6 +506,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (game.getState() != MinigameState.IN_PROGRESS || game.worldManager.getWorld() == null) return
         steps++
         val standing = alive()
+        graceStep()
         if (!opened) { if (skywars) truce() else opening() }
         // (Nobody is building a bridge who is no longer in the fight.)
         if (bridges.isNotEmpty()) bridges.keys.retainAll(standing.map { it.uniqueId }.toSet())
@@ -452,6 +528,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             (runners[bot.uniqueId] ?: chestGoals[bot.uniqueId]?.takeIf { !hungry(bot) })?.let { chest ->
                 if (noNearer(bot, chest)) botCannotReach(bot, BotGoal(chest.centre(world), 0.0, "chest ${chest.x} ${chest.y} ${chest.z}"))
             }
+            clearOut(bot)
             run(bot)
             if (bot.uniqueId in runners) continue
             // Which chest it is going for is looked at again twice a second (and at once when the one it had is empty or done with).
@@ -465,6 +542,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (steps * STEP_TICKS % 20 == 0) {
             if (skywars) corrupt(standing) else border(standing)
             supplies(standing)
+            watching.step()
         }
         if (BotManager.debug && steps * STEP_TICKS % 600 == 0) log(status())
     }
@@ -491,6 +569,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         supply = SupplyDrop(world, spot, tier, extras)
         noSupply.clear()
         say("A Supply Drop is coming down at ${spot.x}, ${spot.z}!")
+        talk("supply")
         fighters().forEach { it.playSound(it.location, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1f, 0.7f) }
         log("supply drop (${tier.title}${if (extras.isEmpty()) "" else " and " + extras.joinToString(", ") { ChestLoot.of(it)?.id ?: "?" }}) coming down at ${spot.x} ${spot.y} ${spot.z}")
     }
@@ -580,6 +659,12 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         lines += head(if (skywars) "Players" else "Tributes", NamedTextColor.YELLOW)
         lines += plain("${alive().size} Alive")
         lines += Component.empty()
+        // Whoever is out sees whose eyes they are looking through (the user, 2026-12-06).
+        viewer?.takeIf { watching.isOut(it) }?.let { v ->
+            lines += head("Watching", NamedTextColor.AQUA)
+            lines += plain(watching.followed(v)?.let { BotManager.displayNameOf(it) } ?: "Left-click: next")
+            lines += Component.empty()
+        }
         lines += head("Stats", NamedTextColor.GOLD)
         lines += count("Kills", kills[viewer?.uniqueId] ?: 0)
         lines += count("Assists", assists[viewer?.uniqueId] ?: 0)
@@ -639,6 +724,25 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     /** Seconds a test has put the clock of the border, or of the corruption, forward by. */
     private var hurried = 0
 
+    /** For a test: how much of the map still stands further out than the corruption has come, over everything built on it. */
+    fun testCorruptLeft(): String {
+        val going = corruption ?: return "not Skywars"
+        if (!going.started) return "the corruption has not started"
+        val b = map.extent.takeIf { it.size == 4 } ?: return "the map says nothing of how far it is built"
+        var left = 0; var far = 0.0; var where = ""
+        for (x in b[0]..b[2]) for (z in b[1]..b[3]) {
+            val out = hypot(x + .5 - midX, z + .5 - midZ)
+            // (Two blocks clear of the edge: the ring that goes next is still standing, and rings are counted from the block the middle is in.)
+            if (out < going.reach + 2.5) continue
+            val top = world.getHighestBlockYAt(x, z, org.bukkit.HeightMap.WORLD_SURFACE)
+            if (top < world.minHeight || world.getBlockAt(x, top, z).type.isAir) continue
+            left++
+            if (out > far) { far = out; where = "$x $top $z" }
+        }
+        return "the map stands ${going.reach.toInt()} blocks out (the count started at ${corruptOuter.toInt()}; built from ${b[0]} ${b[1]} to ${b[2]} ${b[3]}; ${going.size()}): " +
+            "$left columns still stand further out" + if (left > 0) ", the furthest ${far.toInt()} blocks out at $where" else ""
+    }
+
     /** For the log: who is left, what is left in the chests, how wide the border is. */
     fun status(): String = "${alive().size} alive of ${fighters().size}; ${seconds}s in; chests with something in them ${chests.values.count { !it.empty }} of ${chests.size}; " +
         chestsDrawn().let { (drawn, loaded) -> "chests drawn $drawn of the $loaded loaded; " } +
@@ -654,9 +758,11 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             if (abs(chest.x + .5 - at.x) > REACH || abs(chest.z + .5 - at.z) > REACH || abs(chest.y - at.y) > REACH) continue
             mine += chest
             val took = ArrayList<String>()
+            var rare: LootRules.Loot? = null
             for (slot in 0 until chest.inventory.size) {
                 val item = chest.inventory.getItem(slot)?.takeIf { !it.type.isAir } ?: continue
                 if (!wants(bot, item)) continue
+                ChestLoot.of(item)?.takeIf { it.rarity == LootRules.Rarity.RARE }?.let { rare = it }
                 took += (ChestLoot.of(item)?.id ?: item.type.name.lowercase()) + if (item.amount > 1) " x${item.amount}" else ""
                 // (What it had on, or had no room for, is left in the chest in its place.)
                 chest.inventory.setItem(slot, absorb(bot, item))
@@ -667,6 +773,10 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
                 val shut = chest
                 Bukkit.getScheduler().runTaskLater(plugin, Runnable { if (game.worldManager.getWorld()?.world == world && shut.inventory.viewers.isEmpty()) lid(shut, false) }, 30L)
             }
+            // (Something rare, or a chest with nothing in it for this bot, is worth a word now and then.)
+            // (Nothing in it at all, that is: a chest it wanted nothing out of was "empty" with six things in it.)
+            if (lootOn) rare?.let { talk("loot", bot, it.title ?: it.material.lowercase().replace('_', ' ')) }
+                ?: run { if (took.isEmpty() && chest.inventory.contents.none { it != null && !it.type.isAir }) talk("loot", bot) }
             log("${BotManager.displayNameOf(bot)} opened the chest at ${chest.x} ${chest.y} ${chest.z}: took ${if (took.isEmpty()) "nothing" else took.joinToString(", ")}; " +
                 "left ${chest.inventory.contents.count { it != null && !it.type.isAir }}; blocks ${blocksOf(bot)}")
         }
@@ -725,7 +835,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (ground != null && !bot.isOnGround && bot.velocity.y < -0.5 && at.y < ground.y - 4 &&
             (1..24).none { solid(at.blockX, at.blockY - it, at.blockZ) } && use(LootRules.Loot.SAFE_TELEPORT)) return
         // (Leaving everybody alone, as the first half minute of Skywars and a runner's first minute of Survival Games are: nothing is used on anybody who has not started it.)
-        if (early(bot) && !pressed(bot)) return
+        // (Nor while nobody can be hurt: in the grace period bots held their staffs, tornadoes and magnets on each other, thirty uses a thing, for nothing.)
+        if (grace || early(bot) && !pressed(bot)) return
         val foe = play.enemies(bot).minByOrNull { it.location.distanceSquared(at) } ?: return
         val far = foe.location.distance(at)
         // What is held (the staff, the tornado, the magnets) is held on them for a second and a half, as a player holds the button: LootPlay.hold.
@@ -766,20 +877,48 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             if (seconds + ChestRules.DUEL_GRACE < ChestRules.CORRUPT_AFTER) say("Two left: the map starts corrupting in ${ChestRules.DUEL_GRACE} seconds!")
         }
         val from = ChestRules.corruptFrom(duelFrom)
-        if (seconds + hurried < from || going.finished) return
-        if (!going.started) {
-            say("The map is corrupting from the outside in: get to the middle!")
-            fighters().forEach { it.playSound(it.location, Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.4f) }
-            log("corruption starts ${seconds}s in, from ${corruptOuter.toInt()} blocks out")
+        if (seconds + hurried < from) return
+        if (!going.cleared) {
+            if (!going.started) {
+                say("The map is corrupting from the outside in: get to the middle!")
+                talk("corrupt")
+                fighters().forEach { it.playSound(it.location, Sound.ENTITY_WITHER_SPAWN, 0.5f, 1.4f) }
+                log("corruption starts ${seconds}s in, from ${corruptOuter.toInt()} blocks out (${going.size()})")
+            }
+            val taken = going.shrink(ChestRules.corruptReach(seconds + hurried - from, corruptOuter, inner))
+            if (taken > 0 && seconds % 2 == 0) going.rumble()
+            // A chest that went with its island is no chest any more.
+            chests.values.removeIf { c -> going.taken(c.x + .5, c.z + .5).also { gone -> if (gone) { c.inventory.viewers.toList().forEach { it.closeInventory() }; chestOf.remove(c.inventory) } } }
+            if (BotManager.debug && (seconds % 15 == 0 || (taken > 150 && seconds % 3 == 0))) log("corruption: the map stands ${going.reach.toInt()} blocks out, $taken blocks went this second (${going.fell} of them seen falling, ${world.getEntitiesByClass(org.bukkit.entity.FallingBlock::class.java).size} in the air now), ${chests.size} chests left; tick ${"%.1f".format(org.bukkit.Bukkit.getAverageTickTime())} ms")
+            if (going.cleared) log("corruption done ${seconds}s in: ${if (BotManager.debug) going.leftStanding() else 0} blocks left standing where the map has gone")
         }
-        val taken = going.shrink(ChestRules.corruptReach(seconds + hurried - from, corruptOuter, inner))
-        if (taken > 0 && seconds % 2 == 0) going.rumble()
-        // A chest that went with its island is no chest any more.
-        chests.values.removeIf { c -> going.taken(c.x + .5, c.z + .5).also { gone -> if (gone) { c.inventory.viewers.toList().forEach { it.closeInventory() }; chestOf.remove(c.inventory) } } }
-        if (BotManager.debug && (seconds % 15 == 0 || (taken > 150 && seconds % 3 == 0))) log("corruption: the map stands ${going.reach.toInt()} blocks out, $taken blocks went this second (${going.fell} of them seen falling, ${world.getEntitiesByClass(org.bukkit.entity.FallingBlock::class.java).size} in the air now), ${chests.size} chests left; tick ${"%.1f".format(org.bukkit.Bukkit.getAverageTickTime())} ms")
+        // Nobody stands where the map has gone, on whatever has been put there since (see [Corruption.sweep]).
+        if (!oldCorruption) for (p in standing) {
+            val at = p.location
+            if (!going.taken(at.x, at.z)) continue
+            val swept = going.sweep(at.x, at.z)
+            if (swept > 0) log("${BotManager.displayNameOf(p)} stood on something where the map has gone, ${hypot(at.x - midX, at.z - midZ).toInt()} blocks out: $swept blocks of it went")
+        }
     }
 
     private var corruptOuter = 0.0
+
+    /**
+     * Is ([x], [z]) somewhere the corruption has taken, or will have in the next quarter of a
+     * minute? No bot builds to such a place or over it. In the user's last duel on Aztec made
+     * twice the size (2026-12-06) the bot had the middle and the Smash Crystal, and then built a
+     * bridge of ninety blocks back out towards them as the map went under it: it stood on the end
+     * of that, over nothing, until it was knocked off two minutes later.
+     */
+    private fun goingSoon(x: Double, z: Double): Boolean {
+        val going = corruption?.takeIf { !oldCorruption } ?: return false
+        val from = ChestRules.corruptFrom(duelFrom)
+        // (Counted from when it is known to be coming: "Two left: the map starts corrupting in 30 seconds".)
+        if (seconds + hurried + GOING_SOON < from) return false
+        val then = ChestRules.corruptReach(seconds + hurried + GOING_SOON - from, corruptOuter, inner)
+        // (The middle is what stays: all of that is somewhere to build to, to the last.)
+        return hypot(x - midX, z - midZ) > maxOf(then - CORRUPT_KEEP, minOf(inner, then))
+    }
 
     private fun border(standing: List<Player>) {
         val wide = ChestRules.borderAt(seconds + hurried, fullBorder)
@@ -787,6 +926,7 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (wide < border.size - 0.01) {
             if (border.size >= fullBorder - 0.01) {
                 say("The border is closing in!")
+                talk("border")
                 fighters().forEach { it.playSound(it.location, Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 0.6f) }
             }
             border.setSize(wide, 1L)
@@ -884,6 +1024,12 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
                 return
             }
             val cell = bridge.cells[bridge.next]
+            // (Not on out to where the map is going: the bridge is left, and the way from here is towards the middle.)
+            if (goingSoon(cell.x + .5, cell.z + .5)) {
+                bridges.remove(id); noBridgeUntil[id] = steps + 20; badLands.getOrPut(id) { HashSet() } += bridge.to
+                log("${BotManager.displayNameOf(bot)} leaves its bridge ${bridge.cells.size - bridge.next} blocks short: the map is going where it leads")
+                return
+            }
             if (!solid(cell.x, cell.y, cell.z)) {
                 val stack = bot.inventory.contents.firstOrNull { isBuilding(it) }
                 if (stack == null) { bridges.remove(id); noBridgeUntil[id] = steps + 40; log("${BotManager.displayNameOf(bot)} ran out of blocks ${bridge.cells.size - bridge.next} short"); return }
@@ -921,6 +1067,9 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             val (edge, land) = gap(from, goal) ?: return@mapNotNull null
             if (land in refused) return@mapNotNull null
             val cells = ChestRules.bridge(edge.x, edge.y, edge.z, land.x, land.y, land.z)
+            // With the map going, nothing is built to where it has gone or is about to, nor over it:
+            // whoever is out there has to come in, and is waited for (see [goingSoon]).
+            if (goingSoon(land.x + .5, land.z + .5) || cells.any { goingSoon(it.x + .5, it.z + .5) }) return@mapNotNull null
             if (cells.size < MIN_BRIDGE || cells.size > MAX_BRIDGE * spread || !overNothing(cells)) null
             else Triple(cells, edge, land) to cells.size - worth
         }
@@ -1044,13 +1193,14 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         val mine = seen[bot.uniqueId] ?: emptySet()
         // (In the first minute of Survival Games it looks in every chest it comes by, whatever it is holding: it is what everybody is doing.)
         val early = early(bot)
-        val rushing = rushing(bot)
-        val reach = (if (skywars) SKY_CHESTS else if (early) EARLY_CHESTS else GAMES_CHESTS) * spread
+        // (While nobody can be hurt, chests are all there is to do: every bot looks as far for the next one as a runner does.)
+        val rushing = rushing(bot) || grace
+        val reach = (if (skywars) SKY_CHESTS else if (early || grace) EARLY_CHESTS else GAMES_CHESTS) * spread
         // (Whoever ran from the middle does not go back to its chests while that minute lasts: the
         // nearest chest it had not looked in was one of those, and it walked back into the fight it had left.)
         val near = chests.values.filter { c -> c !in mine && ((noLoot && (early || rushing)) || !c.empty) &&
             abs(c.y - at.y) < CHEST_RISE && hypot(c.x + .5 - at.x, c.z + .5 - at.z) < reach &&
-            (skywars || !early || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
+            (skywars || !(early || leaving) || hypot(c.x + .5 - midX, c.z + .5 - midZ) >= ChestRules.AWAY_NEAR) }
         if (near.isEmpty()) return null
         val island = if (skywars) ground(bot) else null
         return near.filter { c -> island == null || island.any { n -> abs(n.x - c.x) <= 2 && abs(n.z - c.z) <= 2 && abs(n.y - c.y) <= 3.0 } }
@@ -1075,11 +1225,19 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         // A supply drop near enough to get to is what everybody near it goes for: a Smash Crystal is in it.
         supply?.takeIf { bot.uniqueId !in noSupply && !early(bot) && it.at.distanceSquared(at) < SUPPLY_PULL * SUPPLY_PULL &&
             !dev.betrix.superSmashMobsBrawl.smash.SmashService.hasStar(bot) }?.let { return BotGoal(it.at.clone(), REACH - 1.0, "supply") }
-        chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot)) }
+        chestGoals[bot.uniqueId]?.let { c -> return BotGoal(Location(world, c.x + .5, c.y.toDouble(), c.z + .5), REACH - 0.6, "chest ${c.x} ${c.y} ${c.z}", peaceful = early(bot) || rushing(bot) || grace) }
+        // Survival Games, with nobody able to be hurt yet and no chest left to go for: out of the middle, not swinging at whoever is next to it.
+        if (grace) startedAt[bot.uniqueId]?.takeIf { it.world == world }?.let { from ->
+            val out = hypot(from.x - midX, from.z - midZ).coerceAtLeast(0.1)
+            val at = Location(world, midX + (from.x - midX) / out * ChestRules.AWAY_CLEAR, from.y, midZ + (from.z - midZ) / out * ChestRules.AWAY_CLEAR)
+            return BotGoal(at, 8.0, "clear of the middle", peaceful = true)
+        }
         // Skywars, the first half minute, with the chests of its island seen to: it stays on its island and minds its own business ([truce]).
         if (skywars && early(bot)) startedAt[bot.uniqueId]?.takeIf { it.world == world }?.let { return BotGoal(it.clone(), ISLAND_STAY, "its island", peaceful = true) }
         return null
     }
+
+    override fun noFighting(bot: Player) = grace
 
     override fun botCannotReach(bot: Player, goal: BotGoal) {
         // A chest there is no way to (hung under an island, behind a wall) is not gone back to.
@@ -1110,21 +1268,28 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     ) else listOf(
         "${game.allPlayers().size} players, one life each, a weaker double jump",
         "Loot the chests all over the map",
+        "Nobody can be hurt for the first ${ChestRules.GRACE_SECONDS} seconds",
         "The border closes in after ${ChestRules.BORDER_HOLDS} seconds",
-    )
+    ).filter { !oldStart || "hurt" !in it }
 
     override fun teardown() {
         super<Manageable>.teardown()
         if (::play.isInitialized) play.teardown()
         supply?.close(); supply = null
+        watching.close()
+        graceBar?.let { bar -> Bukkit.getOnlinePlayers().forEach { it.hideBossBar(bar) } }; graceBar = null
         chests.values.forEach { c -> c.inventory.viewers.toList().forEach { it.closeInventory() } }
         chestOf.clear(); corruption = null; noSupply.clear(); usedAt.clear(); kills.clear(); assists.clear(); hurtBy.clear()
-        chests.clear(); seen.clear(); bridges.clear(); noBridgeUntil.clear(); badLands.clear(); islands.clear(); chestGoals.clear(); runners.clear(); rushers.clear(); startedAt.clear(); earlyUntil.clear(); walks.clear(); huntAt.clear(); hunting.clear()
+        chests.clear(); seen.clear(); bridges.clear(); noBridgeUntil.clear(); badLands.clear(); islands.clear(); chestGoals.clear(); runners.clear(); rushers.clear(); sentOut.clear(); startedAt.clear(); earlyUntil.clear(); walks.clear(); huntAt.clear(); hunting.clear()
     }
 
     companion object {
         /** The game looks at its bots four times a second. */
         const val STEP_TICKS = 5
+        /** Test switch ("bots oldcorruption on"): Skywars ends as it did until 2026-12-06, with what is beyond the last island left standing and bridges built out over what has gone. */
+        @Volatile var oldCorruption = false
+        /** Test switch ("bots oldstart on"): Survival Games starts as it did until 2026-12-06, with no grace period. */
+        @Volatile var oldStart = false
         /** A bot this near a chest (along each axis) can open it. */
         const val REACH = 3.0
         /** How far a bot goes for a chest: about its own island in Skywars, further on the ground of Survival Games. */
@@ -1192,6 +1357,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         /** Blocks beyond the furthest island that the corruption starts from, and how far inside what is left a bot keeps. */
         const val CORRUPT_MARGIN = 14.0
         const val CORRUPT_KEEP = 9.0
+        /** Seconds ahead a bot looks at where the corruption will be before it builds anywhere. */
+        const val GOING_SOON = 15
         /** Whoever hurt somebody within this long of their death and did not kill them assisted. */
         const val ASSIST_MS = 10_000L
         /** A hit this recent is somebody on the bot now. */

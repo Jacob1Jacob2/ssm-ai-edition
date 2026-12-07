@@ -121,7 +121,8 @@ data class MapTransform(val reverse: Boolean = false, val reflect: ReflectMode =
             markerBlocks = emptyList(), layout = key,
             beacons = beacons.map { it.first }, beaconNames = names,
             kitSpots = points(map.kitSpots), chests = blocks(map.chests, center).map { it.first },
-            reflectX = null, extent = emptyList())
+            // (Where everything built on it now is: Skywars takes all of it at the end, scenery included.)
+            reflectX = null, extent = if (map.extent.size == 4) range(map).toList() else emptyList())
     }
 
     /**

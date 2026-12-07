@@ -21,7 +21,18 @@ import org.bukkit.World
  * numbers of when and how fast are [ChestRules].
  */
 class Corruption(private val world: World, private val midX: Double, private val midZ: Double, private val outer: Double, private val inner: Double,
-                 private val bottom: Int, private val keeps: (Int, Int, Int) -> Boolean) {
+                 private val bottom: Int,
+                 /**
+                  * Everything built on the map, scenery beyond the last island included (min x, min z,
+                  * max x, max z), or null when that is not known. All of it goes: what lies further
+                  * out than [outer] is taken first, [OUTSKIRTS] rings a second, while the count from
+                  * [outer] inwards runs as it always did. Until 2026-12-06 nothing beyond [outer] was
+                  * ever taken, and the top of the temple at the rim of Aztec, a block and a half
+                  * past it, was somewhere to stand for as long as the match lasted: the user's last
+                  * duel there took three minutes and three quarters.
+                  */
+                 private val bounds: List<Int>? = null,
+                 private val keeps: (Int, Int, Int) -> Boolean) {
     /** The columns of the map by how many whole blocks they are from the middle. */
     private val rings = HashMap<Int, MutableList<Long>>()
     private var darkened: Int
@@ -31,15 +42,23 @@ class Corruption(private val world: World, private val midX: Double, private val
         private set
     var started = false; private set
     val finished: Boolean get() = reach <= inner
+    /** Has everything that is to go gone? ([finished] is the count; the last rings of the outskirts may be a second or two behind it.) */
+    val cleared: Boolean get() = finished && gone <= maxOf(inner.toInt(), 0) + 1
 
     init {
-        val r = ceil(outer).toInt()
+        val x0 = floor(midX).toInt(); val z0 = floor(midZ).toInt()
+        // As far out as the furthest corner of what is built.
+        val edge = bounds?.takeIf { it.size == 4 }?.let { b ->
+            listOf(b[0], b[2]).maxOf { x -> listOf(b[1], b[3]).maxOf { z -> hypot(x - midX, z - midZ) } } + 2
+        }?.coerceAtLeast(outer) ?: outer
+        val r = ceil(edge).toInt()
         for (dx in -r..r) for (dz in -r..r) {
             val far = hypot(dx + .5, dz + .5)
-            if (far > outer || far < inner) continue
-            rings.getOrPut(far.toInt()) { ArrayList() } += pack(floor(midX).toInt() + dx, floor(midZ).toInt() + dz)
+            if (far > edge || far < inner) continue
+            if (far > outer && bounds != null && bounds.size == 4 && (x0 + dx < bounds[0] - 1 || x0 + dx > bounds[2] + 1 || z0 + dz < bounds[1] - 1 || z0 + dz > bounds[3] + 1)) continue
+            rings.getOrPut(far.toInt()) { ArrayList() } += pack(x0 + dx, z0 + dz)
         }
-        darkened = r + 1
+        darkened = ceil(outer).toInt() + 1
         gone = r + 1
     }
 
@@ -62,23 +81,12 @@ class Corruption(private val world: World, private val midX: Double, private val
             } }
         }
         var taken = 0
-        while (gone - 1 >= reach && gone - 1 >= inner.toInt()) {
+        // (No more than so many rings at a time: the outskirts are a few hundred of them wide on a map made twice the size.)
+        var rounds = OUTSKIRTS
+        while (gone - 1 >= reach && gone - 1 >= inner.toInt() && rounds-- > 0) {
             gone--
             val ring = rings[gone] ?: continue
-            for (key in ring) {
-                var fromTop = 0
-                column(key, downwards = true) { x, y, z ->
-                    val block = world.getBlockAt(x, y, z)
-                    if (!block.type.isAir) {
-                        // The top of every column and a block here and there under it are seen to fall: what the player is looking at.
-                        if (fromTop++ % FALL_EVERY == 0 && !block.isLiquid) falls += Triple(block.location.add(.5, 0.0, .5), block.blockData, 0)
-                        block.setType(Material.AIR, false)
-                        // (Bots have no eyes: their picture of the map is told.)
-                        ArenaChanges.changed(block)
-                        taken++
-                    }
-                }
-            }
+            for (key in ring) taken += take(key)
             // A ring going is seen and heard from wherever it is.
             ring.filterIndexed { i, _ -> i % 9 == 0 }.forEach { key ->
                 val x = (key shr 32).toInt(); val z = key.toInt()
@@ -88,6 +96,58 @@ class Corruption(private val world: World, private val midX: Double, private val
         fall()
         return taken
     }
+
+    /** Everything of one column goes. Returns how many blocks that was. */
+    private fun take(key: Long): Int {
+        var taken = 0
+        var fromTop = 0
+        column(key, downwards = true) { x, y, z ->
+            val block = world.getBlockAt(x, y, z)
+            if (!block.type.isAir) {
+                // The top of every column and a block here and there under it are seen to fall: what the player is looking at.
+                if (fromTop++ % FALL_EVERY == 0 && !block.isLiquid) falls += Triple(block.location.add(.5, 0.0, .5), block.blockData, 0)
+                block.setType(Material.AIR, false)
+                // (Bots have no eyes: their picture of the map is told.)
+                ArenaChanges.changed(block)
+                taken++
+            }
+        }
+        return taken
+    }
+
+    /**
+     * Whatever has been put up since round ([x], [z]) where the map has gone, goes as well: a
+     * bridge built out over it, ice laid across it, a block from somebody's kit. A ring is taken
+     * once, and what came after stood for good: the bot of the user's duel of 2026-12-06 built
+     * out from the middle towards them while the map went under its bridge, and stood on the last
+     * of it over nothing, a hundred blocks out, for two minutes. Returns how many blocks went.
+     */
+    fun sweep(x: Double, z: Double, radius: Int = SWEEP): Int {
+        if (!started) return 0
+        var taken = 0
+        val x0 = floor(x).toInt(); val z0 = floor(z).toInt()
+        val mx = floor(midX).toInt(); val mz = floor(midZ).toInt()
+        for (dx in -radius..radius) for (dz in -radius..radius) {
+            // (Measured as the rings are, from the block the middle is in: measured from the middle
+            // itself a column could count as one ring further out than the ring it goes with, and
+            // went from under whoever stood on it a second before its time.)
+            val far = hypot(x0 + dx - mx + .5, z0 + dz - mz + .5)
+            // (Only rings that have been taken: what is about to go is still to stand on, and the middle stays.)
+            if (far.toInt() < gone || far < inner) continue
+            taken += take(pack(x0 + dx, z0 + dz))
+        }
+        if (taken > 0) fall()
+        return taken
+    }
+
+    /** For a test: how many blocks still stand where the map should be gone by now. */
+    fun leftStanding(): Int {
+        var left = 0
+        for ((ring, columns) in rings) if (ring >= gone) for (key in columns) column(key) { x, y, z -> if (!world.getBlockAt(x, y, z).type.isAir) left++ }
+        return left
+    }
+    /** For a test: how far out the furthest column that is to go is, and how many columns there are. */
+    fun size(): String = "${rings.keys.maxOrNull() ?: 0} rings, ${rings.values.sumOf { it.size }} columns, taken down to ring $gone"
 
     /** What is about to be seen falling: where, and as what. */
     private val falls = ArrayList<Triple<org.bukkit.Location, org.bukkit.block.data.BlockData, Int>>()
@@ -146,5 +206,9 @@ class Corruption(private val world: World, private val midX: Double, private val
         /** The most blocks seen to fall from one second's worth of the map, and how long each is there. */
         const val FALL_MOST = 320
         const val FALL_TICKS = 55
+        /** The most rings taken in one second: how fast what lies beyond the last island goes when it starts. */
+        const val OUTSKIRTS = 12
+        /** How far round somebody standing where the map has gone, whatever is there is taken from under them. */
+        const val SWEEP = 2
     }
 }

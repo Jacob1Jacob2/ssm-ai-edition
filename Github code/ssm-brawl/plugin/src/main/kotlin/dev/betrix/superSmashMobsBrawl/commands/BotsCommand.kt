@@ -2146,6 +2146,140 @@ class BotsCommand : KoinComponent {
         }
     }
 
+    @Execute(name = "polish")
+    @Description("Debug: switches one of the changes of 2026-12-06 back to how it was, to measure it against: 'domchat' (Domination's kill and capture lines), 'corruption' (what Skywars takes at the end), 'start' (Survival Games' grace period); old or new")
+    fun polish(@Context sender: CommandSender, @Arg what: String, @Arg how: String) {
+        if (!allowed(sender)) return
+        val old = how.equals("old", true)
+        when (what.lowercase()) {
+            "domchat" -> { dev.betrix.superSmashMobsBrawl.minigames.DominationGame.oldChat = old; dev.betrix.superSmashMobsBrawl.services.CombatLogService.allKills = old }
+            "corruption" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldCorruption = old
+            "start" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldStart = old
+            else -> return sender.sendMessage("One of domchat, corruption, start")
+        }
+        plugin.logger.info("[polish] $what: ${if (old) "as it was" else "as it is now"}")
+    }
+
+    /** What the chat of each bot that stands in for a player has had in it since "bots chatmeter" was last called: all of it, and by kind. */
+    private val chatCounts = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicIntegerArray>()
+    private var chatSince = 0L
+    private val CHAT_TAP = Regex("Game - |^Death>|1st Place|You have left|RETURN TO LOBBY|race period|Left-click|is being captured|corrupt|Supply Drop is coming|border is closing")
+    private var chatTask: org.bukkit.scheduler.BukkitTask? = null
+
+    @Execute(name = "chatmeter")
+    @Description("Debug: counts the lines that reach the chat of every bot standing in for a player (bots lobbytest), by kind, and logs them every minute as [chatmeter]; called again it logs the totals and starts over")
+    fun chatMeter(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        fun report(label: String) {
+            val minutes = ((System.currentTimeMillis() - chatSince) / 60000.0).coerceAtLeast(0.01)
+            for ((name, c) in chatCounts) plugin.logger.info("[chatmeter] $name $label: ${c.get(0)} lines in ${"%.1f".format(minutes)} min (${"%.1f".format(c.get(0) / minutes)} a minute): " +
+                "kills ${c.get(1)}, captures ${c.get(2)}, players' and bots' chat ${c.get(3)}, the rest ${c.get(0) - c.get(1) - c.get(2) - c.get(3)}")
+        }
+        if (chatSince > 0) report("in all")
+        chatCounts.clear(); chatSince = System.currentTimeMillis()
+        val byConnection = HashMap<Any, String>()
+        for (id in BotManager.standIns) {
+            val p = org.bukkit.Bukkit.getPlayer(id) ?: continue
+            byConnection[(p as org.bukkit.craftbukkit.entity.CraftPlayer).handle.connection.connection] = p.name
+            chatCounts[p.name] = java.util.concurrent.atomic.AtomicIntegerArray(4)
+        }
+        dev.betrix.superSmashMobsBrawl.bots.nms.FakeConnection.sniff = { connection, packet ->
+            val name = byConnection[connection]
+            val text = when {
+                name == null -> null
+                packet is net.minecraft.network.protocol.game.ClientboundSystemChatPacket -> if (packet.overlay()) null else packet.content().string
+                packet is net.minecraft.network.protocol.game.ClientboundPlayerChatPacket || packet is net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket -> "1 chat"
+                else -> null
+            }
+            if (name != null && text != null) chatCounts[name]?.let { c ->
+                c.incrementAndGet(0)
+                // (The lines whose order and wording a test is after are written out as they come.)
+                if (CHAT_TAP.containsMatchIn(text)) plugin.logger.info("[chattap] $name: ${text.take(120)}")
+                when {
+                    text.startsWith("Death>") -> c.incrementAndGet(1)
+                    text.contains("is being captured") -> c.incrementAndGet(2)
+                    Regex("^\\d+ ").containsMatchIn(text) -> c.incrementAndGet(3)
+                }
+            }
+        }
+        chatTask?.cancel()
+        chatTask = org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, Runnable { report("so far") }, 1200L, 1200L)
+        plugin.logger.info("[chatmeter] counting the chat of ${byConnection.values.joinToString().ifEmpty { "nobody (no stand-in)" }}")
+    }
+
+    @Execute(name = "corruptcheck")
+    @Description("Debug: in every Skywars match whose map is going, how much of everything built on it still stands further out than the corruption has come, logged as [mode]")
+    fun corruptCheck(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        for (game in minigameService.activeMinigames()) {
+            val mode = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame ?: continue
+            val data = game.worldManager.getWorld()?.data
+            plugin.logger.info("[mode] ${data?.id}${data?.layout?.takeIf { it.isNotEmpty() }?.let { " [$it]" } ?: ""}: ${mode.testCorruptLeft()}")
+        }
+    }
+
+    @Execute(name = "perch")
+    @Description("Debug: puts the bot standing in for a player in a match of the other modes at x y z, once, and roots it there (it fights back from where it stands and falls if the ground goes): somebody keeping away on a high place")
+    fun perch(@Context sender: CommandSender, @Arg x: Double, @Arg y: Double, @Arg z: Double) {
+        if (!allowed(sender)) return
+        for (id in BotManager.standIns) {
+            val bot = org.bukkit.Bukkit.getPlayer(id) ?: continue
+            val game = minigameService.getMinigameForPlayer(bot) ?: continue
+            if (game.modeGame == null) continue
+            BotManager.brainOf(bot)?.rooted = true
+            bot.teleport(org.bukkit.Location(bot.world, x, y, z))
+            // (It has eaten, as somebody who means to sit a match out up there has: with nothing in it the first one starved two and a half minutes in.)
+            org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, java.util.function.Consumer { task ->
+                if (!bot.isOnline || minigameService.getMinigameForPlayer(bot) !== game || bot.gameMode != org.bukkit.GameMode.SURVIVAL) { task.cancel(); return@Consumer }
+                bot.foodLevel = 20; bot.saturation = 5f
+            }, 20L, 20L)
+            plugin.logger.info("[perch]${bot.name} stands at $x $y $z in ${game.mode?.label} on ${game.worldManager.getWorld()?.data?.id}")
+        }
+    }
+
+    @Execute(name = "spectest")
+    @Description("Debug: in every Skywars or Survival Games match the bot standing in for a player dies, and then clicks three times as somebody watching does; whom it is shown, the bar's count and what leaving does are logged as [spectate]")
+    fun specTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        for (game in minigameService.activeMinigames()) {
+            val mode = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame ?: continue
+            val standIn = game.allPlayers().mapNotNull { it.player }.firstOrNull { it.uniqueId in BotManager.standIns } ?: continue
+            val watching = mode.testWatching()
+            fun state() = "mode ${standIn.gameMode}, out ${watching.isOut(standIn)}, watching ${(standIn.spectatorTarget as? org.bukkit.entity.Player)?.let { BotManager.displayNameOf(it) } ?: "nobody"}, " +
+                "at ${"%.0f %.0f %.0f".format(standIn.x, standIn.y, standIn.z)}; ${mode.status().substringBefore(';')}"
+            plugin.logger.info("[spectate] ${standIn.name} before: ${state()}")
+            if (!watching.isOut(standIn)) dev.betrix.superSmashMobsBrawl.events.BrawlDeathEvent.call(standIn, dev.betrix.superSmashMobsBrawl.events.DeathReason.Damage)
+            val clicks =dev.betrix.superSmashMobsBrawl.minigames.SpectatorClicks
+            var step = 0
+            org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, java.util.function.Consumer { task ->
+                step++
+                if (!standIn.isOnline || minigameService.getMinigameForPlayer(standIn) !== game && step < 6) { plugin.logger.info("[spectate] ${standIn.name} is no longer in the match (${game.getState()})"); task.cancel(); return@Consumer }
+                when (step) {
+                    1 -> plugin.logger.info("[spectate] ${standIn.name} two seconds after dying: ${state()}; sidebar: " +
+                        (mode.sidebar(standIn).joinToString(" | ") { net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it) }))
+                    2, 3, 4 -> {
+                        val passed = clicks.testClick(standIn, plugin)
+                        org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable { plugin.logger.info("[spectate] ${standIn.name} click ${step - 1} (packet handed on: $passed, heard ${clicks.heard}): ${state()}") }, 15L)
+                    }
+                    5 -> {
+                        // Whoever it is watching dies: it should be shown the next one.
+                        (standIn.spectatorTarget as? org.bukkit.entity.Player)?.let { seen ->
+                            plugin.logger.info("[spectate] ${BotManager.displayNameOf(seen)}, whom it is watching, dies")
+                            dev.betrix.superSmashMobsBrawl.events.BrawlDeathEvent.call(seen, dev.betrix.superSmashMobsBrawl.events.DeathReason.Damage)
+                        }
+                    }
+                    6 -> plugin.logger.info("[spectate] ${standIn.name} after that: ${state()}")
+                    7 -> {
+                        org.bukkit.Bukkit.dispatchCommand(standIn, "hub")
+                        plugin.logger.info("[spectate] ${standIn.name} after /hub: in a match ${minigameService.getMinigameForPlayer(standIn) != null}, mode ${standIn.gameMode}, world ${standIn.world.name}, " +
+                            "watching ${if (standIn.gameMode == org.bukkit.GameMode.SPECTATOR) standIn.spectatorTarget?.name else null}; the match goes on: ${game.getState()}")
+                        task.cancel()
+                    }
+                }
+            }, 40L, 40L)
+        }
+    }
+
     @Execute(name = "guidetest")
     @Description("Debug: opens Carl's Item Guide for a bot, clicks Next Page and logs what every slot of the Skywars and Survival Games page holds as [menu], then clicks Back")
     fun guideTest(@Context sender: CommandSender) {

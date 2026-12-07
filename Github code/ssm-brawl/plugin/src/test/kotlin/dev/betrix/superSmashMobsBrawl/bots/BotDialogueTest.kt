@@ -650,4 +650,39 @@ class BotDialogueTest : StringSpec({
         }
         (echoes > 0) shouldBe true
     }
+    "the chest modes have lines of their own, said by a bot that is still in the match" {
+        for (mode in listOf(BotPersonality.TOXIC, BotPersonality.CHILL, BotPersonality.SALTY)) for (seed in 0..12)
+            for ((what, about) in listOf("supply" to "drop", "border" to "border|fight|nowhere|head in|middle|edge|far out",
+                    "corrupt" to "map|mid|island|dead", "grace" to "grace|fight|first|gl|here we go|times up|die|fast|found nothing|comes for me")) {
+                val d = engine(mode, seed); d.chestMode = if (what == "border" || what == "grace") "sg" else "sw"
+                d.modeEvent(what, null, "", 200_000) shouldBe true
+                val said = d.poll(204_000, listOf(human, bot, other.copy(lives = 0))) { a, b -> a != b }!!
+                said.speaker shouldBe bot.id
+                said.text shouldSay about
+                said.text shouldMatch Regex("[a-z0-9 ]+")
+            }
+    }
+    "what a bot found in a chest is said by that bot, and not twice inside twenty seconds by anybody" {
+        val d = engine(BotPersonality.CHILL); d.chestMode = "sg"
+        d.modeEvent("loot", bot.id, "Inferno Staff", 200_000) shouldBe true
+        val said = d.poll(204_000, listOf(human, bot, other)) { a, b -> a != b }!!
+        said.speaker shouldBe bot.id
+        said.text shouldContain "inferno staff"
+        d.modeEvent("loot", other.id, "", 210_000) shouldBe false
+        d.modeEvent("loot", other.id, "", 221_000) shouldBe true
+        d.poll(225_000, listOf(human, bot, other)) { a, b -> a != b }!!.text shouldSay "empty|nothing|first|looted"
+    }
+    "nobody is called a camper while everybody is still at the chests" {
+        val d = engine(); d.chestMode = "sw"; d.lootingUntil = 120_000
+        d.camp(human.id, 60_000) shouldBe false
+        d.holding(human.id, bot.id, 30, 1, 60_000) shouldBe false
+        d.unfit("stop camping jacob", 60_000) shouldBe true
+        d.unfit("where u hiding", 60_000) shouldBe true
+        d.unfit("nice chest", 60_000) shouldBe false
+        d.unfit("stop camping jacob", 130_000) shouldBe false
+        d.camp(human.id, 130_000) shouldBe true
+        // (Not in the normal game: there is nothing to loot there.)
+        val normal = engine(); normal.lootingUntil = 120_000
+        normal.camp(human.id, 60_000) shouldBe true
+    }
 })

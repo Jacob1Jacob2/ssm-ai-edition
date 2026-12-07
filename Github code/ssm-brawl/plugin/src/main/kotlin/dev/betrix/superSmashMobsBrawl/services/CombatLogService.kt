@@ -111,6 +111,9 @@ object CombatLogService : KoinComponent {
 
     // ------------------------------------------------------------------ deaths
 
+    /** Test switch ("bots domchat old"): Domination tells everybody of every kill, as it did until 2026-12-06. */
+    @Volatile var allKills = false
+
     private fun onDeath(victim: Player, reason: DeathReason) {
         val game = minigameService.getMinigameForPlayer(victim) ?: return
         val now = System.currentTimeMillis()
@@ -119,7 +122,8 @@ object CombatLogService : KoinComponent {
         val lastHit = summary.killer
         BotConversationService.death(game, victim, lastHit?.attackerId, lastHit?.label ?:
             if ((reason as? DeathReason.Hazard)?.type == HazardType.VOID) "Void" else "the environment")
-        val recipients = game.allPlayers().mapNotNull {it.player}.filter { !BotManager.isBot(it) }
+        // (A bot standing in for a player in a test is told what a player would be: its chat is what is counted there.)
+        val recipients = game.allPlayers().mapNotNull {it.player}.filter { !BotManager.isBot(it) || it.uniqueId in BotManager.standIns }
         // (For a balance run: who died, by whom, and with what; "Void" or the cause when by nobody.)
         dev.betrix.superSmashMobsBrawl.items.ItemStats.let { stats ->
             if (stats.on) stats.row(game, "death", stats.itemOf(lastHit?.label), lastHit?.attackerId?.let(Bukkit::getPlayer), victim,
@@ -152,10 +156,10 @@ object CombatLogService : KoinComponent {
             }
         }
 
-        // Wait a tick so the lives counter has been updated for this death.
-        Bukkit.getScheduler().runTaskLater(
-            plugin,
-            Runnable {
+        // Who died and by whom is said now, not a tick on: the kill that ends a match is on the
+        // screen before the card the match ends with, not under it (the user's matches of 2026-12-06
+        // had "Death> ... killed by ..." as the line after "RETURN TO LOBBY").
+        run {
                 val name = t(BotManager.displayNameOf(victim), game.nameColor(victim.uniqueId))
                 val message =
                     prefix("Death").append(name).append(
@@ -180,8 +184,19 @@ object CombatLogService : KoinComponent {
                             )
                         }
                     )
-                recipients.filter {it.isOnline}.forEach { it.sendMessage(message) }
+                // Domination is sixteen fighters who come back for as long as their team has health:
+                // a kill every three seconds, and 282 of the 904 lines of a fourteen-minute match
+                // were these (2026-12-06). There a kill is told to whoever was part of it: the one
+                // killed, the killer, and whoever is counted in the "+ N" that helped.
+                val part = if (game.mode == OtherMode.DOMINATION && !allKills) summary.rows.map { it.last.attackerId }.toSet() + victim.uniqueId +
+                    listOfNotNull(lastHit?.attackerId) else null
+                recipients.filter { it.isOnline && (part == null || it.uniqueId in part) }.forEach { it.sendMessage(message) }
+        }
 
+        // The rest is the victim's own, a tick on, so that the lives counter has this death in it.
+        Bukkit.getScheduler().runTaskLater(
+            plugin,
+            Runnable {
                 if (BotManager.isBot(victim) || !victim.isOnline) return@Runnable
                 var rowOffset=0
                 if(lastHit==null && (reason as? DeathReason.Hazard)?.type==HazardType.VOID) {

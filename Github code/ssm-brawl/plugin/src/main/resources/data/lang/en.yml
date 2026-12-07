@@ -549,6 +549,7 @@ messages:
   minigames:
     leave:
       success: '{lang:prefix} <text>You have left <primary>{lang:minigames.{minigameId}.name}'
+      named: '{lang:prefix} <text>You have left <primary>{name}'
       notAllowed: '{lang:prefix} <danger>You are not allowed to leave this game'
       notInGame: '{lang:prefix} <danger>You are not in a game'
       unknown: '{lang:prefix} <danger>An unknown error occurred. Please try again'

@@ -88,6 +88,26 @@ object ChestRules {
     const val RUSH_SHARE = 0.25
     /** Seconds for which whoever went for the middle is going for its chests, and fights only somebody who is fighting them. */
     const val RUSH_SECONDS = 8
+    /**
+     * Survival Games starts with nobody able to hurt anybody for this many seconds (the user,
+     * 2026-12-06, to "a short no-damage start of 20 to 30 seconds"; 25 is as long as whoever runs
+     * from the middle is given to get clear of it, [AWAY_SECONDS]). In their two matches of that
+     * evening the first kill came twelve seconds in, four were dead inside half a minute and half
+     * of the twenty-four inside three, on a map whose border does not move for 500 seconds.
+     * Skywars has none: everybody starts on an island of their own there.
+     */
+    const val GRACE_SECONDS = 25
+    /**
+     * From this second of it on, a bot that is still in the middle leaves: it has had its look in
+     * the chests there, and whoever is standing in the middle when the grace period ends is in a
+     * fight with everybody else who is. Without this ten bots a match looted the middle for the
+     * whole of it and turned on each other the second it ended: 15 dead a minute in over four
+     * matches, against 7 with no grace period at all. It then looks after its chests and nobody
+     * for another [GRACE_QUIET_FROM] to [GRACE_QUIET_TO] seconds after the end.
+     */
+    const val GRACE_LEAVE = 12
+    const val GRACE_QUIET_FROM = 15
+    const val GRACE_QUIET_TO = 40
     /** A chest a runner makes for is this far from the middle, and no more than [AWAY_SPREAD] (radians) round from straight out. */
     const val AWAY_NEAR = 28.0
     const val AWAY_FAR = 60.0

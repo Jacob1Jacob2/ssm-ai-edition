@@ -102,6 +102,17 @@ private val CROWD = Regex("everyone (goes for|targets|targeted|fought|camp)|ever
 private val OTHERS = Regex("someone else|nobody else")
 
 class BotLines(private val random: Random, private val memory: LineMemory) {
+    /**
+     * The first minutes of Skywars or Survival Games, with everybody at their chests
+     * ([BotDialogue.looting]): no wording that calls anybody a camper or tells them to come out.
+     */
+    var looting = false
+
+    companion object {
+        /** Wordings about camping, hiding and not coming to fight. */
+        val CAMPING = Regex("camp|\\bhid(e|es|ing)\\b|come out|come fight|come down|fight me|actually fight|scared|coward|stop running|run(ning)? away")
+    }
+
     /** [personality] is this bot's own: in a Random match the bots in one lobby differ. */
     fun speaker(bot: BotDialogue.Fighter, fighters: List<BotDialogue.Fighter>, personality: BotPersonality) =
         Speaker(bot, fighters, personality)
@@ -142,7 +153,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
          * not call anything unfair, the side with twice as many does not call a kill easy, and
          * with one opponent there is no "everyone" who is after this bot.
          */
-        private fun fits(line: String) = !(stacked && UNFAIR.containsMatchIn(line)) && !(ganging && BRAG.containsMatchIn(line)) &&
+        private fun fits(line: String) = !(looting && CAMPING.containsMatchIn(line)) && !(stacked && UNFAIR.containsMatchIn(line)) && !(ganging && BRAG.containsMatchIn(line)) &&
             !(foes <= 1 && CROWD.containsMatchIn(line)) && !(fighters.size <= 2 && OTHERS.containsMatchIn(line))
         /** (Every line of this bot goes through here, [say] included.) */
         private fun pick(pool: String, options: List<String>, personality: BotPersonality) =
@@ -197,6 +208,65 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
                 listOf("gl i guess", "pls no campers this time", "watch me get targeted first again", "bet i get the worst spawn",
                     "if i lag again im done", "pls let me have one good game", "everyone goes for me first watch"))
         }
+
+        // ------------------------------------------------------------ the chest modes (Skywars, Survival Games)
+
+        /**
+         * The match starting in Skywars or Survival Games. About chests and getting about: nobody
+         * has had the time to camp, and "no campers this round" at somebody opening their first
+         * chest is the wrong game's line (the user's matches of 2026-12-06).
+         */
+        fun chestStart(skywars: Boolean, human: BotDialogue.Fighter?): String? {
+            val kit = human?.let { BotSlang.kit(it.kit) }
+            val kits = if (kit != null) listOf("ugh $kit", "ofc theres a $kit", "$kit huh") else emptyList()
+            return if (skywars) say("start.sw",
+                listOf("gl", "yo", "lets go", "gl dont fall $lol", "mid is mine", "first one to mid wins", "nobody bridge to me $lol", "pls have blocks in my chest") + kits,
+                listOf("gl", "glhf", "gl all", "hf", "gl everyone", "gl dont fall", "see u all in mid"),
+                listOf("gl i guess", "watch my chests be empty", "bet i get no blocks again", "im falling off first watch", "pls one good chest thats all i ask",
+                    "if i get knocked off a bridge again im done"))
+            else say("start.sg",
+                listOf("gl", "yo", "lets go", "mid is mine", "im going mid", "not going mid this time", "whoever gets the good chest wins", "gl with the chests $lol") + kits,
+                listOf("gl", "glhf", "gl all", "hf", "gl everyone", "gl with the chests", "im not going mid gl"),
+                listOf("gl i guess", "watch every chest be empty", "bet someone gets mid before me", "pls one good chest", "i always get the bad chests",
+                    "everyone goes mid and i get nothing watch"))
+        }
+
+        /** It has just been through a chest: [found] names the best thing that was in it, or is empty when there was nothing for it. */
+        fun loot(found: String): String? {
+            val f = found.lowercase()
+            return if (f.isEmpty()) say("loot.none",
+                listOf("empty chest nice", "who looted this already", "nothing in this one $lol", "$bro this chest had nothing"),
+                listOf("empty chest oh well", "nothing in this one", "someone got here first"),
+                listOf("ofc its empty", "another empty chest", "i get the worst chests", "every chest i open is trash", "nothing again cool"))
+            else say("loot.rare",
+                listOf("got $f", "$f lets go", "$f from a chest $lol", "yall are done i got $f", "$f is mine"),
+                listOf("oh nice $f", "got $f", "$f nice", "ooh $f"),
+                listOf("finally $f", "$f for once", "ok $f maybe i dont lose this one", "got $f watch me waste it"))
+        }
+
+        /** A supply drop is on its way down. */
+        fun supply(): String? = say("supply",
+            listOf("drop is mine", "supply drop mid", "whos going for the drop", "nobody touch that drop", "crystal in the drop lets go"),
+            listOf("supply drop", "drop incoming", "anyone going for the drop", "ill race u to the drop"),
+            listOf("bet i dont get the drop", "someone always beats me to the drop", "watch everyone go for the drop and i die", "im too far from the drop ofc"))
+
+        /** Survival Games: the border has started closing in. */
+        fun border(): String? = say("border",
+            listOf("border is moving", "border time", "ok now u have to fight", "nowhere left to go soon", "border is coming $lol"),
+            listOf("border is closing", "border incoming", "time to head in", "see u all in the middle"),
+            listOf("great the border", "ofc im on the edge", "im so far out", "the border is gonna get me watch"))
+
+        /** Skywars: the map has started going. */
+        fun corrupt(): String? = say("corrupt",
+            listOf("map is going", "get mid or fall $lol", "ok everyone mid", "no more islands soon", "the map is falling apart"),
+            listOf("map is going get mid", "time to go mid", "the islands are falling", "see u in mid"),
+            listOf("great the map is going", "ofc my island goes first", "i have no blocks and the map is going", "im so dead"))
+
+        /** Survival Games: the first seconds, in which nobody could be hurt, are over. */
+        fun graceOver(): String? = say("grace",
+            listOf("ok now we fight", "grace is over", "times up $lol", "ok whos first"),
+            listOf("grace over gl", "ok gl all", "here we go"),
+            listOf("great now everyone comes for me", "and now i die", "that went fast", "i found nothing and its over"))
 
         fun killed(victim: BotDialogue.Fighter, ability: String): String? {
             val a = move(ability); val v = ref(victim); val left = victim.lives

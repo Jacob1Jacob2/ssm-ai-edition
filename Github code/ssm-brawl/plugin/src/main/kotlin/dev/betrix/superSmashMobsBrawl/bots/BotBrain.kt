@@ -1824,6 +1824,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // One of the other modes: what the mode itself is about (a beacon to take), unless running or fetching something.
         if (states.state != CombatState.FLEE && states.state != CombatState.GET_ITEM && states.state != CombatState.GET_CRYSTAL &&
             playObjective(game, t, map)) return
+        // (Survival Games' grace period: nobody can be hurt, so nobody is gone for. With nowhere the mode wants it, it walks about.)
+        if (game.modeGame?.noFighting(player) == true && states.state != CombatState.GET_ITEM && states.state != CombatState.GET_CRYSTAL) { wander(map); return }
         when (states.state) {
             // Starving, running away only finishes the job: the one cure is to hit somebody.
             CombatState.FLEE -> if (t == null) wander(map) else if (player.foodLevel > 0) flee(t, decide, map) else fight(t, decide, map)

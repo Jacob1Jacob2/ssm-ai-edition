@@ -137,9 +137,28 @@ object BotConversationService : KoinComponent, Listener {
     fun publish(player: Player, event: (Long) -> CombatEvent) { game(player)?.let { session(it).bus.publish(event(now())) } }
     fun started(game: BrawlMinigame) {
         if (!running) return
+        // Skywars and Survival Games: what the bots talk about there, and for how long everybody is still at their chests.
+        session(game).dialogue.let { d ->
+            d.chestMode = when (game.mode) { OtherMode.SKYWARS -> "sw"; OtherMode.SURVIVAL_GAMES -> "sg"; else -> null }
+            d.lootingUntil = now() + if (game.mode == OtherMode.SKYWARS) LOOTING_SKYWARS_MS else LOOTING_GAMES_MS
+        }
         session(game).bus.publish(MatchStarted(now()))
         // (A model that has gone to sleep is woken now, so that it is there for the first thing said.)
         if (game.allPlayers().any { !BotManager.isBot(it.uniqueId) }) ChatModelService.wake()
+    }
+    /**
+     * How long into a match of Skywars and of Survival Games nobody is called a camper (see
+     * [BotDialogue.looting]): two minutes on islands with a half-minute truce and bridges still to
+     * build, three on a map 700 blocks across where the first minute is all chests.
+     */
+    private const val LOOTING_SKYWARS_MS = 120_000L
+    private const val LOOTING_GAMES_MS = 180_000L
+
+    /** Something of a chest mode's own happened in [game] (see [BotDialogue.modeEvent]): one of the bots may say something about it. */
+    fun modeEvent(game: BrawlMinigame, what: String, actor: Player? = null, detail: String = "") {
+        if (!running || game.getState() != MinigameState.IN_PROGRESS) return
+        val said = session(game).dialogue.modeEvent(what, actor?.uniqueId, detail, now())
+        if (BotManager.debug && said && what != "loot") plugin.logger.info("[chatdbg] mode event: $what")
     }
     fun abilityUsed(player: Player, ability: String) = publish(player) { AbilityCast(player.uniqueId, ability, it) }
     fun damage(victim: Player, attacker: Player, amount: Double, source: String) {
@@ -640,7 +659,15 @@ object BotConversationService : KoinComponent, Listener {
         if (brief == null || s == null || !ChatModelService.ready) { if (reply.text.isNotEmpty()) type(game, speaker, reply, audience, typed); return }
         val facts = fighters(game)
         val me = facts.find { it.id == reply.speaker } ?: return
-        val map = game.worldManager.getWorld()?.data?.let { it.displayName ?: it.id } ?: ""
+        // (One of the other modes is named with it: the model's picture of the game is the normal one.)
+        val map = (game.worldManager.getWorld()?.data?.let { it.displayName ?: it.id } ?: "").let { m ->
+            when (game.mode) {
+                OtherMode.SKYWARS -> "$m, in the mode Skywars (one life each; everybody starts on an island of their own with chests to loot and builds bridges across the void; the map falls away from the outside in at the end)"
+                OtherMode.SURVIVAL_GAMES -> "$m, in the mode Survival Games (one life each; a big map with chests to loot all over it; a border closes in at the end)"
+                OtherMode.DOMINATION -> "$m, in the mode Domination (two teams take and hold five points; everybody comes back after dying)"
+                else -> m
+            }
+        }
         val name = BotManager.displayNameOf(speaker)
         val ask = ChatModelService.write(ChatPrompt.persona(me.name, me.kit, s.dialogue.personalityOf(me.id)), ChatPrompt.match(me, facts, map),
             s.heard.lines.toList(), brief, reply.text, facts.filter { it.id != me.id }.map { it.name }, s.heard.mine(me.name))
@@ -649,7 +676,8 @@ object BotConversationService : KoinComponent, Listener {
             Bukkit.getScheduler().runTask(plugin, Runnable {
                 if (!running || sessions[game] !== s || !speaker.isOnline) return@Runnable
                 // The same words twice in a few lines read as a script, whoever wrote them.
-                val worded = outcome.text?.takeIf { !s.heard.said(it) }
+                // (Nor does a model call anybody a camper while everybody is still at their chests: see BotDialogue.looting.)
+                val worded = outcome.text?.takeIf { !s.heard.said(it) && !s.dialogue.unfit(it, now()) }
                 // Where the script had a line, a model that would rather say nothing does not get its way; where it had none, it does.
                 val text = worded ?: unsaid(reply, s.heard.mine(me.name), facts.map { it.name })
                 if (BotManager.debug) plugin.logger.info("[chatai] $name: " + (if (worded != null) "\"$worded\" in ${outcome.ms} ms" else "no (${outcome.note})") +

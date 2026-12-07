@@ -62,6 +62,14 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         var announced: TeamSide? = null
         /** Steps since anybody was last turning it: "is being captured" is said when somebody starts, not at every block. */
         var quiet = QUIET_STEPS
+        /**
+         * The sides whose try at this point has been said, until the try is over: the point is
+         * theirs, or it has settled back to what it was. One line a try, not one every time
+         * somebody steps back onto it (143 of them in the user's match of 2026-12-06, in white).
+         */
+        val said = HashSet<TeamSide>()
+        /** Steps since this point's last line: two sides taking turns on it are not a line each time either. */
+        var sinceSaid = SAY_GAP_STEPS
         /** The bar across the top of the screen of whoever stands on it, and who has it up now. */
         val bar: BossBar = BossBar.bossBar(Component.empty(), 0f, BossBar.Color.WHITE, BossBar.Overlay.PROGRESS)
         val watching = HashSet<UUID>()
@@ -291,10 +299,19 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
                 val bits = (if (taking == TeamSide.RED) Material.REDSTONE_BLOCK else Material.LAPIS_BLOCK).createBlockData()
                 beacon.posts.forEach { world.spawnParticle(org.bukkit.Particle.BLOCK, it.location.add(0.5, 0.5, 0.5), 10, 0.4, 0.4, 0.4, bits) }
             }
+            // Said once a try, in the colour of the side that is trying (the user, 2026-12-06).
+            if (beacon.rule.cells.all { it == beacon.rule.owner }) beacon.said.clear()
+            beacon.sinceSaid++
             if (taking != null && changed.isNotEmpty()) {
-                if (beacon.quiet >= QUIET_STEPS) {
-                    val line = Component.text("${beacon.name} is being captured...", NamedTextColor.WHITE).decoration(TextDecoration.BOLD, true)
+                // (Its owner turning its own blocks back is not somebody capturing it, and two sides
+                // taking turns on one point are a line each, not one every ten seconds: 78 lines in
+                // six minutes of a test match before that, 2026-12-06.)
+                val say = if (oldChat) beacon.quiet >= QUIET_STEPS
+                    else taking != beacon.rule.owner && taking !in beacon.said && beacon.sinceSaid >= SAY_GAP_STEPS
+                if (say) {
+                    val line = Component.text("${beacon.name} is being captured...", if (oldChat) NamedTextColor.WHITE else taking.color).decoration(TextDecoration.BOLD, true)
                     fighters().forEach { it.sendMessage(line) }
+                    beacon.said += taking; beacon.sinceSaid = 0
                     if (BotManager.debug) plugin.logger.info("[dom] ${beacon.name} is being captured by ${taking.label}")
                 }
                 beacon.quiet = 0
@@ -517,6 +534,10 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         const val FOE_NEAR = 12.0
         /** Steps (a quarter second each) with nobody turning a point after which the next to start on it is news. */
         const val QUIET_STEPS = 12
+        /** A point says nothing again for this many steps (ten seconds) after its last line. */
+        const val SAY_GAP_STEPS = 40
+        /** Test switch ("bots domchat old"): the line as it was until 2026-12-06, white and at every new start. */
+        @Volatile var oldChat = false
         /** Where a point's four posts stand from its beacon, and how far over the beacon their wool is. */
         val POST_CORNERS = listOf(-3 to -3, -3 to 3, 3 to -3, 3 to 3)
         const val POST_HEIGHT = 5

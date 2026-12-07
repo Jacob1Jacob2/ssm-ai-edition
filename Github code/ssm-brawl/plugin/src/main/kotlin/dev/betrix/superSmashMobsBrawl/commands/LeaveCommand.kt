@@ -35,11 +35,14 @@ class LeaveCommand : KoinComponent {
         }
 
         val currentMinigame = minigameService.getMinigameForPlayer(sender)
+        // (One of the other modes is left by its own name: "SSM Skywars".)
+        val mode = currentMinigame?.modeGame?.title
         minigameService
             .leaveMinigame(sender)
             .onSuccess {
                 sender.sendMessage(
-                    lang.t("messages.minigames.leave.success") {
+                    if (mode != null) lang.t("messages.minigames.leave.named") { "name" to mode }
+                    else lang.t("messages.minigames.leave.success") {
                         "minigameId" to (currentMinigame?.minigameDef?.id ?: "unknown")
                     }
                 )

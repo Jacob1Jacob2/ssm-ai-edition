@@ -83,11 +83,13 @@ class QueueCommand : KoinComponent {
                 failure = {
                     // If not in queue, fall back to leaving a running minigame
                     val currentMinigame = minigameService.getMinigameForPlayer(sender)
+                    val mode = currentMinigame?.modeGame?.title
                     minigameService
                         .leaveMinigame(sender)
                         .mapBoth(
                             success = {
-                                lang.t("messages.minigames.leave.success") {
+                                if (mode != null) lang.t("messages.minigames.leave.named") { "name" to mode }
+                                else lang.t("messages.minigames.leave.success") {
                                     "minigameId" to (currentMinigame?.minigameDef?.id ?: "unknown")
                                 }
                             },

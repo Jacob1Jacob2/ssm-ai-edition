@@ -39,7 +39,8 @@ object MatchEnding {
         val side=winners.firstOrNull()?.let(game::sideOf)
         val winnerName=side?.label ?: names
         val lines=buildList {
-            add(separator);add(Component.text("Game - ",GREEN).append(Component.text("Super Smash Mobs",YELLOW,BOLD)))
+            // (The card a match ends on names the game it started as: "SSM Skywars", not the game all of them are built on.)
+            add(separator);add(Component.text("Game - ",GREEN).append(Component.text(game.modeGame?.title ?: "Super Smash Mobs",YELLOW,BOLD)))
             add(Component.empty())
             add(Component.text("1st Place ",RED,BOLD).append(Component.text(winnerName,side?.color ?: WHITE).decoration(BOLD,false)))
             if(side!=null)add(Component.text("  $names",side.color))

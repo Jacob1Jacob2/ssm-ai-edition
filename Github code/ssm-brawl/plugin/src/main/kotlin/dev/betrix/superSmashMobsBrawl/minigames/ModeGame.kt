@@ -50,6 +50,12 @@ interface ModeGame {
     /** Somewhere this bot should be for the mode's sake, with nobody to fight where it stands; null when there is nothing of the kind. */
     fun botGoal(bot: Player): BotGoal? = null
 
+    /**
+     * Nobody can hurt anybody right now (the grace period Survival Games starts with): a bot with
+     * nowhere the mode wants it leaves whoever is next to it alone instead of swinging at them.
+     */
+    fun noFighting(bot: Player): Boolean = false
+
     /** May [player] break this block? (Skywars: yes, as in any Skywars.) What it gives them is the mode's own affair. */
     fun mayBreak(player: Player, block: org.bukkit.block.Block): Boolean = false
 
