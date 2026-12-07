@@ -11,7 +11,7 @@ val ktor_version: String by project
 
 group = "dev.betrix"
 
-version = "0.1.0-ai-modes-20261207b"
+version = "0.1.0-ai-chat-20261207"
 
 repositories {
     mavenCentral()

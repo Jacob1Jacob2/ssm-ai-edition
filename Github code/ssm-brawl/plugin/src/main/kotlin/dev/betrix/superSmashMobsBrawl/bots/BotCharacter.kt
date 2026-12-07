@@ -44,6 +44,14 @@ class BotCharacter private constructor(name: String) {
     /** A way of typing that is its own, if it has one. */
     val habit: String = listOf("", "", "", "you stretch a word now and then, like nooo or brooo", "you mostly type just one or two words",
         "you ask short questions a lot", "you say ngl and fr a lot", "now and then you send just ? or ??", "you hardly ever use anybody's name").random(r)
+    /**
+     * How its hands are ([BotTyping]): the share of its lines with a slip of the fingers in them
+     * (some never make one), and the share it sends as two messages, a thought and the rest of it.
+     * Players' lines came from the same typist twice inside eight seconds one time in eleven on the
+     * server the user plays on, and the bots' one time in a hundred (2026-12-07).
+     */
+    val typos: Double = listOf(0.0, 0.0, 0.02, 0.04, 0.04, 0.06, 0.09).random(r)
+    val doubles: Double = listOf(0.0, 0.04, 0.06, 0.1, 0.12, 0.16, 0.2).random(r)
 
     companion object {
         private val known = ConcurrentHashMap<String, BotCharacter>()

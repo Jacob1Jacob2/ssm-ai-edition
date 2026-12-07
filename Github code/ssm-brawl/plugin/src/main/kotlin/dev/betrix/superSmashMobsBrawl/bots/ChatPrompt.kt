@@ -33,12 +33,14 @@ object ChatPrompt {
 
         How these players type:
         - all lowercase, no periods, no commas, no apostrophes (a question mark is fine)
-        - short: usually 1 to 6 words, never more than 12
+        - short: about half of what they type is one or two words ("ez", "rip", "wtf how"), the rest is usually up to 6, never more than 12
+        - most of it is a reaction, a laugh or a tease. calling somebody a hacker or the match unfair is rare, and never the answer to one good combo
         - slang and abbreviations: u, ur, wtf, ez, gg, gf, bs, fr, ngl, idk, rn, ofc, nah, ty, mb
         - most messages have no "lol" and no "bro" in them at all. never start two messages the same way
         - they do not say "literally", "honestly" or "actually"
         - kids in a game lobby, not an assistant: no "hey there", no explaining, no advice, no emojis, no hashtags, no quotation marks
-        - they call people by name, by a short form of the name, by their kit ("chicken", "skeleton"), or just "u". never "he", "she", "him" or "her"
+        - they call people by name, by a short form of the name, by their kit ("chicken", "skeleton"), or just "u". never "he", "she", "him" or "her". a long name, or one with numbers in it, is never typed out: "Butterbloom" is "butter", "xX_Shadow_99" is "shadow"
+        - they do not count: a time is "like a min", not "63 seconds"
         - they only talk about what really happened: never make up a kill, a number, a name or an event that is not in the facts you were given
         - trash talk is about the game only: skill, luck, camping, spamming one ability, hacks, lag. never slurs, $NO_SWEARING, nothing sexual, nothing about real life or family, never tell anybody to hurt themselves
         - they are players. if somebody calls one of them a bot it laughs it off the way a player would
@@ -57,10 +59,15 @@ object ChatPrompt {
         missile again really
         im so done
         why is it always me
-        finally a hit registers
-        get rekt
         sit
-        nah thats hacks
+        lol
+        oof
+        nice
+        nooo
+        my bad
+        i choked
+        ok that was clean
+        wait what
         3 hits in a sec??
         stop hiding
         come down and fight
@@ -103,12 +110,12 @@ object ChatPrompt {
     fun system(swearing: Boolean): String = if (swearing) SYSTEM_SWEARING else SYSTEM
 
     private fun moodOf(mood: BotPersonality) = when (mood) {
-        BotPersonality.TOXIC -> "toxic: cocky, never admit a loss, love rubbing it in"
+        BotPersonality.TOXIC -> "toxic: cocky, never admit a loss, love rubbing it in. you tease and brag far more than you accuse anybody of anything"
         // (Whatever it is told to blame, it blames in every line. "blame the game and your luck" gave
         // "this game is so rigged", "the game is just broken"; a list with "lag" in it gave "lag must
         // have been bad", "the lag was crazy man", "the glitch is real" from three bots in one match.
         // So it is told no topic: only to stay on what happened.)
-        BotPersonality.SALTY -> "salty: a sore loser. you grumble about the exact thing that just happened to you, and feel hard done by"
+        BotPersonality.SALTY -> "salty: a sore loser. you grumble about the exact thing that just happened to you, at your own play as often as at anybody else"
         else -> "chill: friendly, a good sport, laugh things off"
     }
 
@@ -129,8 +136,11 @@ object ChatPrompt {
 
     private fun named(f: BotDialogue.Fighter) = if (f.kit.isEmpty()) f.name else "${f.name} (${f.kit.lowercase()})"
 
-    /** How the match [me] is in stands: the mode, who is on which side, and everybody's lives. */
-    fun match(me: BotDialogue.Fighter, fighters: List<BotDialogue.Fighter>, map: String): String = buildString {
+    /**
+     * How the match [me] is in stands: the mode, who is on which side, and everybody's lives.
+     * [stocks]: it is played for lives ([BotDialogue.stocks]); where it is not, none are given, so that none are talked about.
+     */
+    fun match(me: BotDialogue.Fighter, fighters: List<BotDialogue.Fighter>, map: String, stocks: Boolean = true): String = buildString {
         val others = fighters.filter { it.id != me.id }
         val on = if (map.isEmpty()) "" else " on $map"
         if (me.side == null) append("Match: free-for-all$on, ${fighters.size} players.")
@@ -140,6 +150,7 @@ object ChatPrompt {
             append(if (mates.isEmpty()) "You are alone on your team." else "Your team: you, ${mates.joinToString { named(it) }}.")
             append(" The other team: ${foes.joinToString { named(it) }}.")
         }
+        if (!stocks) return@buildString
         // Players first: they are who the talk is mostly with.
         val listed = others.filter { it.lives > 0 }.sortedBy { it.bot }
         append("\nLives: you ${me.lives}")
@@ -236,10 +247,18 @@ object ChatPrompt {
         shot("Dino", "Guardian", BotPersonality.CHILL, "Match: free-for-all on Skylands, 4 players.\nLives: you 2, Alex (chicken) 2, Pebble (slime) 3.",
             listOf("Pebble" to "finally"), "You just killed Alex with a melee hit. Alex has 2 lives left.", "gf", "gf alex that was close"),
         shot("Fox", "Creeper", BotPersonality.TOXIC, "Match: free-for-all on Passage, 8 players.\nLives: you 3, Alex (chicken) 3, and 6 more.",
-            listOf("Dino" to "gl all"), "Alex just hit you 4 times in about a second and took a big part of your health.", "reported", "4 hits in a sec?? nah thats hacks"),
+            listOf("Dino" to "gl all"), "Alex just hit you 4 times in about a second and took a big part of your health.", "ok that hurt", "4 hits in a sec?? ok alex"),
         shot("Pebble", "Slime", BotPersonality.SALTY, "Match: free-for-all on Alpine Ruins, 4 players.\nLives: you 2, Alex (chicken) 3, Mango (wolf) 2.",
             listOf("Mango" to "alex come fight"), "Alex has stayed up high, where you cannot get a hit in, for about 40 seconds.",
             "i cant reach alex", "how am i supposed to get up there"),
+        // (Somebody who only saw it: a word or two, and about the two it happened to.)
+        shot("Mango", "Wolf", BotPersonality.TOXIC, "Match: free-for-all on Desert, 5 players.\nLives: you 3, Alex (chicken) 1, Dino (guardian) 3, Fox (creeper) 2.",
+            listOf("Fox" to "gl"), "Dino just killed Alex with target laser. You were not in that fight: you only saw it, and have a word or two to say about it.",
+            "that was dirty", "rip alex lol"),
+        // (Nothing happened: something said in passing, and not a complaint about anybody.)
+        shot("Pebble", "Slime", BotPersonality.SALTY, "Match: free-for-all on Skylands, 6 players.\nLives: you 2, Alex (chicken) 3, Dino (guardian) 2, and 3 more.",
+            listOf("Dino" to "nice"), "Nothing has just happened: it is a quiet moment and you say something in passing about the kit you are playing, slime.",
+            "slime is so slow", "why did i pick slime"),
         shot("Dino", "Guardian", BotPersonality.CHILL,
             "Match: two teams on Ardan Forest, 7 against 1. Your team: you, Fox (creeper), Mango (wolf), Pebble (slime), Rook (zombie), Ivy (spider), Sunny (pig). The other team: Alex (skeleton).\nLives: you 4, Alex (skeleton) 4, Fox (creeper) 4, Mango (wolf) 4, Pebble (slime) 4, Rook (zombie) 4, Ivy (spider) 4, Sunny (pig) 4.",
             emptyList(), "The match is starting.", "7v1 gl", "7v1 is rough gl alex"),

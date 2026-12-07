@@ -141,6 +141,8 @@ object BotConversationService : KoinComponent, Listener {
         session(game).dialogue.let { d ->
             d.chestMode = when (game.mode) { OtherMode.SKYWARS -> "sw"; OtherMode.SURVIVAL_GAMES -> "sg"; else -> null }
             d.lootingUntil = now() + if (game.mode == OtherMode.SKYWARS) LOOTING_SKYWARS_MS else LOOTING_GAMES_MS
+            // Domination has no lives to talk about: there it is the points ([domEvent]).
+            d.stocks = game.mode != OtherMode.DOMINATION
         }
         session(game).bus.publish(MatchStarted(now()))
         // (A model that has gone to sleep is woken now, so that it is there for the first thing said.)
@@ -159,6 +161,16 @@ object BotConversationService : KoinComponent, Listener {
         if (!running || game.getState() != MinigameState.IN_PROGRESS) return
         val said = session(game).dialogue.modeEvent(what, actor?.uniqueId, detail, now())
         if (BotManager.debug && said && what != "loot") plugin.logger.info("[chatdbg] mode event: $what")
+    }
+    /**
+     * Domination: something happened at the point called [point] that the team [side] (a
+     * [dev.betrix.superSmashMobsBrawl.minigames.TeamSide] by name) may have a word for among
+     * itself; see [BotDialogue.domEvent] for what [what] can be.
+     */
+    fun domEvent(game: BrawlMinigame, what: String, point: String, side: String) {
+        if (!running || game.getState() != MinigameState.IN_PROGRESS) return
+        val said = session(game).dialogue.domEvent(what, point, side, now())
+        if (BotManager.debug && said) plugin.logger.info("[chatdbg] mode event: dom $what $point ($side)")
     }
     fun abilityUsed(player: Player, ability: String) = publish(player) { AbilityCast(player.uniqueId, ability, it) }
     fun damage(victim: Player, attacker: Player, amount: Double, source: String) {
@@ -415,14 +427,16 @@ object BotConversationService : KoinComponent, Listener {
         if (lines.isEmpty() || game.settings.botPersonality == BotPersonality.SILENT) return
         val audience = game.allPlayers().mapNotNull { it.player }
             .filter { it.isOnline && !BotManager.isBot(it) && games.getMinigameForPlayer(it) === game }
+        val present = game.allPlayers().mapNotNull { it.player }.map { BotManager.displayNameOf(it) }
         var at = 0L
         for (line in lines) {
             val speaker = Bukkit.getPlayer(line.reply.speaker)?.takeIf { BotManager.isBot(it) } ?: continue
-            val message = ClassicChatService.message(speaker, Component.text(line.reply.text))
+            val text = BotSlang.shorten(line.reply.text, present)
+            val message = ClassicChatService.message(speaker, Component.text(text))
             val name = BotManager.displayNameOf(speaker)
             at += line.afterMs
             val deliver = Runnable {
-                if (BotManager.debug) plugin.logger.info("[chatdbg] $name: ${line.reply.text}")
+                if (BotManager.debug) plugin.logger.info("[chatdbg] $name: $text")
                 audience.filter { it.isOnline }.forEach { it.sendMessage(message) }
             }
             if (at <= 0L) deliver.run() else Bukkit.getScheduler().runTaskLater(plugin, deliver, (at / 50).coerceAtLeast(1))
@@ -534,15 +548,22 @@ object BotConversationService : KoinComponent, Listener {
             ?: return l.talk.trace?.invoke("\"${reply.text}\" is not said: its speaker is not there any more") ?: Unit
         val tick = Bukkit.getCurrentTick()
         val startIn = (l.chatFreeAt - tick).coerceIn(0, 100)
-        val typing = BotSlang.typingTicks(reply.text)
-        l.chatFreeAt = maxOf(l.chatFreeAt, tick + startIn + typing + READING_TICKS)
-        BotManager.brainOf(speaker)?.typeFor(startIn, typing)
+        val out = hands(reply.text, BotManager.displayNameOf(speaker), (waitingIn(id) + LobbyBotService.botsIn(id)).map { BotManager.displayNameOf(it) }, reply.urgent)
+        val typing = BotSlang.typingTicks(out.first)
+        val second = out.second
+        val more = if (second == null) 0 else BotSlang.typingTicks(second) + kotlin.random.Random.nextInt(4, 15)
+        l.chatFreeAt = maxOf(l.chatFreeAt, tick + startIn + typing + more + READING_TICKS)
+        BotManager.brainOf(speaker)?.typeFor(startIn, typing + more)
+        fun say(text: String) {
+            if (BotManager.debug) plugin.logger.info("[chatdbg] (lobby $id) ${BotManager.displayNameOf(speaker)}: $text")
+            l.heard.note(BotManager.displayNameOf(speaker), text)
+            val message = ClassicChatService.message(speaker, Component.text(text))
+            waitingIn(id).filter { !BotManager.isBot(it) }.forEach { it.sendMessage(message) }
+        }
         Bukkit.getScheduler().runTaskLater(plugin, Runnable {
             if (!running || !speaker.isOnline) { l.talk.trace?.invoke("\"${reply.text}\" is not said: its speaker left while typing it"); return@Runnable }
-            if (BotManager.debug) plugin.logger.info("[chatdbg] (lobby $id) ${BotManager.displayNameOf(speaker)}: ${reply.text}")
-            l.heard.note(BotManager.displayNameOf(speaker), reply.text)
-            val message = ClassicChatService.message(speaker, Component.text(reply.text))
-            waitingIn(id).filter { !BotManager.isBot(it) }.forEach { it.sendMessage(message) }
+            say(out.first)
+            if (second != null) Bukkit.getScheduler().runTaskLater(plugin, Runnable { if (running && speaker.isOnline) say(second) }, more.toLong())
         }, (startIn + typing).toLong())
     }
 
@@ -551,10 +572,11 @@ object BotConversationService : KoinComponent, Listener {
             val kit = KitService.getKitForPlayer(p)?.id ?: KitService.currentSelectedKitForPlayer(p).id
             BotDialogue.Fighter(p.uniqueId, BotManager.displayNameOf(p), plain.serialize(lang.t("kits.$kit.name")),
                 (game.livesFor(p) ?: 0).coerceAtLeast(0),
-                BotManager.isBot(p) && p.uniqueId !in BotManager.standIns, p.gameMode == GameMode.SURVIVAL && !game.respawnManager.isRespawning(p),
-                // Which side it is on: the two teams of a Teams match, or the bots and the player they are all against.
-                game.sideOf(p)?.name ?: game.host?.takeIf { game.settings.allBotsVsPlayer }?.let { host -> if (p.uniqueId == host) "ALONE" else "ALL" })
+                BotManager.isBot(p) && p.uniqueId !in BotManager.standIns, p.gameMode == GameMode.SURVIVAL && !game.respawnManager.isRespawning(p), sideName(game, p))
         }
+    /** Which side [p] is on: the two teams of a Teams match, or the bots and the player they are all against. Nothing in a free-for-all. */
+    private fun sideName(game: BrawlMinigame, p: Player): String? =
+        game.sideOf(p)?.name ?: game.host?.takeIf { game.settings.allBotsVsPlayer }?.let { host -> if (p.uniqueId == host) "ALONE" else "ALL" }
     private fun tick() {
         if (!running) return
         tickLobbies()
@@ -577,6 +599,8 @@ object BotConversationService : KoinComponent, Listener {
             s.dialogue.wordsmith = ChatModelService.reach()
             // Down to the last few: those who are out are watching, and may say something about it.
             if (facts.count { it.lives > 0 } <= BotDialogue.WATCHED && facts.any { it.bot && it.lives <= 0 }) s.dialogue.watching(time)
+            // And now and then somebody says something that nothing set off.
+            s.dialogue.idle(time)
             s.dialogue.poll(time, facts) { a,b ->
                 val first = Bukkit.getPlayer(a); val second = Bukkit.getPlayer(b)
                 first != null && second != null && !game.arePlayersOnSameTeam(first, second)
@@ -656,7 +680,16 @@ object BotConversationService : KoinComponent, Listener {
         val s = sessions[game]
         val brief = reply.brief
         // No model to word it (or nothing for one to work from): the scripted line, as ever.
-        if (brief == null || s == null || !ChatModelService.ready) { if (reply.text.isNotEmpty()) type(game, speaker, reply, audience, typed); return }
+        if (brief == null || s == null || !ChatModelService.ready) {
+            if (reply.text.isEmpty()) return
+            // (Behind whatever is still being worded, so that an answer does not land before the line it answers.
+            // Not what a teammate is waiting for.)
+            if (s == null || reply.urgent || s.heard.wording.isDone) type(game, speaker, reply, audience, typed)
+            else s.heard.wording = s.heard.wording.thenRun {
+                Bukkit.getScheduler().runTask(plugin, Runnable { if (running && sessions[game] === s && speaker.isOnline) type(game, speaker, reply, audience, typed) })
+            }.exceptionally { null }
+            return
+        }
         val facts = fighters(game)
         val me = facts.find { it.id == reply.speaker } ?: return
         // (One of the other modes is named with it: the model's picture of the game is the normal one.)
@@ -669,7 +702,7 @@ object BotConversationService : KoinComponent, Listener {
             }
         }
         val name = BotManager.displayNameOf(speaker)
-        val ask = ChatModelService.write(ChatPrompt.persona(me.name, me.kit, s.dialogue.personalityOf(me.id)), ChatPrompt.match(me, facts, map),
+        val ask = ChatModelService.write(ChatPrompt.persona(me.name, me.kit, s.dialogue.personalityOf(me.id)), ChatPrompt.match(me, facts, map, s.dialogue.stocks),
             s.heard.lines.toList(), brief, reply.text, facts.filter { it.id != me.id }.map { it.name }, s.heard.mine(me.name))
         // The model takes a moment (the bot is thinking of what to say); lines still come out in the order they were decided on.
         s.heard.wording = s.heard.wording.thenCombine(ask) { _, outcome -> outcome }.thenAccept { outcome ->
@@ -677,45 +710,81 @@ object BotConversationService : KoinComponent, Listener {
                 if (!running || sessions[game] !== s || !speaker.isOnline) return@Runnable
                 // The same words twice in a few lines read as a script, whoever wrote them.
                 // (Nor does a model call anybody a camper while everybody is still at their chests: see BotDialogue.looting.)
-                val worded = outcome.text?.takeIf { !s.heard.said(it) && !s.dialogue.unfit(it, now()) }
+                // Nor does it make a cheater of somebody the script only said "wtf" about ([BotLines.ACCUSE]).
+                val raw = outcome.text
+                val why = when {
+                    raw == null -> outcome.note
+                    s.heard.said(raw) -> "said already: \"$raw\""
+                    s.dialogue.unfit(raw, now()) -> "not while everybody is at their chests: \"$raw\""
+                    brief.kind == BotDialogue.Brief.Kind.REMARK && BotDialogue.accuses(raw) && !BotDialogue.accuses(reply.text) -> "calls it cheating: \"$raw\""
+                    else -> null
+                }
+                val worded = raw?.takeIf { why == null }
                 // Where the script had a line, a model that would rather say nothing does not get its way; where it had none, it does.
                 val text = worded ?: unsaid(reply, s.heard.mine(me.name), facts.map { it.name })
-                if (BotManager.debug) plugin.logger.info("[chatai] $name: " + (if (worded != null) "\"$worded\" in ${outcome.ms} ms" else "no (${outcome.note})") +
+                if (BotManager.debug) plugin.logger.info("[chatai] $name: " + (if (worded != null) "\"$worded\" in ${outcome.ms} ms" else "no ($why)") +
                     "; scripted: " + reply.text.ifEmpty { "nothing" })
                 if (text.isNotEmpty()) type(game, speaker, reply.copy(text = text), audience, typed)
             })
         }.exceptionally { null }
     }
 
+    /**
+     * [text], a line of the bot called [name] with [present] about, as it comes out of that bot's
+     * hands: nobody's long name typed out ([BotSlang.shorten]), and now and then a slip of the
+     * fingers or a thought sent in two pieces ([BotTyping]). [plain]: as it is, but for the names
+     * (an answer somebody is waiting for).
+     */
+    private fun hands(text: String, name: String, present: List<String>, plain: Boolean): BotTyping.Typed {
+        val whole = BotSlang.shorten(text, present)
+        if (plain) return BotTyping.Typed(whole)
+        return BotTyping.type(whole, name, present.flatMap { listOf(it.lowercase(), BotSlang.nick(it)) }, kotlin.random.Random.Default) { ChatModelService.banned(it) == null }
+    }
+
     /** [reply] is typed by [speaker] and then stands in the chat of [game]. */
     private fun type(game: BrawlMinigame, speaker: Player, reply: BotDialogue.Reply, audience: Set<UUID>?, typed: Boolean) {
         val s = sessions[game]
-        fun deliver(typedForMs: Long = 0) {
-            if (!speaker.isOnline) return
-            // Hit while typing: now and then what goes out is only what had been typed by then,
-            // the way somebody gets out of the chat box in a hurry. (An answer a teammate asked for is finished.)
-            val words = reply.text.split(' ')
-            val cut = typedForMs > 0 && !reply.urgent && words.size >= 4 && CombatLogService.recentAttackers(speaker, typedForMs).isNotEmpty() &&
-                kotlin.random.Random.nextDouble() < CUT_OFF
-            // (At least two words of it: "the" by itself is not somebody cut short, it is nothing.)
-            val text = if (!cut) reply.text else words.take(kotlin.random.Random.nextInt(2, words.size)).joinToString(" ")
-                .takeIf { ChatModelService.banned(it) == null } ?: reply.text
-            if (BotManager.debug) plugin.logger.info("[chatdbg] ${speaker.name}: $text" + if (text != reply.text) " (cut off by a hit: \"${reply.text}\")" else "")
+        val out = hands(reply.text, BotManager.displayNameOf(speaker), game.allPlayers().mapNotNull { it.player }.map { BotManager.displayNameOf(it) },
+            reply.urgent || reply.more || reply.team != null || !typed || s == null)
+        fun say(text: String, note: String = "") {
+            if (BotManager.debug) plugin.logger.info("[chatdbg] ${speaker.name}: $text$note" + (reply.team?.let { " (to team ${it.lowercase()})" } ?: ""))
             s?.heard?.note(BotManager.displayNameOf(speaker), text)
             val message = ClassicChatService.message(speaker, Component.text(text))
             game.allPlayers().mapNotNull { it.player }.filter {
-                it.isOnline && !BotManager.isBot(it) && games.getMinigameForPlayer(it) === game && (audience == null || it.uniqueId in audience)
+                it.isOnline && !BotManager.isBot(it) && games.getMinigameForPlayer(it) === game && (audience == null || it.uniqueId in audience) &&
+                    // (A call-out about a point of Domination is for the team that makes it.)
+                    (reply.team == null || sideName(game, it) == reply.team)
             }.forEach { it.sendMessage(message) }
         }
-        if (!typed || s == null) return deliver()
+        /** The line, or as much of it as got typed. True when it went out whole. */
+        fun deliver(typedForMs: Long = 0): Boolean {
+            if (!speaker.isOnline) return false
+            // Hit while typing: now and then what goes out is only what had been typed by then,
+            // the way somebody gets out of the chat box in a hurry. (An answer a teammate asked for is finished.)
+            val words = out.first.split(' ')
+            val cut = typedForMs > 0 && !reply.urgent && words.size >= 4 && CombatLogService.recentAttackers(speaker, typedForMs).isNotEmpty() &&
+                kotlin.random.Random.nextDouble() < CUT_OFF
+            // (At least two words of it: "the" by itself is not somebody cut short, it is nothing.)
+            val text = if (!cut) out.first else words.take(kotlin.random.Random.nextInt(2, words.size)).joinToString(" ")
+                .takeIf { ChatModelService.banned(it) == null } ?: out.first
+            say(text, if (text != out.first) " (cut off by a hit: \"${out.first}\")" else "")
+            return text == out.first
+        }
+        if (!typed || s == null) { deliver(); return }
         val tick = Bukkit.getCurrentTick()
         // (An answer a teammate is waiting for is typed now, not after whatever else is being said.)
         val startIn = if (reply.urgent) 0 else (s.chatFreeAt - tick).coerceIn(0, 100)
-        val typing = BotSlang.typingTicks(reply.text)
+        val typing = BotSlang.typingTicks(out.first)
+        // The rest of it, where it comes in two messages: typed straight after, by hands that are still on the keys.
+        val second = out.second
+        val more = if (second == null) 0 else BotSlang.typingTicks(second) + kotlin.random.Random.nextInt(4, 15)
         // Whoever answers has to read this line first, so the next one starts a beat after it lands.
-        s.chatFreeAt = maxOf(s.chatFreeAt, tick + startIn + typing + READING_TICKS)
-        BotManager.brainOf(speaker)?.typeFor(startIn, typing)
-        Bukkit.getScheduler().runTaskLater(plugin, Runnable { if (running) deliver(typing * 50L) }, (startIn + typing).toLong())
+        s.chatFreeAt = maxOf(s.chatFreeAt, tick + startIn + typing + more + READING_TICKS)
+        BotManager.brainOf(speaker)?.typeFor(startIn, typing + more)
+        Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+            if (running && deliver(typing * 50L) && second != null)
+                Bukkit.getScheduler().runTaskLater(plugin, Runnable { if (running && speaker.isOnline) say(second) }, more.toLong())
+        }, (startIn + typing).toLong())
     }
 
     /** Explicit debugging command still respects Silent and the match audience/rate limits. */

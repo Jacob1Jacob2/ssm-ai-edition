@@ -12,7 +12,9 @@ import kotlin.random.Random
  * @param tire how ready a bot that has this moment typed a line is to type another of its own
  *   accord ([fresh]); 1.0 for the bots as they were, when one of them could do most of the talking. */
 class BotDialogue(private val random: Random = Random.Default, memory: LineMemory = LineMemory.shared,
-                  private val reactions: Double = 0.65, private val tire: Double = TIRE) {
+                  private val reactions: Double = 0.65, private val tire: Double = TIRE,
+                  /** The share of the deaths anybody says something about that somebody who was not in the fight says it of ([BotLines.Speaker.react]). */
+                  private val onlookers: Double = if (reactions >= 1.0) 0.0 else ONLOOKERS) {
     /**
      * [side]: in a match of two teams, which one this fighter is on; nothing in a free-for-all,
      * where everybody is on their own. What a bot says has to fit it: seven of them against one
@@ -58,7 +60,11 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
      * [urgent]: somebody asked for this answer and is waiting for it, so it is typed now, not after the lines before it.
      * [brief]: only while [wordsmith] is on. [text] is empty for an open brief.
      */
-    data class Reply(val speaker: UUID, val text: String, val urgent: Boolean = false, val brief: Brief? = null)
+    data class Reply(val speaker: UUID, val text: String, val urgent: Boolean = false, val brief: Brief? = null,
+                     /** Said to the speaker's own side only ([Fighter.side]): a call-out about a point of Domination is for the team. */
+                     val team: String? = null,
+                     /** The rest of this line follows in a second message ("wtf", then "how"): nothing of the typist's own goes in between ([BotTyping]). */
+                     val more: Boolean = false)
     data class Death(val victim: UUID, val killer: UUID?, val ability: String, val time: Long)
     private data class Cast(val player: UUID, val ability: String, val time: Long)
     private data class Hit(val attacker: UUID, val victim: UUID, val time: Long)
@@ -76,8 +82,16 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                                 /** An answer somebody is waiting for (a teammate who asked for something): it does not queue behind other lines. */
                                 val urgent: Boolean = false,
                                 /** What the line is for, when a model may word it ([Brief]). */
-                                val brief: Brief? = null)
+                                val brief: Brief? = null,
+                                /** Said to this side only ([Reply.team]). */
+                                val team: String? = null)
     private val lines = BotLines(random, memory)
+    /**
+     * The match is played for lives: every mode but Domination, where everybody comes back and
+     * what there is to talk about is the points ([BotLines.stocks], [domEvent]).
+     */
+    var stocks = true
+        set(value) { field = value; lines.stocks = value }
     private val casts = ArrayDeque<Cast>()
     private val hits = ArrayDeque<Hit>()
     private val deaths = ArrayDeque<Death>()
@@ -198,7 +212,10 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             val run = runs.count { it.first == killer }
             if (run >= RUN_KILLS && offer("run", killer, "", now, 2, victim, run)) return
         }
-        if (voiced(1.0)) offer("death", victim, "", now, 1)
+        // Not every death is talked about by the two it happened to: as often somebody who saw it
+        // has the word for it. (Where the kills are in the chat for everybody to see, which in
+        // Domination they are not.)
+        if (voiced(if (stocks) 1.0 else 0.6)) offer(if (onlookers > 0.0 && stocks && random.nextDouble() < onlookers) "react" else "death", victim, "", now, 1)
     }
     fun chat(player: UUID, message: String, now: Long): Boolean {
         // Do not retain a chat transcript, parse formatting, or execute anything from chat.
@@ -244,14 +261,20 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     }
     private var lastLoot = -LOOT_GAP_MS
 
-    fun camp(player: UUID, now: Long) = !looting(now) && now >= (quietUntil[player] ?: 0L) && offer("camp", player, "", now, 0)
+    fun camp(player: UUID, now: Long) = !looting(now) && now >= holdQuiet && now >= (quietUntil[player] ?: 0L) && offer("camp", player, "", now, 0)
+    /**
+     * Skywars and Survival Games: nobody is called out for hiding before this. Two dozen spread over
+     * a map that size always have somebody a bot cannot get to, and in a test match of 2026-12-07 six
+     * of eleven lines in a minute and a half were "come fight" at one or another of them.
+     */
+    private var holdQuiet = 0L
     fun prompt(now: Long) = offer("status", null, "", now, 0)
     /** [attacker] landed [hits] hits on the bot [victim] that took a large share of its health at once. */
     fun burst(victim: UUID, attacker: UUID, hits: Int, now: Long) = offer("burst", attacker, "", now, 2, victim, hits)
     /** [player] has stayed on one level for [seconds] while the bot [hunter] could not get a hit in.
      * [height] is 1 when they are above the hunter, -1 when below, 0 when level. */
     fun holding(player: UUID, hunter: UUID, seconds: Int, height: Int, now: Long) =
-        !looting(now) && now >= (quietUntil[player] ?: 0L) && offer("hold", player, height.toString(), now, 1, hunter, seconds)
+        !looting(now) && now >= holdQuiet && now >= (quietUntil[player] ?: 0L) && offer("hold", player, height.toString(), now, 1, hunter, seconds)
     /** The bot [bot] has died to [camper] sitting in one spot [deaths] times and is not walking into it again. */
     fun trapped(bot: UUID, camper: UUID, deaths: Int, now: Long) = !looting(now) && offer("trap", camper, "", now, 2, bot, deaths)
     /** The bot [bot] is backing off at low health, chased by [threat] if anyone. */
@@ -266,10 +289,43 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         return offer("watch", null, "", now, 0)
     }
     private var nextWatch = 0L
+
+    /**
+     * A quiet moment: now and then one of them says something no kill set off, about its kit, the
+     * map, the lobby, or asks something, and one of the others may answer ([BotLines.Speaker.idleKit]
+     * and the lines after it). Called all the time; it is the clock here that decides how often.
+     */
+    fun idle(now: Long): Boolean {
+        if (nextIdle < 0L) { nextIdle = now + random.nextLong(IDLE_GAP_MS, IDLE_GAP_MS * 2); return false }
+        if (now < nextIdle) return false
+        nextIdle = now + random.nextLong(IDLE_GAP_MS, IDLE_GAP_MS * 2)
+        return offer("idle", null, "", now, 0)
+    }
+    private var nextIdle = -1L
+
+    /**
+     * Domination: something happened at the point called [point] that the team [side] has a word
+     * for. [what] is "taking" (the other team has started on a point of theirs), "took" (they have
+     * taken it), "lost" (it has been taken from them), "behind" or "ahead" (how they stand, at one of
+     * the marks the game itself announces; no point). One of that team may say so, to its own team.
+     */
+    fun domEvent(what: String, point: String, side: String, now: Long): Boolean {
+        if (stocks || now - lastDom < DOM_GAP_MS) return false
+        if (!voiced(when (what) { "taking" -> 0.8; "took" -> 0.5; "lost" -> 0.55; else -> 0.9 })) return false
+        // (Ahead of whatever somebody was going to say about a kill: "theyre on mill" is for now, and in a ten
+        // against ten there is always a kill somebody has a word for.)
+        if (!offer("dom$what", null, "", now, 2)) return false
+        lastDom = now; domPoint = BotSlang.point(point); domSide = side
+        return true
+    }
+    private var lastDom = -DOM_GAP_MS
+    private var domPoint = ""
+    private var domSide = ""
+
     fun clear() {
         pending = null; followups.clear(); casts.clear(); hits.clear(); deaths.clear(); topics.clear(); lastBot.clear(); spoke.clear()
-        recentLines.clear(); ambient.clear(); callouts.clear(); quietUntil.clear(); cast.clear(); grudges.clear(); settled.clear()
-        runs.clear(); typed.clear(); macros.clear(); nextWatch = 0L
+        recentLines.clear(); ambient.clear(); callouts.clear(); quietUntil.clear(); holdQuiet = 0L; cast.clear(); grudges.clear(); settled.clear()
+        runs.clear(); typed.clear(); macros.clear(); nextWatch = 0L; nextIdle = -1L; lastDom = -DOM_GAP_MS
     }
 
     private fun offer(kind: String, actor: UUID?, detail: String, now: Long, priority: Int,
@@ -280,10 +336,24 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         if (pending != null && pending!!.priority >= priority) return false
         // Nobody answers what is typed at them after the same two seconds every time: some have the
         // answer out at once, most take a moment, and some only get to it when the fight lets them.
-        val wait = if (kind != "chat" || reactions >= 1.0) random.nextLong(1300, 2801) else when (random.nextInt(100)) {
-            in 0..14 -> random.nextLong(600, 1301)
-            in 15..74 -> random.nextLong(1500, 3501)
-            else -> random.nextLong(4000, 9001)
+        val roll = if (reactions >= 1.0 || (kind != "chat" && kind !in LATE)) -1 else random.nextInt(100)
+        val wait = when {
+            roll < 0 -> random.nextLong(1300, 2801)
+            kind == "chat" -> when (roll) {
+                in 0..14 -> random.nextLong(600, 1301)
+                in 15..74 -> random.nextLong(1500, 3501)
+                else -> random.nextLong(4000, 9001)
+            }
+            // Nor does what somebody has to say about a kill come two seconds after it every time:
+            // whoever was in the fight is as a rule still in one, and types when there is a moment
+            // for it. (Of what the bots typed in the user's games more than a third came within
+            // eight seconds of a kill its typist had a part in; of what players type, one line in
+            // fourteen.)
+            else -> when (roll) {
+                in 0..34 -> random.nextLong(1300, 2801)
+                in 35..69 -> random.nextLong(4000, 9001)
+                else -> random.nextLong(9000, 18001)
+            }
         }
         val due = maxOf(now + wait, lastSpoke + 5000)
         pending = Pending(kind, actor, detail, due, maxOf(now + if(kind == "chat") 12000 else 8000, due + 4000), priority, other, count)
@@ -304,7 +374,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             val speaker = fighters.find { it.id == next.speaker && it.bot }
             if (speaker != null && now - next.due < 6000) {
                 next.grudge?.let { foe -> (next.allies + speaker.id).forEach { grudges[it] = foe to now + GRUDGE_MS } }
-                return send(speaker, next.text, now, next.brief)?.copy(urgent = next.urgent)
+                return send(speaker, next.text, now, next.brief)?.copy(urgent = next.urgent, team = next.team)
             }
             // The conversation stalled (its speaker left, or the server hung): drop the rest of it.
             followups.clear()
@@ -316,7 +386,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         val actor = fighters.find { it.id == request.actor }
         val able = fighters.filter { it.bot && talks(it.id) && now - (lastBot[it.id] ?: -100_000L) >= if(request.kind == "chat") 5000 else 12000 }
         if (able.isEmpty() || (request.actor != null && actor == null)) return null
-        val mentioned = able.find { names(it, request.detail) }
+        val mentioned = if (request.kind == "chat") able.find { names(it, request.detail) } else null
         // Some hardly say a word ([BotCharacter.chatty]): they answer to their name, and little else.
         val crowd = fighters.count { it.bot }
         // And whoever has just been talking leaves the next one to somebody else ([fresh]).
@@ -342,6 +412,14 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             "supply", "border", "corrupt", "grace" -> BotCharacter.pick(bots.filter { it.lives > 0 }, random) { it.name } ?: return null
             // The end of a match seen from outside it: one of those who are out.
             "watch" -> BotCharacter.pick(bots.filter { it.lives <= 0 }, random) { it.name } ?: return null
+            // A kill seen by somebody who was not in it.
+            "react" -> deaths.lastOrNull { it.victim == actor?.id }?.let { d -> BotCharacter.pick(bots.filter { it.id != d.victim && it.id != d.killer }, random) { it.name } }
+                ?: return null
+            // Something said in passing, by one of those still playing.
+            "idle" -> BotCharacter.pick(bots.filter { it.lives > 0 }, random) { it.name } ?: return null
+            // A point of Domination: one of the team it concerns.
+            "domtaking", "domtook", "domlost", "dombehind", "domahead" ->
+                BotCharacter.pick(bots.filter { it.side == domSide && it.lives > 0 }, random) { it.name } ?: return null
             // A run of kills: the one it has just been done to says so, or else anybody it is being done to.
             "run" -> involved?.takeIf { enemies(it.id, actor!!.id) }
                 ?: BotCharacter.pick(bots.filter { enemies(it.id, actor!!.id) }, random) { it.name } ?: return null
@@ -363,11 +441,30 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         var who: Fighter? = null
         var level = 0
         var fell = false
+        // Said to the speaker's own side only, and what another of them may say back to it.
+        var team: String? = null
+        var back: Followup? = null
         smallTalk = false
+        idleTopic = ""
+        fun teammate() = BotCharacter.pick(fighters.filter { it.bot && it.id != speaker.id && talks(it.id) && it.side == speaker.side && it.lives > 0 &&
+            now - (lastBot[it.id] ?: -100_000L) >= 12000 }, random) { it.name }
+        fun later() = now + random.nextLong(1800, 4201)
         val text = when (request.kind) {
             "chat" -> answer(speaker, say, actor!!, request.detail, now, enemies)
+            "react" -> deaths.lastOrNull { it.victim == actor!!.id && now - it.time < DEATH_MS }?.let { d -> say.react(actor!!, fighters.find { it.id == d.killer }) }
+            "idle" -> idleLine(speaker, say, fighters, now)?.let { (line, answer) -> back = answer; if (idleTopic == "team") team = speaker.side; line }
+            "domtaking" -> say.domTaking(domPoint).also {
+                team = speaker.side
+                if (random.nextDouble() < 0.4) teammate()?.let { m -> back = Followup(m.id, lines.speaker(m, fighters, personalityOf(m.id)).domOnIt(domPoint) ?: return@let, later(), team = team) }
+            }
+            "domtook" -> say.domTook(domPoint).also {
+                team = speaker.side
+                if (random.nextDouble() < 0.25) teammate()?.let { m -> back = Followup(m.id, lines.speaker(m, fighters, personalityOf(m.id)).agree("ours") ?: return@let, later(), team = team) }
+            }
+            "domlost" -> say.domLost(domPoint).also { team = speaker.side }
+            "dombehind", "domahead" -> say.domScore(request.kind == "dombehind").also { team = speaker.side }
             "death" -> deathLine(speaker, say, actor!!, fighters, now)?.also {
-                val death = deaths.lastOrNull { it.victim == actor.id && now - it.time < 8000 }
+                val death = deaths.lastOrNull { it.victim == actor.id && now - it.time < DEATH_MS }
                 if (speaker.id == actor.id) {
                     about = "death"; who = fighters.find { it.id == death?.killer }
                     fell = death?.killer == null && death?.ability == "Void"
@@ -390,7 +487,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                 say.hold(actor, request.count, request.detail.toIntOrNull() ?: 0, level, repeated(actor.id)?.first)
             } else null
             // (Not about somebody who has died since: "that is so unfair" from the bot that then got the kill is nonsense.)
-            "burst" -> if (enemies(speaker.id, actor!!.id) && actor.fighting && deaths.none { it.victim == actor.id && now - it.time < 8000 })
+            "burst" -> if (enemies(speaker.id, actor!!.id) && actor.fighting && deaths.none { it.victim == actor.id && now - it.time < DEATH_MS })
                 say.burst(actor, request.count).also { about = "burst"; who = actor } else null
             "trap" -> if (enemies(speaker.id, actor!!.id)) say.trapped(actor, request.count) else null
             "run" -> if (enemies(speaker.id, actor!!.id)) say.run(actor, request.count).also { about = "run"; who = actor } else null
@@ -442,7 +539,61 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         val reply = send(speaker, text, now, event?.let { Brief(it, kind) }) ?: return null
         owed?.let { grudges[speaker.id] = it to now + OWED_MS }
         about?.let { banter(speaker, it, who, level, fell, fighters, now, enemies) }
-        return reply
+        back?.takeIf { followups.size < MAX_CONVERSATION }?.let(followups::addLast)
+        return reply.copy(team = team)
+    }
+
+    /** What the quiet-moment line being made is about ([idleLine]), for what a model is told of it. */
+    private var idleTopic = ""
+
+    /**
+     * Something [speaker] says in passing ([idle]), and what one of the others says back to it, if
+     * anybody does. Which of the things there are to say depends on the match: nobody asks how many
+     * are left with five names on the sidebar, or who is ahead where everybody has one life.
+     */
+    private fun idleLine(speaker: Fighter, say: BotLines.Speaker, fighters: List<Fighter>, now: Long): Pair<String, Followup?>? {
+        val alive = fighters.filter { it.lives > 0 }
+        val leader = alive.maxByOrNull { it.lives }?.takeIf { top -> alive.count { it.lives == top.lives } == 1 }
+        // Somebody whose kit nobody else is playing, to ask after.
+        val stranger = alive.filter { f -> f.id != speaker.id && f.kit.isNotEmpty() && fighters.count { it.kit == f.kit } == 1 }.randomOrNull(random)
+        val topics = buildList {
+            add("kit"); add("map"); add("lobby")
+            if (stocks && alive.size >= 8) add("left")
+            if (stocks && chestMode == null && leader != null && alive.size >= 3) add("lead")
+            if (stranger != null && speaker.side == null) add("who")
+            if (chestMode != null && !looting(now)) { add("chests"); add("chests") }
+            // (Two teams and five points: what a team mostly has to say to itself.)
+            if (!stocks && speaker.side != null) { add("team"); add("team"); add("team") }
+        }
+        val topic = topics.random(random)
+        idleTopic = topic
+        val line = when (topic) {
+            "kit" -> say.idleKit()
+            "map" -> say.idleMap()
+            "left" -> say.idleLeft()
+            "lead" -> say.idleLead()
+            "who" -> say.idleWho(BotSlang.kit(stranger!!.kit))
+            "chests" -> say.idleChests(chestMode == "sw")
+            "team" -> say.idleTeam()
+            else -> say.idleLobby()
+        } ?: return null
+        // Who answers: whoever was asked after, for "who is the chicken"; otherwise anybody with a moment
+        // (one of its own team, for what was said to the team).
+        fun free(f: Fighter) = f.bot && f.id != speaker.id && talks(f.id) && now - (lastBot[f.id] ?: -100_000L) >= 12000
+        val other = when (topic) {
+            "who" -> stranger!!.takeIf(::free)
+            "team" -> BotCharacter.pick(fighters.filter { free(it) && it.side == speaker.side && it.lives > 0 }, random) { it.name }
+            else -> BotCharacter.pick(fighters.filter(::free), random) { it.name }
+        }
+        val chance = when (topic) { "who" -> 0.8; "left", "lead" -> 0.75; "chests", "team" -> 0.4; else -> 0.35 }
+        if (other == null || (reactions < 1.0 && random.nextDouble() >= chance)) return line to null
+        val voice = lines.speaker(other, fighters, personalityOf(other.id))
+        val answer = when (topic) {
+            "left" -> voice.idleAnswer(topic, BotSlang.rough(alive.size))
+            "lead" -> voice.idleAnswer(topic, BotSlang.nick(leader!!.name), other.id == leader.id)
+            else -> voice.idleAnswer(topic)
+        } ?: return line to null
+        return line to Followup(other.id, answer, now + random.nextLong(1800, 4201), team = if (topic == "team") speaker.side else null)
     }
 
     /**
@@ -476,21 +627,43 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                 val macro = if (p.id in macros) " ${p.name} types the same thing straight after every kill: it is clearly an automatic message (a macro), not typed by hand." else ""
                 "${p.name} typed \"${request.detail}\" in chat$to.$side$just${score(p)}$run$macro"
             }
+            "react" -> actor?.let { victim ->
+                val death = deaths.lastOrNull { it.victim == victim.id && now - it.time < DEATH_MS } ?: return null
+                val killer = fighters.find { it.id == death.killer }
+                val mine = when {
+                    speaker.side == null -> ""
+                    victim.side == speaker.side -> " ${victim.name} is on your team."
+                    killer?.side == speaker.side -> " ${killer?.name} is on your team."
+                    else -> ""
+                }
+                (if (killer == null) "${victim.name} just ${if (death.ability == "Void") "fell off the map" else "died to the map itself"}."
+                    else "${killer.name} just killed ${victim.name} with ${how(death.ability)}.") +
+                    "$mine You were not in that fight: you only saw it, and have a word or two to say about it."
+            }
+            "idle" -> when (idleTopic) {
+                "kit" -> "Nothing has just happened: it is a quiet moment and you say something in passing about the kit you are playing, ${speaker.kit.lowercase()}."
+                "map" -> "Nothing has just happened: it is a quiet moment and you say something in passing about the map."
+                "lobby" -> "Nothing has just happened: it is a quiet moment and you say something in passing about this match or the players in it."
+                // (A question the others answer, or a word to the team: as written.)
+                else -> null
+            }
             "death" -> actor?.let { victim ->
-                val death = deaths.lastOrNull { it.victim == victim.id && now - it.time < 8000 } ?: return null
+                val death = deaths.lastOrNull { it.victim == victim.id && now - it.time < DEATH_MS } ?: return null
                 val killer = fighters.find { it.id == death.killer }
                 when (speaker.id) {
                     victim.id -> {
-                        val left = if (speaker.lives <= 0) " That was your last life: you are out of the match." else " You have ${lives(speaker.lives)} left."
+                        val left = if (!stocks) " You will be back in a few seconds." else if (speaker.lives <= 0) " That was your last life: you are out of the match."
+                            else " You have ${lives(speaker.lives)} left."
+                        val lost = if (stocks) " and lost a life" else ""
                         when {
-                            killer == null && death.ability == "Void" -> "You just fell off the map and lost a life.$left"
-                            killer == null -> "You just died to the map itself, not to a player, and lost a life.$left"
+                            killer == null && death.ability == "Void" -> "You just fell off the map$lost.$left"
+                            killer == null -> "You just died to the map itself, not to a player$lost.$left"
                             else -> "${killer.name} just killed you with ${how(death.ability)}.$left${score(killer)}" +
                                 if (repeated(killer.id)?.first == death.ability) " ${killer.name} uses ${how(death.ability)} over and over." else ""
                         }
                     }
                     killer?.id -> "You just killed ${victim.name} with ${how(death.ability)}." +
-                        (if (victim.lives <= 0) " That was their last life: ${victim.name} is out of the match." else " ${victim.name} has ${lives(victim.lives)} left.") +
+                        (if (!stocks) "" else if (victim.lives <= 0) " That was their last life: ${victim.name} is out of the match." else " ${victim.name} has ${lives(victim.lives)} left.") +
                         score(victim)
                     else -> null
                 }
@@ -504,8 +677,9 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             "camp" -> actor?.let { a -> repeated(a.id)?.let { (ability, count) -> "${a.name} keeps using ${ability.lowercase()}: $count times in a row." } }
             "hold" -> actor?.let { a ->
                 val where = when (request.detail.toIntOrNull() ?: 0) { 1 -> "up high"; -1 -> "down below"; else -> "away from you" }
-                "${a.name} has stayed $where, where you cannot get a hit in, for about ${request.count} seconds." }
-            "burst" -> actor?.let { "${it.name} just hit you ${request.count} times in about a second and took a big part of your health." }
+                // (To the nearest ten seconds, or minute: a model handed "63 seconds" says "63s", and nobody was timing it.)
+                "${a.name} has stayed $where, where you cannot get a hit in, for ${BotSlang.aboutWords(request.count)}." }
+            "burst" -> actor?.let { "${it.name} just hit you ${BotSlang.rough(request.count)} times in about a second and took a big part of your health." }
             "trap" -> actor?.let { "You have now died ${request.count} ${if (request.count == 1) "time" else "times"} going at ${it.name}, who stays in one spot." }
             "retreat" -> "You are nearly dead and backing off to heal." + (fighters.find { it.id == request.other && it.fighting }?.let { " ${it.name} is chasing you." } ?: "")
             "start" -> "The match is starting." + (fighters.firstOrNull { !it.bot && recall(speaker.name, it.id) != null }?.let { human ->
@@ -516,7 +690,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                     (if (a.theirStreak >= 2) " ${human.name} has won ${a.theirStreak} matches in a row with you in them." else "") +
                     (if (a.mouthed) " ${human.name} talked trash at you then." else "")
             } ?: "")
-            "status" -> fighters.filter { it.fighting }.maxByOrNull { it.lives }?.let { "${it.name} is ahead with ${lives(it.lives)}." }
+            "status" -> if (!stocks) null else fighters.filter { it.fighting }.maxByOrNull { it.lives }?.let { "${it.name} is ahead with ${lives(it.lives)}." }
             "loot" -> if (request.detail.isEmpty()) "You just opened a chest and there was nothing in it for you." else "You just opened a chest and found ${request.detail.lowercase()} in it."
             "supply" -> "A supply drop with a smash crystal in it is coming down in the middle of the map: whoever gets to it first has it."
             "border" -> "The border of the map has started closing in: everybody has to move towards the middle now."
@@ -807,6 +981,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
         val level = callouts[id] ?: 0
         callouts[id] = level + 1
         quietUntil[id] = now + 30_000 + minOf(level, 4) * 12_000L + random.nextLong(0, 10_001)
+        if (chestMode != null) holdQuiet = now + CHEST_HOLD_GAP_MS + random.nextLong(0, 20_001)
         return level
     }
 
@@ -890,27 +1065,34 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     private fun send(speaker: Fighter, raw: String, now: Long, brief: Brief? = null): Reply? {
         val parts = raw.split(" / ").map(BotSlang::style).filter { it.isNotEmpty() }
         val text = parts.firstOrNull() ?: return null
-        val worded = brief?.takeIf { worded(it.kind) }
+        // A word or two of the bot's own ("ez", "rip", "wtf how") is said as it is: a model given it
+        // to reword makes a sentence of it, and a lobby's chat is mostly not sentences. (More than
+        // one line in four that players type is a single word; of the bots', one in fourteen was.)
+        // (So is a line that begins with one and goes on in a second message: "wtf", then "how".)
+        val worded = brief?.takeIf { worded(it.kind) && !(it.kind == Brief.Kind.REMARK && text.count { c -> c == ' ' } < SHORT_WORDS - 1) }
         // The same words twice running reads as a script. (A model that words the line will not say them twice.)
         if (worded == null && text in recentLines.takeLast(2)) return null
         // The rest of this bot's own line comes before anybody else's answer to it. (A model writes
         // one message: the second half of a scripted line would not follow from it.)
-        if (parts.size > 1 && worded == null) followups.addFirst(Followup(speaker.id, parts.drop(1).joinToString(" / "), now + random.nextLong(900, 2201)))
+        val more = parts.size > 1 && worded == null
+        if (more) followups.addFirst(Followup(speaker.id, parts.drop(1).joinToString(" / "), now + random.nextLong(900, 2201)))
         says(speaker.id, now)
         recentLines.addLast(text); while (recentLines.size > 12) recentLines.removeFirst()
-        return Reply(speaker.id, text, brief = worded)
+        return Reply(speaker.id, text, brief = worded, more = more)
     }
     private fun repeated(id: UUID): Pair<String, Int>? = casts.filter { it.player == id }
         .groupingBy { it.ability }.eachCount().maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.let { it.key to it.value }
 
     private fun deathLine(bot: Fighter, say: BotLines.Speaker, victim: Fighter, fighters: List<Fighter>, now: Long): String? {
-        val death = deaths.lastOrNull { it.victim == victim.id && now - it.time < 8000 } ?: return null
+        val death = deaths.lastOrNull { it.victim == victim.id && now - it.time < DEATH_MS } ?: return null
         val killer = fighters.find { it.id == death.killer }
         if (bot.id == victim.id) {
             if (killer != null) topics[killer.id] = Topic(bot.id, "death:${death.ability}", now)
             return say.diedTo(killer, death.ability, killer != null && repeated(killer.id)?.first == death.ability)
         }
         if (bot.id == killer?.id) {
+            // (Said a while after, now: not by somebody who has been killed since. Nobody types "ez" from the respawn screen.)
+            if (deaths.any { it.victim == bot.id && it.time > death.time }) return null
             topics[victim.id] = Topic(bot.id, "kill:${death.ability}", now)
             // Somebody who ran their mouth at it last time, or kept killing it: this kill is the answer, once.
             if (!victim.bot && bot.id !in settled) recall(bot.name, victim.id)?.takeIf { it.mouthed || it.farmedMe }?.let { a ->
@@ -931,7 +1113,8 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             ?.takeIf { now - it.time <= 20000 }
         // Questions with a factual answer first, then accusations, then small talk.
         if (has("\\b(what|which|wat) kit\\b")) return say.kit()
-        if (has("\\b(how many lives|your lives|ur lives|my lives|score)\\b")) return say.lives(player)
+        // (Where there are lives to count: in Domination there are none, and the script has no answer.)
+        if (has("\\b(how many lives|your lives|ur lives|my lives|score)\\b")) return if (stocks) say.lives(player) else null
         // In a Team-Ups match the bots may really have a pact on this player: "stop teaming" and
         // "sorry" then get the truth for an answer.
         val pact = teamUps?.pact?.takeIf { it.target == player.id }
@@ -981,6 +1164,8 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
             }
             if (death?.victim == player.id) return say.youDied(death.ability)
             return when {
+                // (No lives to hold against each other in Domination: "were both on 4" was said there, of nothing.)
+                !stocks -> if (enemies(bot.id, player.id)) say.comeback(player, "beef") else null
                 player.lives <= 0 -> say.youAreOut()
                 bot.lives <= 0 -> say.iAmOut(player)
                 player.lives > bot.lives -> say.behind(player)
@@ -1010,6 +1195,7 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
                 previous.subject == "target" -> say.aboutTargeting()
                 previous.subject == "fight" -> say.aboutFighting()
                 previous.subject == "fun" -> say.aboutFun()
+                !stocks -> null
                 else -> say.aboutScore(player)
             }
         }
@@ -1019,6 +1205,27 @@ class BotDialogue(private val random: Random = Random.Default, memory: LineMemor
     companion object {
         /** How long a bot keeps going after the fighter it said it would. */
         const val GRUDGE_MS = 30_000L
+        /** Of the deaths anybody has a word for, the share that word comes from somebody who was not in the fight. */
+        const val ONLOOKERS = 0.35
+        /** How long after a death somebody may still have their say about it. */
+        const val DEATH_MS = 22_000L
+        /** What may be said a good while after it happened: see [offer]. */
+        private val LATE = setOf("death", "react", "run")
+        /** Between one thing said in passing and the next, this long at the least and twice it at the most ([idle]). */
+        const val IDLE_GAP_MS = 40_000L
+        /** No two call-outs about the points of Domination nearer each other than this, whichever team's ([domEvent]). */
+        const val DOM_GAP_MS = 14_000L
+        /** Skywars and Survival Games: no two call-outs for hiding or spamming nearer each other than this, whoever they are at. */
+        const val CHEST_HOLD_GAP_MS = 50_000L
+        /** A remark of fewer words than this is said as the script has it, model or no model ([send]). */
+        const val SHORT_WORDS = 3
+        /**
+         * Does [text] call somebody a cheater, or say they have been reported? For a line a model
+         * wrote where the script's did no such thing: a model asked to word "wtf" is not to make
+         * "nah thats hacks" of it ([BotLines.ACCUSE]).
+         */
+        fun accuses(text: String) = ACCUSING.containsMatchIn(text.lowercase())
+        private val ACCUSING = Regex("\\b(hack|hacks|hacker|hacking|hax|cheat|cheats|cheater|cheating|aimbot|kill ?aura|nice client|report|reported|reporting|sus)\\b")
         /** No two lines about what was in a chest nearer each other than this, whoever says them. */
         const val LOOT_GAP_MS = 20_000L
         /** How long a bot that said at the start it was coming for somebody keeps at it. */

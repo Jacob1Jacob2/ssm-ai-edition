@@ -3,6 +3,7 @@ package dev.betrix.superSmashMobsBrawl.minigames
 import dev.betrix.superSmashMobsBrawl.Manageable
 import dev.betrix.superSmashMobsBrawl.bots.BotManager
 import dev.betrix.superSmashMobsBrawl.models.SpawnPoint
+import dev.betrix.superSmashMobsBrawl.services.BotConversationService
 import dev.betrix.superSmashMobsBrawl.services.KitService
 import dev.betrix.superSmashMobsBrawl.services.OtherMode
 import gg.flyte.twilight.event.event
@@ -316,6 +317,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
                     val holder = beacon.rule.owner
                     val told = if (oldChat || allCaptures) fighters() else fighters().filter { holder != null && game.sideOf(it) == holder }
                     told.forEach { it.sendMessage(line) }
+                    // And one of the team that holds it may call it out to the others ("theyre on mill").
+                    if (holder != null) BotConversationService.domEvent(game, "taking", beacon.name, holder.name)
                     beacon.said += taking; beacon.sinceSaid = 0
                     if (BotManager.debug) plugin.logger.info("[dom] ${beacon.name} is being captured by ${taking.label}, told ${told.size}")
                 }
@@ -332,8 +335,10 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
                     dev.betrix.superSmashMobsBrawl.utils.ClassicEffects.fireworkBurst(beacon.centre.clone().add(0.0, 2.5, 0.0),
                         if (owner == TeamSide.RED) org.bukkit.Color.RED else org.bukkit.Color.BLUE)
                     if (BotManager.debug) plugin.logger.info("[dom] ${owner.label} captured ${beacon.name}")
+                    BotConversationService.domEvent(game, "took", beacon.name, owner.name)
                 } else if (lost != null) {
                     fighters().forEach { it.playSound(it.location, Sound.BLOCK_BEACON_DEACTIVATE, 0.8f, 1f) }
+                    BotConversationService.domEvent(game, "lost", beacon.name, lost.name)
                     if (BotManager.debug) plugin.logger.info("[dom] ${lost.label} lost ${beacon.name}")
                 }
             }
@@ -346,8 +351,13 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             val after = (before - DominationRules.drain(held, seconds)).coerceAtLeast(0.0)
             health[side.other] = after
             if (after <= 0.0) outOfHealth(side.other)
-            else for (mark in listOf(0.5, 0.25, 0.1)) if (before > DominationRules.TEAM_HEALTH * mark && after <= DominationRules.TEAM_HEALTH * mark)
+            else for (mark in listOf(0.5, 0.25, 0.1)) if (before > DominationRules.TEAM_HEALTH * mark && after <= DominationRules.TEAM_HEALTH * mark) {
                 say(Component.text(side.other.label, side.other.color).append(Component.text(" has ${DominationRules.healthText(after)} health left!", NamedTextColor.WHITE)))
+                // One of the team that is behind may have a word about it, or one of the team that is ahead: whichever of the two it really is.
+                val ahead = health.getValue(side) > after
+                if (kotlin.random.Random.nextBoolean()) BotConversationService.domEvent(game, if (ahead) "behind" else "ahead", "", side.other.name)
+                else BotConversationService.domEvent(game, if (ahead) "ahead" else "behind", "", side.name)
+            }
         }
         if (ticks % 20 == 0L) keepInside(standing)
         if (ticks % 40 == 0L) planBots(standing)

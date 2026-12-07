@@ -37,12 +37,84 @@ object BotSlang {
     private val notNames = setOf("its", "the", "not", "just", "iam", "you", "mrs", "sir", "xxx",
         "idiot", "stupid", "dumb", "noob", "trash", "loser", "ugly", "fat", "hate", "kill", "die", "dead", "bad")
 
-    /** What people actually call someone: "JezusLuver44" is "jezus", "Jacob1Jacob2" is "jacob". */
+    /**
+     * Words a long name made of one run of letters is likely to begin or end with: "Butterbloom" is
+     * "butter", "newavatar" is "avatar". (Nobody types "worstraveeever" out to tell somebody they are
+     * hiding. In the user's games of late 2026 the bots typed a name of nine letters or more, or one
+     * with digits or underscores in it, in full in one line in nine; players shorten it or leave it out.)
+     */
+    private val nameWords = listOf("storm", "blaze", "butter", "bloom", "quack", "duck", "ghost", "dark", "shadow", "fire", "frost", "blue",
+        "moon", "star", "wolf", "bear", "king", "lord", "queen", "ninja", "epic", "mega", "super", "ultra", "toxic", "cringe", "running", "fridge",
+        "expired", "worst", "best", "olive", "gardens", "garden", "thirty", "rats", "poultry", "agony", "dragons", "dragon", "fluffy", "avatar", "master",
+        "sunset", "virtual", "slender", "slayer", "cupcake", "toasted", "pizza", "pickle", "hazard", "smarty", "teddy", "trunks", "laser", "crafted",
+        "falcon", "dino", "burger", "truck", "gentle", "eternal", "horror", "hush", "great", "jimmy", "madame", "russian", "city", "meme", "coin",
+        "boost", "might", "toggle", "myth", "hunt", "onyx", "moose", "phobia", "rave", "lyzard", "lizard", "gamer", "craft", "night", "light",
+        "blood", "soul", "void", "ender", "creeper", "zombie", "skeleton", "spider", "chicken", "golem", "snow", "magma", "slime", "witch", "swag",
+        "dank", "lucky", "happy", "angry", "crazy", "silent", "sneaky", "speedy", "tiny", "giant", "baby", "captain", "doctor", "mister", "little",
+        "mlg", "sail", "sweet", "sour", "salty", "spicy", "frozen", "golden", "silver", "iron", "diamond", "pixel", "turbo", "hyper", "nova")
+        .sortedByDescending { it.length }
+    private val nameEndings = listOf("guy", "man", "boy", "girl", "kid", "dude", "plays", "playz", "gaming", "pvp", "xd", "lol", "yt", "tv", "mc")
+
+    /** A run of letters too long to type out, cut down to what somebody would call them. */
+    private fun cut(word: String): String {
+        if (word.length <= LONG_NAME) return word
+        nameEndings.firstOrNull { word.endsWith(it) && word.length - it.length >= 4 }?.let { return cut(word.dropLast(it.length)) }
+        nameWords.firstOrNull { word.startsWith(it) && word.length - it.length >= 2 }?.let { return it }
+        nameWords.firstOrNull { it.length >= 4 && word.endsWith(it) && word.length - it.length >= 3 }?.let { return it }
+        return word.take(4)
+    }
+    /** A name of more letters than this is not typed out. */
+    private const val LONG_NAME = 8
+
+    /**
+     * What people actually call someone: "JezusLuver44" is "jezus", "Jacob1Jacob2" is "jacob",
+     * "Q____Q" is "q", "worstraveeever" is "worst".
+     */
     fun nick(name: String): String {
         val parts = chunk.findAll(name).map { it.value.lowercase() }.toList()
         val short = parts.firstOrNull { it.length >= 3 && it !in notNames }
-        return if (short == null || parts.size < 2 && short.length == name.length) name.lowercase() else short
+            // (No piece of three letters in it: "Q____Q" is "q". A name that is one short run of letters is itself.)
+            ?: return parts.firstOrNull()?.takeIf { parts.size >= 2 && it !in notNames } ?: name.lowercase()
+        return cut(short)
     }
+
+    /** Is [name] one that gets shortened whenever it is typed: long, or with digits or underscores in it? */
+    fun awkward(name: String) = name.length > LONG_NAME || name.any { !it.isLetter() }
+
+    /**
+     * [text] with every awkward name of [names] in it put the way people type it ([nick]), whoever
+     * wrote the line, script or model. A short form two of them would share is left alone.
+     */
+    fun shorten(text: String, names: Collection<String>): String {
+        var out = text
+        val nicks = names.associateWith(::nick)
+        for ((name, short) in nicks) {
+            val full = name.lowercase()
+            if (!awkward(name) || short == full || nicks.values.count { it == short } != 1) continue
+            out = Regex("(?<![a-z0-9_])${Regex.escape(full)}(?![a-z0-9_])").replace(out, Regex.escapeReplacement(short))
+        }
+        return out
+    }
+
+    /** A length of time the way somebody says it who was not holding a stopwatch: "like 30s", "a min", "like 2 min". */
+    fun about(seconds: Int): String = when {
+        seconds < 50 -> "like ${((seconds + 5) / 10 * 10).coerceAtLeast(10)}s"
+        seconds < 90 -> "a min"
+        else -> "like ${(seconds + 30) / 60} min"
+    }
+    /** The same in plain words, for what a model is told ([BotDialogue.Brief]): it says a number only if it was given it. */
+    fun aboutWords(seconds: Int): String = when {
+        seconds < 50 -> "about ${((seconds + 5) / 10 * 10).coerceAtLeast(10)} seconds"
+        seconds < 90 -> "about a minute"
+        else -> "about ${(seconds + 30) / 60} minutes"
+    }
+    /** A count somebody made in their head: up to three is said as it is, more than that is "like 5". */
+    fun some(count: Int): String = if (count <= 3) "$count" else "like ${rough(count)}"
+    /** How many are still in it, as somebody says it who has not counted the sidebar: 9 is 9, 21 is 20. */
+    fun rough(count: Int): String = if (count <= 12) "$count" else "${(count + 2) / 5 * 5}"
+
+    /** What a point of Domination is called in chat: "Town Square" is "square", "Beacon A" is "a". */
+    fun point(name: String): String = name.lowercase().trim().substringAfterLast(' ')
 
     private val kitWords = mapOf("magma cube" to "magma", "wither skeleton" to "wither", "iron golem" to "golem",
         "polar bear" to "bear", "skeletal horse" to "horse")
@@ -98,6 +170,8 @@ private val UNFAIR = Regex("unfair|not fair|that fair")
 private val BRAG = Regex("\\be+z+\\b|ggez|\\bfree\\b|get good|skill issue|\\bdiff\\b|too strong for u")
 /** Wordings about a whole lobby being after this bot: not with one opponent. */
 private val CROWD = Regex("everyone (goes for|targets|targeted|fought|camp)|everyone on me|fighting 2 ppl|targeted first")
+/** Wordings about lives: not where the match is not played for any ([BotLines.stocks]). */
+private val LIVES = Regex("\\b(lives|life)\\b")
 /** Wordings that send somebody off to fight another fighter: not in a match of two. */
 private val OTHERS = Regex("someone else|nobody else")
 
@@ -107,8 +181,24 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
      * ([BotDialogue.looting]): no wording that calls anybody a camper or tells them to come out.
      */
     var looting = false
+    /**
+     * The match is played for lives, which is every mode but Domination: there everybody comes
+     * back after dying, and "we both have 4 lives" or "still has 4 tho" is about nothing (said in
+     * the user's Domination match of 2026-12-06 all the same).
+     */
+    var stocks = true
+
+    /** How often a line that calls somebody a cheater is among those to pick from, where there are any: now and then, not every combo. */
+    private fun accusing() = random.nextDouble() < ACCUSE
 
     companion object {
+        /**
+         * The share of combos, runs of kills and the like at which calling it cheating is on the
+         * table at all. A third of what the bots typed in the user's games blamed somebody or
+         * called somebody out, and "is hacking", "reported", "that is so unfair" were most of the
+         * first half; players mostly laugh, or type one word.
+         */
+        const val ACCUSE = 0.2
         /** Wordings about camping, hiding and not coming to fight. */
         val CAMPING = Regex("camp|\\bhid(e|es|ing)\\b|come out|come fight|come down|fight me|actually fight|scared|coward|stop running|run(ning)? away")
     }
@@ -153,7 +243,8 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
          * not call anything unfair, the side with twice as many does not call a kill easy, and
          * with one opponent there is no "everyone" who is after this bot.
          */
-        private fun fits(line: String) = !(looting && CAMPING.containsMatchIn(line)) && !(stacked && UNFAIR.containsMatchIn(line)) && !(ganging && BRAG.containsMatchIn(line)) &&
+        private fun fits(line: String) = !(looting && CAMPING.containsMatchIn(line)) && !(!stocks && LIVES.containsMatchIn(line)) &&
+            !(stacked && UNFAIR.containsMatchIn(line)) && !(ganging && BRAG.containsMatchIn(line)) &&
             !(foes <= 1 && CROWD.containsMatchIn(line)) && !(fighters.size <= 2 && OTHERS.containsMatchIn(line))
         /** (Every line of this bot goes through here, [say] included.) */
         private fun pick(pool: String, options: List<String>, personality: BotPersonality) =
@@ -179,6 +270,8 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
                 // (In the lobby nobody has a kit yet.)
                 roll < voice.kitNames && kit.isNotEmpty() && kit !in moveInLine && fighters.count { BotSlang.kit(it.kit) == kit } == 1 -> kit
                 roll < voice.kitNames + voice.nicknames && fighters.count { BotSlang.nick(it.name) == nick } == 1 -> nick
+                // (A name nobody types out is cut short whoever is typing: "Q____Q" is "q", not "q____q".)
+                BotSlang.awkward(f.name) && fighters.count { BotSlang.nick(it.name) == nick } == 1 -> nick
                 else -> f.name.lowercase()
             }
         }
@@ -271,21 +364,24 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         fun killed(victim: BotDialogue.Fighter, ability: String): String? {
             val a = move(ability); val v = ref(victim); val left = victim.lives
             val out = victim.lives <= 0
-            val withMove = if (named(ability)) listOf("$a too strong for u $v?", "$bro walked right into $a", "$a diff") else emptyList()
+            val withMove = if (named(ability)) listOf("$bro walked right into $a", "$a diff") else emptyList()
             return if (out) say("kill.out",
-                listOf("ez", "ez $v", "$v is out $lol", "bye $v", "sit down $v", "gg $v ur done", "gg ez $v", "that was free", "ez / next"),
-                listOf("gg $v", "gf $v", "wp $v", "gg that was close", "gf"),
-                listOf("finally", "about time $v", "took way too long", "ok finally one goes my way", "finally $v is out", "thank god"))
+                listOf("ez", "ez $v", "$v is out $lol", "bye $v", "sit down $v", "gg $v ur done", "gg ez $v", "that was free", "ez / next", "bye", "cya $v"),
+                listOf("gg $v", "gf $v", "wp $v", "gg that was close", "gf", "gg"),
+                listOf("finally", "about time $v", "took way too long", "ok finally one goes my way", "finally $v is out", "thank god", "yes"))
+            // (Mostly a word or two, and as often a laugh as a boast: what somebody types with a fight still going on.)
             else say("kill",
-                listOf("ez", "ez $v", "ezz", "get rekt", "$v down to $left $lol", "get good $v", "skill issue", "thats $left left $v",
-                    "u good $v? $lol", "free", "sit $v", "too ez", "$v $left lives left keep talking", "ez / skill issue") + withMove +
+                listOf("ez", "ez $v", "ezz", "sit", "sit $v", "bye $v", "$lol", "$v $lol", "next", "gotcha", "got u", "too ez", "free",
+                    "u good $v? $lol", "there it is", "see ya $v", "skill issue", "ez / next") +
+                    (if (stocks) listOf("$v down to $left $lol", "thats $left left $v") else emptyList()) + withMove +
                     (if (ganging) listOf("$odds $lol", "$v had no chance $lol", "nowhere to run $v") else emptyList()) +
                     (if (outnumbered) listOf("$odds and u still die $lol", "$odds btw $v") else emptyList()),
-                listOf("gf", "nice fight $v", "got u $lol", "gf $v", "close one", "wp") +
+                listOf("gf", "gf $v", "nice fight $v", "got u $lol", "close one", "wp", "gotcha $lol", "that was close", "nice try $v", "sorry $v $lol") +
                     (if (named(ability)) listOf("that $a finally hit $lol") else emptyList()) +
                     (if (ganging) listOf("sorry $v $odds is rough", "$odds isnt fun for u $v sorry $lol") else emptyList()),
-                listOf("finally", "about time", "finally a hit registers", "see when the game actually works", "took like 5 tries",
-                    "ok finally", "one thing goes right for once", "$v still has $left tho ugh") +
+                listOf("finally", "about time", "ok finally", "one thing goes right for once", "finally got one", "took me long enough", "lets go",
+                    "yes", "ok i can play", "thank god", "took like 5 tries") +
+                    (if (stocks) listOf("$v still has $left tho ugh") else emptyList()) +
                     (if (named(ability)) listOf("finally $a hits something", "$a actually worked for once") else emptyList()) +
                     (if (outnumbered) listOf("finally and its $odds") else emptyList()))
         }
@@ -293,17 +389,20 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         fun diedTo(killer: BotDialogue.Fighter?, ability: String, killerSpams: Boolean): String? {
             val a = move(ability)
             if (killer == null) return if (ability == "Void") say("death.void",
-                listOf("wtf", "i fell $lol", "bruh i slipped", "nah the void", "my double jump didnt work", "lag", "$bro i missed the jump"),
-                listOf("oops", "whoops fell off", "lol i fell", "missed that jump"),
-                listOf("are u kidding me", "i pressed jump", "my jump didnt go off again", "this map is so bad", "this game hates me",
-                    "nah im so done", "ofc i fall", "why is the edge right there", "i hate this map"))
+                listOf("wtf", "i fell $lol", "bruh i slipped", "nah the void", "my double jump didnt work", "$bro i missed the jump", "$lol", "oops", "nooo"),
+                listOf("oops", "whoops fell off", "lol i fell", "missed that jump", "whoops", "i fell $lol"),
+                listOf("are u kidding me", "i pressed jump", "ofc i fall", "why is the edge right there", "i hate this map", "nooo", "ugh", "not again",
+                    "i choked", "im so bad at jumping", "nah im so done"))
             else (if (ability == "the environment") "the map" else a).let { what ->
                 say("death.map", listOf("wtf was that", "died to $what $lol", "bruh", "nah $what got me"), listOf("oops", "rip", "lol $what got me"),
                     listOf("ofc", "are u kidding", "why does $what even exist", "this map is so bad", "i cant even walk around without dying"))
             }
             val k = ref(killer)
-            val withMove = if (named(ability)) listOf("$a is so bs", "nah that $a is broken", "ofc $a", "one $a and hes cocky", "how did that $a hit") else emptyList()
+            val withMove = if (named(ability)) listOf("ofc $a", "that $a tho", "$a again $lol") else emptyList()
             val spam = if (killerSpams && named(ability)) listOf("$k only knows one button $lol", "all $k does is $a") else emptyList()
+            // An excuse now and then, not at every death: most of the time it is a grunt, and now and then the other one was just better.
+            val excuses = if (!accusing()) emptyList() else listOf("how did that hit", "$k got lucky", "ok that was bs", "im lagging", "that hitbox $lol") +
+                if (named(ability)) listOf("$a is so bs", "how did that $a hit") else emptyList()
             // Dying to the smaller side, or to the bigger one: the numbers are part of what it says.
             val numbers = when {
                 stacked -> Triple(listOf("$mates of us and i die $lol", "how is $k still alive", "$odds and $k gets me ok"),
@@ -314,16 +413,17 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
                 else -> Triple(emptyList(), emptyList(), emptyList())
             }
             return say("death",
-                listOf("wtf", "bs", "how did that hit", "ok $k", "$bro what", "lucky", "$k got lucky", "ok that was bs", "im lagging",
-                    "that hitbox $lol", "whatever", "bruh", "??", "wtf / how") + withMove + spam + numbers.first,
-                listOf("gf", "ok that was clean", "u got me $lol", "nice one", "wp $k", "oof") +
+                listOf("wtf", "bruh", "??", "ok $k", "$bro what", "whatever", "nah", "k", "ok", "$lol ok", "ur next $k", "ill be back $k",
+                    "ok that one was good", "fine", "wait what", "bs", "lucky", "wtf / how", "i choked", "ok i threw", "i walked into that $lol") +
+                    withMove + spam + excuses + numbers.first,
+                listOf("gf", "ok that was clean", "u got me $lol", "nice one", "wp $k", "oof", "nice", "that was good", "ok ok", "rip me $lol", "close one",
+                    "i choked $lol", "my bad", "i walked into that") +
                     (if (named(ability)) listOf("nice $a $k") else emptyList()) + numbers.second,
-                listOf("are u kidding", "every time", "im so done", "this is so unfair", "why is it always me", "i cant do anything",
-                    "i was one hit off", "nothing i do works", "i had u $k", "my $myKit does nothing", "this kit is so bad", "ofc i die",
-                    "i cant even play", "omg", "why do i even try", "are u kidding / i was one hit off", "im so done / every single time") +
-                    (if (named(ability)) listOf("$a again really", "im so sick of $a", "$a needs a nerf", "how do u even dodge $a",
-                        "i cant do anything about $a") else emptyList()) +
-                    (if (killerSpams && named(ability)) listOf("$k just spams $a its not fair", "all i ever see is $a") else emptyList()) +
+                listOf("ugh", "nooo", "omg", "bruh", "why", "rip", "ofc", "i choked", "i panicked", "ok that was my fault", "im so bad", "i threw",
+                    "i had u $k", "i was one hit off", "every time", "im so done", "are u kidding", "why is it always me", "my $myKit does nothing",
+                    "this kit is so bad", "nothing i do works", "are u kidding / i was one hit off") +
+                    (if (named(ability)) listOf("$a again really", "im so sick of $a", "how do u even dodge $a") else emptyList()) +
+                    (if (killerSpams && named(ability)) listOf("$k just spams $a", "all i ever see is $a") else emptyList()) +
                     numbers.third)
         }
 
@@ -338,11 +438,13 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
 
         fun spam(spammer: BotDialogue.Fighter, ability: String, count: Int): String? {
             val a = move(ability); val n = ref(spammer)
+            // (Nobody counts them: "like 6", unless it is two or three.)
+            val many = BotSlang.some(count)
             return say("spam",
-                listOf("$n stop spamming $a", "$count ${a}s in a row $lol", "$n only has one button", "its just $a over and over", "all $n does is $a",
+                listOf("$n stop spamming $a", "$many ${a}s in a row $lol", "$n only has one button", "its just $a over and over", "all $n does is $a",
                     "$bro learn another move", "spam $a more $n", "$a $a $a", "wow $n big skill", "sit and spam $a", "press something else $n"),
                 listOf("thats a lot of $a $n $lol", "$n loves that $a", "ok $n i see the $a plan", "$a again $lol"),
-                listOf("$n pls stop with the $a", "i cant move without getting hit by $a", "$count ${a}s how is that fair", "$a is so annoying",
+                listOf("$n pls stop with the $a", "i cant move without getting hit by $a", "$many ${a}s in a row come on", "$a is so annoying",
                     "im so tired of $a", "can u use anything else $n", "i cant even get close bc of $a", "$a every 2 seconds im done"))
         }
 
@@ -369,17 +471,18 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
                     listOf("$n $come lets fight", "come fight $n", "where u hiding $n $lol"),
                     listOf("$n pls just fight", "i cant reach $n", "how am i supposed to get $where", "why does $n get to hide",
                         "$n $come pls", "i cant hit anything $where"))
-                1 -> say("hold.1",
-                    listOf("$n has been $where for ${seconds}s", "$n is camping", "hes just camping", "$bro is camping $where $lol",
+                // (How long, the way somebody says it who was not timing it: "a min", not "63s".)
+                1 -> BotSlang.about(seconds).let { time -> say("hold.1",
+                    listOf("$n has been $where for $time", "$n is camping", "$n is just camping", "$bro is camping $where $lol",
                         "aint no way ur having fun $n", "actually play the game $n", "$n playing hide n seek", "imagine camping $lol",
-                        "this $kit just camps", "$n scared?", "whats the point $n", "${seconds}s in the same spot $lol", "$n just sits $where"),
+                        "this $kit just camps", "$n scared?", "whats the point $n", "$time in the same spot $lol", "$n just sits $where"),
                     listOf("nice spot $n", "ok i cant reach u $where $lol", "$n found a good spot", "how do i get $where"),
-                    listOf("ive been trying to hit $n for ${seconds}s", "this is so annoying", "why does everyone camp against me",
-                        "i cant get $where its not fair", "${seconds}s and i cant touch $n", "this isnt even fun anymore", "my $myKit cant reach $where"))
+                    listOf("ive been trying to hit $n for $time", "this is so annoying", "why does everyone camp against me",
+                        "i cant get $where", "$time and i cant touch $n", "this isnt even fun anymore", "my $myKit cant reach $where")) }
                 else -> say("hold.2",
-                    listOf("ok im not chasing u $n", "whatever have fun camping", "so boring", "$n still $where $lol", "hes not gonna come out",
-                        "im just gonna wait", "camp harder $n", "wake me up when $n moves", "reported for stalling $lol", "still camping", "yawn",
-                        "$bro u have ${camper.lives} lives and ur hiding"),
+                    listOf("ok im not chasing u $n", "whatever have fun camping", "so boring", "$n still $where $lol", "$n is not gonna come out",
+                        "im just gonna wait", "camp harder $n", "wake me up when $n moves", "still camping", "yawn") +
+                        (if (stocks) listOf("$bro u have ${camper.lives} lives and ur hiding") else emptyList()),
                     listOf("ill wait here then", "ur safe $where i guess $lol", "ok u win that spot", "coming for u eventually $n"),
                     listOf("im so bored", "i give up", "whats even the point", "ok i quit chasing $n", "this game is so boring like this",
                         "$n still $where im done", "i hate this"))
@@ -388,14 +491,40 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
 
         fun burst(attacker: BotDialogue.Fighter, hits: Int): String? {
             val n = ref(attacker)
+            val many = BotSlang.some(hits)
+            // Calling it cheating is for once in a while: the rest of the time a combo is a "wtf" or an "ow".
+            val accuse = if (!accusing()) emptyList() else listOf("hacks", "$n is hacking", "nah thats hacks", "reported", "sus", "nice client $n",
+                "kill aura $lol", "?? / reported")
             return say("burst",
-                listOf("wtf", "wtf $n", "$hits hits in a sec??", "hacks", "$n is hacking", "nah thats hacks", "reach", "$bro has reach", "reported",
-                    "$n reported", "how is $n not banned", "turn it off $n", "aint no way thats legit", "recording this", "ok hacker",
-                    "kill aura $lol", "nobody hits that fast", "sus", "$n lagging or hacking??", "nice client $n", "wtf / $n is hacking", "?? / reported"),
-                listOf("nice combo $n", "wow $n", "that combo tho", "ok that was clean", "$n is cracked", "sheesh", "how did u do that $lol", "teach me that $n"),
-                listOf("how do i even fight that", "i couldnt even move", "$hits hits and i cant do anything", "that is so unfair",
-                    "i got no time to react", "i was stuck", "why cant i ever do that", "my screen froze", "i cant even hit back",
-                    "omg $n", "what am i supposed to do there", "i couldnt move / $hits hits in a sec"))
+                listOf("wtf", "wtf $n", "$many hits in a sec??", "ok $n chill", "bruh", "how", "??", "$n is sweating $lol", "ok that hurt", "ow",
+                    "what was that $n", "ok ok $n", "wtf / how") + accuse,
+                listOf("nice combo $n", "wow $n", "that combo tho", "ok that was clean", "$n is cracked", "sheesh", "how did u do that $lol", "teach me that $n",
+                    "ow $lol", "wow"),
+                listOf("how do i even fight that", "i couldnt even move", "$many hits and im dead", "i got no time to react", "i was stuck",
+                    "why cant i ever do that", "omg $n", "what am i supposed to do there", "ow", "ok ow", "that hurt", "$n chill", "wow ok",
+                    "i was stuck / $many hits in a sec"))
+        }
+
+        /**
+         * Somebody who was not in it saw [victim] die ([killer]: to whom, when it was to anybody). A
+         * word, or two: what most of a lobby's chat is, and what the bots hardly ever typed (one
+         * line in fourteen of theirs was a single word, of players' more than one in four).
+         */
+        fun react(victim: BotDialogue.Fighter, killer: BotDialogue.Fighter?): String? {
+            val v = ref(victim)
+            // Somebody of its own side went down, or got the kill: it is for them.
+            if (mate(victim)) return say("react.mate", listOf("rip", "unlucky", "oof", "nooo", "rip $v", "f"), listOf("rip", "unlucky", "oof", "unlucky $v", "f", "nooo"),
+                listOf("rip", "nooo", "oof", "great", "ofc", "f"))
+            if (killer != null && mate(killer)) return ref(killer).let { k ->
+                say("react.ours", listOf("nice", "clean", "lets go", "nice $k", "ez", "sit"), listOf("nice", "nice one", "clean", "nice $k", "gj", "lets go"),
+                    listOf("nice", "finally", "nice $k", "lets go", "ok good"))
+            }
+            if (killer == null) return say("react.fell", listOf("$lol", "lmao", "rip", "nice jump $v", "lmaoo", "f"), listOf("rip", "oof", "unlucky", "f", "ouch"),
+                listOf("rip", "same", "oof", "f", "that edge gets everyone"))
+            return say("react",
+                listOf("$lol", "lol", "lmao", "rip", "$v $lol", "oof", "f", "lmaoo", "sit", "bye $v", "that was dirty", "yikes"),
+                listOf("rip", "oof", "nice", "f", "gf", "ouch", "clean", "nice one", "unlucky", "sheesh", "wow", "rip $v"),
+                listOf("rip", "oof", "f", "same", "ouch", "yikes", "thatll be me next", "at least its not me", "rip $v"))
         }
 
         /** This bot has been killed [times] times by [camper] sitting in one spot, and has had enough of walking into it. */
@@ -427,6 +556,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         }
 
         fun status(leader: BotDialogue.Fighter): String? {
+            if (!stocks) return null
             val n = ref(leader)
             return say("status", listOf("$n still has ${leader.lives} lives", "$n is winning somehow", "${leader.lives} lives $n?? ok"),
                 listOf("$n is up with ${leader.lives} lives", "$n leading rn with ${leader.lives}"),
@@ -469,13 +599,16 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
 
         /** A second bot backing up what another bot just said. */
         fun agree(about: String): String? = when (about) {
-            "hold" -> say("agree.hold", listOf("fr", "fr fr", "real", "ikr", "just ignore him", "let him camp $lol", "so annoying", "$bro fr", "facts"),
-                listOf("lol", "its a good spot tbh", "fr", "lets go get him"),
+            "hold" -> say("agree.hold", listOf("fr", "fr fr", "real", "ikr", "just ignore it", "let them camp $lol", "so annoying", "$bro fr", "facts"),
+                listOf("lol", "its a good spot tbh", "fr", "lets go get them"),
                 listOf("fr its so annoying", "ikr i cant reach either", "same", "fr im so sick of it", "every game"))
-            "burst" -> say("agree.burst", listOf("fr", "i saw that", "yea thats sus", "sus", "reported too"), listOf("that was clean", "cracked", "fr"),
-                listOf("same thing happened to me", "fr its not fair", "ikr u cant do anything"))
-            "run" -> say("agree.run", listOf("fr thats hacks", "reported", "hacks", "fr", "how is that allowed", "someone stop that"),
-                listOf("fr", "cracked", "lol ya", "good luck stopping that"), listOf("fr its not fair", "ikr", "i cant even get near", "same got me too"))
+            "burst" -> say("agree.burst", listOf("fr", "i saw that", "$lol", "ouch", "that looked bad"), listOf("that was clean", "cracked", "fr"),
+                listOf("same thing happened to me", "fr", "ikr", "ouch"))
+            "run" -> say("agree.run", listOf("fr", "someone stop that", "ikr", "its crazy", "$lol ya"),
+                listOf("fr", "cracked", "lol ya", "good luck stopping that"), listOf("fr", "ikr", "i cant even get near", "same got me too"))
+            // (Its own team has just taken a point of Domination.)
+            "ours" -> say("agree.ours", listOf("nice", "gj", "lets go", "ez", "nice cap"), listOf("nice", "gj", "nice cap", "lets go", "gj team"),
+                listOf("nice", "finally", "gj", "ok good"))
             else -> say("agree.kill", listOf("rip", "f", "lol", "oof"), listOf("rip", "f", "oof", "gf"), listOf("rip", "f", "thatll be me next", "oof"))
         }
 
@@ -488,7 +621,9 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         /** Answering a line that was aimed at this bot: a salty bot claps back, a chill one shrugs it off. */
         fun comeback(to: BotDialogue.Fighter, about: String): String? {
             val n = ref(to)
+            // (How the two of them stand in lives, where the match is played for lives.)
             val score = when {
+                !stocks -> emptyList()
                 to.lives < bot.lives -> listOf("u have ${to.lives} lives $n", "ur on ${to.lives} lives and typing", "im up ${bot.lives} to ${to.lives} keep talking")
                 to.lives > bot.lives -> listOf("its not over $n", "${to.lives} to ${bot.lives} isnt over $bro")
                 else -> listOf("were both on ${bot.lives} $n relax")
@@ -496,7 +631,8 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
             val heated = when (about) {
                 "kill" -> listOf("one kill $n relax", "u got lucky", "do it again then", "lucky hit and now ur typing", "wow one kill")
                 "hold", "spam" -> listOf("its called strategy", "then come get me", "im not camping ur just slow", "cry about it $n", "works on u every time $lol")
-                "burst" -> listOf("im not hacking ur just bad", "its called a combo $n", "get good", "report me then $lol", "everyone who hits u is hacking?")
+                // (The line it answers is as often an "ow" as an accusation now: nothing here denies what may not have been said.)
+                "burst" -> listOf("its called a combo $n", "get good", "then dodge $lol", "stand still more $n", "it was right there $lol")
                 "death" -> listOf("ya i killed u and", "stay mad $n", "it hit bc ur slow", "skill issue", "dodge next time")
                 "retreat" -> listOf("no", "run then $lol", "nah ur dead", "come back $n", "ur one hit ofc im chasing")
                 else -> emptyList()
@@ -504,7 +640,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
             val easygoing = when (about) {
                 "kill" -> listOf("gf $n", "ya u got me $lol", "nice one $n", "ill get u back $lol")
                 "hold", "spam" -> listOf("my bad $lol", "ok ok im coming", "sorry $n its a good spot", "fair $lol")
-                "burst" -> listOf("no hacks i promise $lol", "just got lucky $n", "ty i guess $lol")
+                "burst" -> listOf("sorry $n $lol", "just got lucky $n", "ty i guess $lol")
                 "death" -> listOf("gf $n", "sorry $lol", "it was close tho", "unlucky $n")
                 "retreat" -> listOf("sorry $n $lol", "gotta finish it sorry", "gf im still coming tho")
                 else -> emptyList()
@@ -517,7 +653,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
                     "kill" -> listOf("u got lucky and u know it", "i was already low $n", "i was fighting 2 ppl", "i had no jump left")
                     "hold", "spam" -> listOf("what else am i supposed to do", "its the only thing that works for me", "im not camping i just keep dying",
                         "every time i go in i die $n")
-                    "burst" -> listOf("im not hacking i finally hit something", "the one time i land a combo", "so im not allowed to hit u")
+                    "burst" -> listOf("i finally hit something", "the one time i land a combo", "so im not allowed to hit u")
                     "death" -> listOf("so im not allowed to hit u", "u do it to me all game", "ok sorry for playing", "now u know how it feels")
                     "retreat" -> listOf("u chased me all game", "now u know how it feels", "nobody lets me heal either")
                     else -> emptyList()
@@ -531,7 +667,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
             val forThem = if (v == null) emptyList() else when (about) {
                 "kill" -> listOf("be nice $b", "$v played fine", "leave $v alone $lol", "that was a good fight tho")
                 "hold", "spam" -> listOf("let $v play", "$v isnt camping ur just missing", "its a legit strat $b", "leave $v alone")
-                "burst" -> listOf("$v isnt hacking $lol", "thats just a good combo $b", "$v is just good", "not everything is hacks $b")
+                "burst" -> listOf("thats just a good combo $b", "$v is just good", "that was a nice combo tho")
                 "death" -> listOf("$v got u fair $b", "that was clean tho", "$v outplayed u its ok", "it happens $b")
                 else -> listOf("leave $v alone $lol")
             }
@@ -543,7 +679,8 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         fun rebuke(defender: BotDialogue.Fighter): String? {
             val d = ref(defender)
             return pick("rebuke", listOf("nobody asked $d", "ok $d", "$d stay out of it", "who asked", "$d defending everyone $lol", "ur next $d",
-                "$d u have ${defender.lives} lives worry about that", "im not mad", "not mad just right", "ok so ur teaming with them", "$bro who asked"),
+                "im not mad", "not mad just right", "ok so ur teaming with them", "$bro who asked") +
+                (if (stocks) listOf("$d u have ${defender.lives} lives worry about that") else emptyList()),
                 BotPersonality.TOXIC)
         }
 
@@ -841,7 +978,7 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         fun grumble(kind: BotDialogue.Fighter): String? {
             val n = ref(kind)
             return pick("grumble", listOf("thx i guess", "easy for u to say", "ya ya", "im still mad", "doesnt help $n", "ok but its still bs",
-                "u have ${kind.lives} lives ofc ur fine", "ty $n but im so done"), BotPersonality.SALTY)
+                "ty $n but im so done") + (if (stocks) listOf("u have ${kind.lives} lives ofc ur fine") else emptyList()), BotPersonality.SALTY)
         }
 
         /** One salty bot recognising another's pain. */
@@ -922,22 +1059,133 @@ class BotLines(private val random: Random, private val memory: LineMemory) {
         /** [p] is on a run of [run] kills, has just killed this bot too, and is rubbing it in. */
         fun onRun(p: BotDialogue.Fighter, run: Int): String? {
             val n = ref(p)
+            val accuse = if (!accusing()) emptyList() else listOf("ok hacker", "$run in a row sure thats legit", "turn it off $n", "reported $n", "nice client $n")
             return say("onrun",
-                listOf("ok hacker", "$run in a row sure thats legit", "nobody is that good $n", "turn it off $n", "reported $n", "nice client $n", "yeah ok $n $lol"),
+                listOf("yeah ok $n $lol", "ok $n we get it", "$run in a row ok", "enjoy it while it lasts $n", "keep typing $n", "ur not that good $n",
+                    "ok $n") + accuse,
                 listOf("ok ur cracked $n", "$run in a row wow", "how r u doing that $lol", "ok that is impressive ngl", "chill $n $lol"),
-                listOf("$run kills in like a min how", "this is so dumb", "i cant even respawn in peace", "how is that fair", "ofc $n kills everyone", "whats even the point"))
+                listOf("$run kills in like a min how", "this is so dumb", "i cant even respawn in peace", "ofc $n kills everyone", "whats even the point",
+                    "ok i get it $n"))
         }
 
         /** [p] has killed [count] fighters in under a minute without dying. Said by one of those it is being done to. */
         fun run(p: BotDialogue.Fighter, count: Int): String? {
             val n = ref(p)
+            val accuse = if (!accusing()) emptyList() else listOf("$n is hacking", "nah $n is cheating", "reported $n", "aint no way thats legit")
             return say("run",
-                listOf("$n is hacking", "wtf $n", "$count kills in a row??", "someone kill $n", "how is $n not dead yet", "nah $n is cheating", "reported $n",
-                    "can someone stop $n", "aint no way thats legit", "$n has kill aura $lol"),
+                listOf("wtf $n", "$count kills in a row??", "someone kill $n", "how is $n not dead yet", "can someone stop $n", "$n is sweating",
+                    "ok $n relax", "$n chill $lol") + accuse,
                 listOf("$n is cracked", "ok $n is on one", "someone stop $n $lol", "$count in a row wow", "how do we stop $n $lol", "$n is on fire"),
-                listOf("$n just kills everyone", "how do u even stop $n", "$count kills and nobody can touch $n", "this is so unfair", "can we all just get $n",
+                listOf("$n just kills everyone", "how do u even stop $n", "$count kills and nobody can touch $n", "can we all just get $n",
                     "whats the point $n kills everyone", "im not even getting to play"))
         }
+
+        // ------------------------------------------------------------ a quiet moment: talk that no kill set off
+        //
+        // More than a third of what the bots typed in the user's games came inside eight seconds of
+        // a kill its typist was part of; of what players typed on the server the user plays on,
+        // one line in fourteen did. People in a match talk about the map, their kit, the lobby and
+        // each other, and ask things. [BotDialogue.idle] decides when and which; a question gets an
+        // answer from another of them ([idleAnswer]).
+
+        /** Something about its own kit. */
+        fun idleKit(): String? = say("idle.kit",
+            listOf("$myKit is so good", "$myKit is too ez", "why does nobody play $myKit", "$myKit diff", "$myKit is carrying me $lol"),
+            listOf("$myKit is fun", "i like $myKit", "first time on $myKit $lol", "$myKit is kinda fun ngl", "still learning $myKit"),
+            listOf("$myKit is so slow", "why did i pick $myKit", "never playing $myKit again", "$myKit needs a buff", "i miss my main", "i cant play $myKit"))
+
+        /** Something about the map they are on. */
+        fun idleMap(): String? = say("idle.map",
+            listOf("this map is mid", "who picked this map", "this map again", "i always win on this map", "this map is so open"),
+            listOf("good map", "i like this map", "this map is fun", "havent played this map in a while", "nice map"),
+            listOf("i hate this map", "i always fall on this map", "not this map again", "who keeps picking this map", "this map is so big"))
+
+        /** Something about the lobby. */
+        fun idleLobby(): String? = say("idle.lobby",
+            listOf("this lobby is free", "yall are quiet", "anyone actually good here", "im bored", "wake up lobby"),
+            listOf("this lobby is fun", "good lobby", "yall are good", "fun game so far", "this is a good one"),
+            listOf("this lobby is so sweaty", "why is everyone so good", "i need a break after this", "im so tired", "everyone here tryhards"))
+
+        /** Asking how many are still in it. */
+        fun idleLeft(): String? = pick("idle.left", listOf("how many left", "whos still alive", "how many alive", "how many are left", "who is left"), personality)
+
+        /** Asking who is ahead. */
+        fun idleLead(): String? = pick("idle.lead", listOf("whos winning", "who has the most lives", "whos ahead", "who is winning rn"), personality)
+
+        /** Asking who is playing [kit], seen about the map. */
+        fun idleWho(kit: String): String? = pick("idle.who", listOf("whos the $kit", "who is $kit", "whos playing $kit", "wait whos $kit"), personality)
+
+        /** Skywars and Survival Games, once the chests are done with. */
+        fun idleChests(skywars: Boolean): String? = say(if (skywars) "idle.sw" else "idle.sg",
+            listOf("anyone find anything good", "who has the good stuff", "where is everyone", "i got everything $lol") +
+                (if (skywars) listOf("who is bridging to me", "come to mid") else listOf("this map is huge", "nobody near me")),
+            listOf("anyone find anything good", "where is everyone", "found some nice stuff", "is anyone near mid") +
+                (if (skywars) listOf("dont fall $lol") else listOf("this map is huge")),
+            listOf("i found nothing good", "where is everyone", "my chests were all bad", "everyone else got the good stuff") +
+                (if (skywars) listOf("i have like no blocks") else listOf("this map is too big", "i cant find anyone")))
+
+        /** Domination: something to its own team, between fights. */
+        fun idleTeam(): String? = say("idle.dom",
+            listOf("stay on the points", "stop chasing kills", "group up", "we need 3 points", "who is defending"),
+            listOf("stay on the points", "lets group up", "we need 3 points", "gj so far team", "whos defending"),
+            listOf("nobody stays on the points", "can we group up", "we need 3 points", "why is nobody defending", "im always alone on the point"))
+
+        /**
+         * What another of them says back to a quiet-moment line of kind [topic]. [fact]: the answer
+         * to a question, when it has one (how many are left, who is ahead); [mine]: the question was
+         * who plays this bot's own kit, or who is ahead and it is this bot.
+         */
+        fun idleAnswer(topic: String, fact: String = "", mine: Boolean = false): String? = when (topic) {
+            "left" -> pick("idle.left.a", listOf(fact, "like $fact", "$fact i think", "$fact rn"), personality)
+            "lead" -> if (mine) pick("idle.lead.me", listOf("me", "me $lol", "me rn", "i think me"), personality)
+                else pick("idle.lead.a", listOf(fact, "$fact i think", "$fact rn", "not me $lol", "$fact prob"), personality)
+            "who" -> pick("idle.who.a", listOf("me", "me why", "thats me", "me $lol"), personality)
+            "kit" -> say("idle.kit.a", listOf("fr", "nah its trash", "play something else then", "its mid", "$lol ok"), listOf("fr", "its good", "i like it", "same", "its fun"),
+                listOf("same", "fr", "mine is worse", "at least u can hit things"))
+            "map" -> say("idle.map.a", listOf("fr", "its fine", "skill issue $lol", "same", "its mid"), listOf("fr", "i like it", "same", "its fun"),
+                listOf("fr", "same", "i keep falling", "ikr"))
+            "chests" -> say("idle.chests.a", listOf("yes $lol", "nope", "not telling", "come find out"), listOf("nope", "a few things", "not really", "same"),
+                listOf("no", "nothing", "same", "nope ofc"))
+            "team" -> say("idle.dom.a", listOf("ok", "k", "on it", "im on one"), listOf("ok", "on it", "omw", "im on one"), listOf("ok", "fine", "im trying", "omw"))
+            else -> say("idle.lobby.a", listOf("fr", "$lol", "speak for urself", "same"), listOf("fr", "lol", "same", "ya"), listOf("fr", "same", "ikr", "lol"))
+        }
+
+        // ------------------------------------------------------------ Domination: the points
+        //
+        // Two teams and five points to hold: what a team types there is about the points. [p] is a
+        // point as it is called in chat ([BotSlang.point]). Said to the whole match, as everything is.
+
+        /** The other team has started on a point this bot's team holds. */
+        fun domTaking(p: String): String? = say("dom.taking",
+            listOf("theyre on $p", "get $p", "someone get $p", "$p $p $p", "who is watching $p", "back to $p", "defend $p"),
+            listOf("theyre taking $p", "$p needs help", "theyre on $p", "anyone near $p", "help at $p pls"),
+            listOf("theyre on $p again", "nobody is at $p", "why is nobody defending $p", "ofc theyre taking $p", "can someone go $p"))
+
+        /** This bot's team has just taken a point. */
+        fun domTook(p: String): String? = say("dom.took",
+            listOf("$p is ours", "got $p", "ez $p", "$p $lol", "nice cap", "hold $p now"),
+            listOf("got $p", "nice cap", "$p is ours nice", "good job on $p", "gj team"),
+            listOf("finally got $p", "ok we have $p", "$p finally", "took long enough", "ok now hold $p pls"))
+
+        /** This bot's team has just lost a point. */
+        fun domLost(p: String): String? = say("dom.lost",
+            listOf("who lost $p", "get $p back", "$bro we lost $p", "how did we lose $p", "$p is gone wake up"),
+            listOf("we lost $p", "lets get $p back", "$p is gone get it back", "unlucky lets retake $p"),
+            listOf("ofc we lost $p", "we lost $p great", "nobody defends anything", "we keep losing $p", "and there goes $p"))
+
+        /** How its team stands: [behind] when it is the one running out of health. */
+        fun domScore(behind: Boolean): String? = if (behind) say("dom.behind",
+                listOf("were losing wake up", "cmon team", "we need more points", "get on the points", "we are throwing"),
+                listOf("we need more points", "lets get a point back", "we can still win this", "cmon we got this"),
+                listOf("were losing ofc", "this is so over", "we never hold anything", "we need points pls"))
+            else say("dom.ahead",
+                listOf("ez", "were winning ez", "keep holding", "theyre done $lol", "just hold"),
+                listOf("were ahead keep it up", "nice work team", "just hold the points", "gj team"),
+                listOf("dont throw this", "we better not lose this now", "ok were actually winning", "pls just hold"))
+
+        /** A teammate saying it is on its way to what was called out. */
+        fun domOnIt(p: String): String? = say("dom.onit", listOf("omw", "on it", "going", "im there", "going $p"), listOf("omw", "on it", "going $p", "im close omw"),
+            listOf("omw", "ok going", "fine omw", "im going"))
 
         /** This bot is out of the match and watching the end of it. [left] are the fighters still in it. */
         fun watching(left: List<BotDialogue.Fighter>): String? {
