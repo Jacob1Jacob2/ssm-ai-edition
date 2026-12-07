@@ -310,9 +310,14 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
                     else taking != beacon.rule.owner && taking !in beacon.said && beacon.sinceSaid >= SAY_GAP_STEPS
                 if (say) {
                     val line = Component.text("${beacon.name} is being captured...", if (oldChat) NamedTextColor.WHITE else taking.color).decoration(TextDecoration.BOLD, true)
-                    fighters().forEach { it.sendMessage(line) }
+                    // Only the side that holds the point is told (the user, 2026-12-07, "Own points
+                    // only"): a point changes hands every 20 to 40 seconds in a ten against ten, and
+                    // a line for each of them was 13.7 a minute. A white point is nobody's to lose.
+                    val holder = beacon.rule.owner
+                    val told = if (oldChat || allCaptures) fighters() else fighters().filter { holder != null && game.sideOf(it) == holder }
+                    told.forEach { it.sendMessage(line) }
                     beacon.said += taking; beacon.sinceSaid = 0
-                    if (BotManager.debug) plugin.logger.info("[dom] ${beacon.name} is being captured by ${taking.label}")
+                    if (BotManager.debug) plugin.logger.info("[dom] ${beacon.name} is being captured by ${taking.label}, told ${told.size}")
                 }
                 beacon.quiet = 0
             } else beacon.quiet++
@@ -538,6 +543,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         const val SAY_GAP_STEPS = 40
         /** Test switch ("bots domchat old"): the line as it was until 2026-12-06, white and at every new start. */
         @Volatile var oldChat = false
+        /** Test switch ("bots polish domcaptures old"): the line to both sides, as it was until 2026-12-07. */
+        @Volatile var allCaptures = false
         /** Where a point's four posts stand from its beacon, and how far over the beacon their wool is. */
         val POST_CORNERS = listOf(-3 to -3, -3 to 3, 3 to -3, 3 to 3)
         const val POST_HEIGHT = 5

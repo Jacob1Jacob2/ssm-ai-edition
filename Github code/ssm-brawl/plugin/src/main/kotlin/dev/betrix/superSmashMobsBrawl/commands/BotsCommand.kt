@@ -2153,9 +2153,10 @@ class BotsCommand : KoinComponent {
         val old = how.equals("old", true)
         when (what.lowercase()) {
             "domchat" -> { dev.betrix.superSmashMobsBrawl.minigames.DominationGame.oldChat = old; dev.betrix.superSmashMobsBrawl.services.CombatLogService.allKills = old }
+            "domcaptures" -> dev.betrix.superSmashMobsBrawl.minigames.DominationGame.allCaptures = old
             "corruption" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldCorruption = old
             "start" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldStart = old
-            else -> return sender.sendMessage("One of domchat, corruption, start")
+            else -> return sender.sendMessage("One of domchat, domcaptures, corruption, start")
         }
         plugin.logger.info("[polish] $what: ${if (old) "as it was" else "as it is now"}")
     }
