@@ -117,10 +117,14 @@ class DominationRulesTest : StringSpec({
     "every beacon held drains the same, and a match is about as long as it was meant to be" {
         DominationRules.drain(0, 1.0) shouldBe 0.0
         DominationRules.drain(2, 1.0) shouldBe 2 * DominationRules.DRAIN_PER_BEACON
-        // Three of five held all match: between seven and a half and ten minutes (half what it was).
+        // Three of five held all match: between five and a half and six and a half minutes (it was
+        // nine and a quarter until 2026-12-08; the drain is 1.55 times what it was, which makes a
+        // whole match 30% shorter).
         val minutes = DominationRules.TEAM_HEALTH / DominationRules.drain(3, 60.0)
-        minutes shouldBeGreaterThan 7.5
-        minutes shouldBeLessThan 10.0
+        minutes shouldBeGreaterThan 5.5
+        minutes shouldBeLessThan 6.5
+        (DominationRules.DRAIN_PER_BEACON / DominationRules.DRAIN_BEFORE) shouldBeGreaterThan 1.54
+        (DominationRules.DRAIN_PER_BEACON / DominationRules.DRAIN_BEFORE) shouldBeLessThan 1.56
     }
 
     "items turn up evenly while the teams are level and more at the base of the one behind" {

@@ -348,7 +348,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
             val held = beacons.count { it.rule.owner == side }
             val before = health.getValue(side.other)
             if (held == 0 || before <= 0.0) continue
-            val after = (before - DominationRules.drain(held, seconds)).coerceAtLeast(0.0)
+            val drained = DominationRules.drain(held, seconds) * if (oldDrain) DominationRules.DRAIN_BEFORE / DominationRules.DRAIN_PER_BEACON else 1.0
+            val after = (before - drained).coerceAtLeast(0.0)
             health[side.other] = after
             if (after <= 0.0) outOfHealth(side.other)
             else for (mark in listOf(0.5, 0.25, 0.1)) if (before > DominationRules.TEAM_HEALTH * mark && after <= DominationRules.TEAM_HEALTH * mark) {
@@ -555,6 +556,8 @@ class DominationGame(private val game: BrawlMinigame) : Manageable(), ModeGame {
         @Volatile var oldChat = false
         /** Test switch ("bots polish domcaptures old"): the line to both sides, as it was until 2026-12-07. */
         @Volatile var allCaptures = false
+        /** Test switch ("bots polish domdrain old"): a beacon drains what it did until 2026-12-08. */
+        @Volatile var oldDrain = false
         /** Where a point's four posts stand from its beacon, and how far over the beacon their wool is. */
         val POST_CORNERS = listOf(-3 to -3, -3 to 3, 3 to -3, 3 to 3)
         const val POST_HEIGHT = 5

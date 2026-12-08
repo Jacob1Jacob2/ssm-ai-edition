@@ -2233,16 +2233,17 @@ class BotsCommand : KoinComponent {
     }
 
     @Execute(name = "polish")
-    @Description("Debug: switches one of the changes of 2026-12-06 back to how it was, to measure it against: 'domchat' (Domination's kill and capture lines), 'corruption' (what Skywars takes at the end), 'start' (Survival Games' grace period); old or new")
+    @Description("Debug: switches one of the changes of 2026-12-06 back to how it was, to measure it against: 'domchat' (Domination's kill and capture lines), 'domdrain' (what a beacon drained until 2026-12-08), 'corruption' (what Skywars takes at the end), 'start' (Survival Games' grace period); old or new")
     fun polish(@Context sender: CommandSender, @Arg what: String, @Arg how: String) {
         if (!allowed(sender)) return
         val old = how.equals("old", true)
         when (what.lowercase()) {
             "domchat" -> { dev.betrix.superSmashMobsBrawl.minigames.DominationGame.oldChat = old; dev.betrix.superSmashMobsBrawl.services.CombatLogService.allKills = old }
             "domcaptures" -> dev.betrix.superSmashMobsBrawl.minigames.DominationGame.allCaptures = old
+            "domdrain" -> dev.betrix.superSmashMobsBrawl.minigames.DominationGame.oldDrain = old
             "corruption" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldCorruption = old
             "start" -> dev.betrix.superSmashMobsBrawl.minigames.ChestGame.oldStart = old
-            else -> return sender.sendMessage("One of domchat, domcaptures, corruption, start")
+            else -> return sender.sendMessage("One of domchat, domcaptures, domdrain, corruption, start")
         }
         plugin.logger.info("[polish] $what: ${if (old) "as it was" else "as it is now"}")
     }

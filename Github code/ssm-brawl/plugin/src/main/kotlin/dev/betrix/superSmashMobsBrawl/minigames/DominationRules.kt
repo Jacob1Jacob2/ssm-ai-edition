@@ -16,10 +16,20 @@ object DominationRules {
 
     /**
      * Health a second one held beacon takes off the other team: three held empty a team in about
-     * nine minutes, all five in five and a half. (It was half this until the user, 2026-12-01:
-     * "Make the health drain 2x faster because the game is too long".)
+     * six minutes, all five in under four. (It was 6 until the user, 2026-12-01: "Make the health
+     * drain 2x faster because the game is too long", and 12 until 2026-12-08: "i also found
+     * domination games to last too long make them 30% shorter by increasing the health drain
+     * rate". That is 1.55 times as fast, not 1/0.7 = 1.43: a match is not all drain. Nothing
+     * drains until the first beacon is taken, less is held early on than later, and once a team is
+     * at nothing its last fighters have still to be killed, most of a minute that no drain
+     * shortens. Measured, three matches of twenty bots each way: 14.0 minutes at 12 (the user's
+     * own match of 2026-12-06 was 14.0 too); the same three worked through again at 1.55 times,
+     * 9.8.)
      */
-    const val DRAIN_PER_BEACON = 12.0
+    const val DRAIN_PER_BEACON = 18.6
+
+    /** What it was until 2026-12-08, for a test to measure against ("bots polish domdrain old"). */
+    const val DRAIN_BEFORE = 12.0
 
     /** Seconds one fighter alone takes to turn a platform their colour, a neutral one or the other side's. */
     const val CAPTURE_SECONDS = 8.0
