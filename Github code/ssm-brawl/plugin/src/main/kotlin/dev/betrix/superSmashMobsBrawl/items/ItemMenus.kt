@@ -143,7 +143,7 @@ object ItemMenus {
                     meta.persistentDataContainer.remove(ChestLoot.KEY)
                     if (loot.title == null) meta.displayName(plain(loot.id.split('_').joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }, ChestLoot.color(loot.rarity)))
                     meta.lore((meta.lore() ?: emptyList()) +
-                        (if (loot.about > 1) listOf(plain("About ${loot.about} at a time", GRAY)) else emptyList()) +
+                        (if (loot.about > 1) listOf(plain("${if (loot.about > LootRules.EXACT) "About " else ""}${loot.about} at a time", GRAY)) else emptyList()) +
                         (if (loot.skywarsOnly) listOf(plain("SSM Skywars only", YELLOW)) else emptyList()) +
                         (if (spawn) listOf(plain("Click to take it", YELLOW)) else emptyList()))
                 }

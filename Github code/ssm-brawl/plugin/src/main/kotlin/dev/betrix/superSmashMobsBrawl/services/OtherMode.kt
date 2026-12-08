@@ -69,7 +69,10 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     val chargeScale: Double get() = if (weakened) 0.5 else 1.0
 
     /** The lines an ability tool's tooltip ends in here: what the mode does to the kit. */
-    val toolNotes: List<String> get() = if (weakened) listOf("2x cooldown, XP bar fills 2x slower", "-10% damage, -20% knockback") else emptyList()
+    val toolNotes: List<String> get() = if (weakened) listOf(SLOW_NOTE) + clockNotes else emptyList()
+
+    /** The same on the tool of somebody carrying a Recharge Clock, which undoes the first of them: what is still so. */
+    val clockNotes: List<String> get() = if (weakened) listOf("-10% damage, -20% knockback") else emptyList()
 
     /** What an ability tool's name ends in here, in gold; nothing in Domination. */
     val toolTag: String? get() = if (weakened) "[$label]" else null
@@ -77,6 +80,7 @@ enum class OtherMode(val id: String, val label: String, val players: Int, val ic
     companion object {
         /** The push of an air jump in Skywars and Survival Games, as a share of the normal game's. */
         const val WEAK_JUMP = 0.75
+        private const val SLOW_NOTE = "2x cooldown, XP bar fills 2x slower"
 
         fun of(id: String?): OtherMode? = entries.find { it.id.equals(id, ignoreCase = true) }
 

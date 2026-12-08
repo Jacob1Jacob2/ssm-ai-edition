@@ -10,8 +10,9 @@ class EnderTeleportPassive(player: Player) : BrawlPassive("ender_teleport",playe
         var ticks = 0
         var released = true
         // Seven seconds of holding sneak; fourteen where the mode slows every bar that fills.
-        val full = (140 / modeCharge).toInt()
+        // (Asked every tick: seven again for somebody who has found a Recharge Clock.)
         runnables.add(repeatingTask(1) {
+            val full = (140 / modeCharge).toInt()
             if (dev.betrix.superSmashMobsBrawl.smash.SmashService.ownsXp(player)) return@repeatingTask
             if (!player.isSneaking) { ticks = 0; released = true }
             else if (released) ticks++

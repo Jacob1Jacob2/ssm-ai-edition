@@ -41,7 +41,6 @@ import org.bukkit.entity.Projectile
 import org.bukkit.entity.ThrowableProjectile
 import org.bukkit.entity.Trident
 import org.bukkit.event.EventPriority
-import org.bukkit.event.block.BlockIgniteEvent
 import org.bukkit.event.entity.EntityPickupItemEvent
 import org.bukkit.event.entity.EntityShootBowEvent
 import org.bukkit.event.entity.ProjectileHitEvent
@@ -50,7 +49,6 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerDropItemEvent
-import org.bukkit.event.player.PlayerEggThrowEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
@@ -103,17 +101,20 @@ object ChestLoot : KoinComponent {
         loot == Loot.CROSSBOW -> listOf("${LootRules.BOLT_DAMAGE.toInt()} damage an arrow")
         loot == Loot.TRIDENT -> listOf("${LootRules.weaponDamage(loot.material).toInt()} damage, thrown or in the hand")
         LootRules.weaponDamage(loot.material) > 0 -> listOf("${LootRules.weaponDamage(loot.material).toInt()} damage a hit")
-        loot == Loot.SHIELD -> listOf("Hold right-click: half the damage", "of hits from in front")
-        loot == Loot.GOLDEN_APPLE -> listOf("+${LootRules.food(loot.material) / 2} hunger, ${(LootRules.APPLE_SHIELD / 2).toInt()} extra hearts,", "heals for ${LootRules.APPLE_HEAL_SECONDS} seconds")
-        loot == Loot.ENCHANTED_GOLDEN_APPLE -> listOf("+${LootRules.food(loot.material) / 2} hunger, ${(LootRules.ENCHANTED_SHIELD / 2).toInt()} extra hearts,", "heals for ${LootRules.ENCHANTED_HEAL_SECONDS} seconds")
-        LootRules.food(loot.material) > 0 -> listOf("+${LootRules.food(loot.material) / 2.0} hunger bars".replace(".0 ", " "))
-        loot == Loot.EGGS || loot == Loot.SNOWBALLS -> listOf("Throw it: a shove and a scratch")
-        loot == Loot.FISHING_ROD -> listOf("Hook somebody and reel them in")
-        loot == Loot.FLINT_AND_STEEL -> listOf("Lights a fire that burns for a while")
+        loot == Loot.SHIELD -> listOf("Hold right-click: blocks ${(LootRules.SHIELD_BLOCKS * 100).toInt()}%", "of a hit from in front")
+        loot == Loot.GOLDEN_APPLE -> listOf("Heals ${hearts(LootRules.heals(loot.material))} at once, ${(LootRules.APPLE_SHIELD / 2).toInt()} extra", "hearts, heals on for ${LootRules.APPLE_HEAL_SECONDS} seconds")
+        loot == Loot.ENCHANTED_GOLDEN_APPLE -> listOf("Heals you fully, ${(LootRules.ENCHANTED_SHIELD / 2).toInt()} extra", "hearts, heals on for ${LootRules.ENCHANTED_HEAL_SECONDS} seconds")
+        LootRules.food(loot.material) > 0 -> listOf("Heals ${hearts(LootRules.heals(loot.material))},", "+${LootRules.food(loot.material) / 2.0} hunger bars".replace(".0 ", " "))
+        loot == Loot.SNOWBALLS -> listOf("Throw it: a hard shove,", "${LootRules.PELLET_DAMAGE} damage")
+        loot == Loot.ARROWS -> listOf("For a bow or a crossbow")
+        loot == Loot.FISHING_ROD -> listOf("Hook somebody to yank them", "over to you")
         loot.kind == LootRules.Kind.BLOCK -> listOf("To build with")
         loot.kind == LootRules.Kind.TOOL -> listOf("Digs fast, ${LootRules.weaponDamage(loot.material).toInt()} damage a hit")
         else -> emptyList()
     }
+
+    /** "1 heart", "2 hearts", for so many health points. */
+    private fun hearts(health: Double): String = (health / 2).let { if (it == 1.0) "1 heart" else "${"%.1f".format(java.util.Locale.US, it).removeSuffix(".0")} hearts" }
 
     /** [amount] of [loot] as it lies in a chest and in a hand. */
     fun stack(loot: Loot, amount: Int = 1): ItemStack {
@@ -127,9 +128,15 @@ object ChestLoot : KoinComponent {
                 meta.lore(lore(loot))
                 // A sword's own tooltip gives the newer game's numbers, which are not the ones played with here.
                 if (LootRules.weaponDamage(loot.material) > 0 || loot.kind == LootRules.Kind.TOOL) meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES)
-                if (loot != Loot.FLINT_AND_STEEL && material.maxDurability > 0) { meta.isUnbreakable = true; meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE) }
-                if (loot == Loot.ICE_BRIDGE) meta.setEnchantmentGlintOverride(true)
+                if (material.maxDurability > 0) { meta.isUnbreakable = true; meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE) }
+                if (loot == Loot.ICE_BRIDGE || loot in LootRules.UPGRADES) meta.setEnchantmentGlintOverride(true)
             }
+            // Food is for health as well as hunger now, so it is eaten with the bar full too.
+            if (loot.kind == LootRules.Kind.FOOD) getData(io.papermc.paper.datacomponent.DataComponentTypes.FOOD)?.let { food ->
+                setData(io.papermc.paper.datacomponent.DataComponentTypes.FOOD, food.toBuilder().canAlwaysEat(true).build())
+            }
+            // What is carried and not used is one to a slot: a second one does nothing more.
+            if (loot in LootRules.UPGRADES) setData(io.papermc.paper.datacomponent.DataComponentTypes.MAX_STACK_SIZE, 1)
             // What is held and used up a use at a time: one to a slot, its uses shown as a tool's wear is, and raised while the button is down.
             val uses = LootRules.uses(loot)
             if (uses > 0) {
@@ -259,6 +266,38 @@ object ChestLoot : KoinComponent {
 }
 
 /**
+ * Who is carrying which of the finds that last ([LootRules.UPGRADES]) just now. [LootPlay] looks
+ * twice a second and writes it here; an ability asks this how fast it recharges and a double jump
+ * how strong it is, where they used to ask the mode alone. Nobody is in it outside a match of
+ * Skywars or Survival Games, and then the answer is the mode's (or 1 with no mode).
+ */
+object LootUpgrades {
+    private val carried = HashMap<UUID, Set<Loot>>()
+
+    fun of(player: Player): Set<Loot> = carried[player.uniqueId] ?: emptySet()
+    fun has(player: Player, loot: Loot): Boolean = carried[player.uniqueId]?.contains(loot) == true
+
+    /** [player] carries [now] from here on; what they carried until now is handed back. */
+    fun set(player: Player, now: Set<Loot>): Set<Loot> {
+        val before = of(player)
+        if (now.isEmpty()) carried.remove(player.uniqueId) else carried[player.uniqueId] = now
+        return before
+    }
+
+    /** How long [player]'s cooldowns are against the kit's own: the mode's twice, or the kit's own with a Recharge Clock. */
+    fun cooldownScale(player: Player, mode: dev.betrix.superSmashMobsBrawl.services.OtherMode?): Double =
+        if (has(player, Loot.RECHARGE_CLOCK)) 1.0 else mode?.cooldownScale ?: 1.0
+
+    /** How fast [player]'s XP bar fills by itself: half as fast as the kit's own, or as fast with a Recharge Clock. */
+    fun chargeScale(player: Player, mode: dev.betrix.superSmashMobsBrawl.services.OtherMode?): Double =
+        if (has(player, Loot.RECHARGE_CLOCK)) 1.0 else mode?.chargeScale ?: 1.0
+
+    /** How strong [player]'s air jump is: the mode's three quarters, or all of it with a Jump Charm. */
+    fun jumpScale(player: Player, mode: dev.betrix.superSmashMobsBrawl.services.OtherMode?): Double =
+        if (has(player, Loot.JUMP_CHARM)) 1.0 else mode?.jumpScale ?: 1.0
+}
+
+/**
  * What the chest items of one match of Skywars or Survival Games do: the inventory that is a
  * player's own to arrange, things dropped and picked up again, bows and what is thrown, food, the
  * special items, fire. [protects] says which blocks nothing here may take (a chest, the supply drop).
@@ -273,8 +312,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     private val lastUse = HashMap<UUID, Int>()
     private class Burn(val by: UUID?, var until: Int)
     private val burning = HashMap<UUID, Burn>()
-    private class Fire(val by: UUID, val until: Int)
-    private val fires = HashMap<Block, Fire>()
+    /** Who has had a Heart Charm's two hearts filled this match: once each (putting it down and picking it up again is not a way to heal). */
+    private val charmed = HashSet<UUID>()
     /** Something in the air that is moved by this class and not by the game: a thrown TNT, a fireball. */
     private class Thrown(val by: Player, var at: Location, val speed: Vector, val gravity: Double, val display: Entity, val land: (Location) -> Unit) { var age = 0 }
     private val thrown = ArrayList<Thrown>()
@@ -382,6 +421,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
                 if (player.location.y > voidLevel + 2) player.world.dropItemNaturally(player.location.add(0.0, 0.5, 0.0), item)
             }
             lastGround.remove(player.uniqueId); burning.remove(player.uniqueId)
+            // (What they carried that lasted lies there with the rest: it is theirs no longer.)
+            carry(player, emptySet(), quiet = true)
         })
 
         // A special item is used with the right mouse button, and is never put down as the block it looks like.
@@ -427,12 +468,11 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             if (!playing(player)) { isCancelled = true; return@event }
             val damage = when (loot) {
                 Loot.TRIDENT -> LootRules.TRIDENT_THROWN
-                Loot.EGGS, Loot.SNOWBALLS -> LootRules.PELLET_DAMAGE
+                Loot.SNOWBALLS -> LootRules.PELLET_DAMAGE
                 else -> 0.0
             }
             entity.persistentDataContainer.set(shot, PersistentDataType.DOUBLE, damage)
         })
-        listeners.add(event<PlayerEggThrowEvent> { if (mine(player)) isHatching = false })
         listeners.add(event<ProjectileHitEvent> {
             val damage = entity.persistentDataContainer.get(shot, PersistentDataType.DOUBLE) ?: return@event
             val shooter = entity.shooter as? Player
@@ -449,38 +489,44 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
                 return@event
             }
             if (shooter == null || !playing(shooter) || victim !in enemies(shooter)) { if (entity !is FishHook) isCancelled = true; return@event }
-            val health = victim.health
             when (entity) {
                 is FishHook -> {
-                    // The hook itself is a shove, as it was in the game these kits come from; reeling in is the game's own pull.
+                    // The hook yanks whoever it lands on over to whoever cast it, and is gone: the rod is cast again
+                    // for the next one, after a few seconds. (It was a small shove the other way, and the game's own
+                    // slow reeling in, which nobody was ever killed or saved by.)
+                    isCancelled = true
+                    val pull = shooter.location.toVector().subtract(victim.location.toVector())
+                    val far = pull.length()
+                    entity.remove()
+                    shooter.setCooldown(Material.FISHING_ROD, LootRules.ROD_GAP_TICKS)
                     CombatLogService.recordKnockback(victim, shooter, "Fishing Rod")
-                    victim.doKnockback(0.9, 2.0, health, shooter.location.toVector(), null)
+                    // (Nobody is yanked who cannot be hurt just now: the first seconds of Survival Games.)
+                    if (!hit(victim, shooter, LootRules.ROD_DAMAGE, "Fishing Rod", 0.0, shooter.location) || !playing(victim)) return@event
+                    pull.setY(0)
+                    if (far > 1.0 && pull.lengthSquared() > 1e-6) {
+                        victim.fallDistance = 0f
+                        victim.velocity = pull.normalize().multiply(LootRules.rodPull(far)).setY(LootRules.rodLift(far))
+                        victim.world.playSound(victim.location, Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 1f, 0.8f)
+                    }
+                    log("${BotManager.displayNameOf(shooter)}'s rod yanked ${BotManager.displayNameOf(victim)} from ${"%.1f".format(far)} blocks off")
                     return@event
                 }
                 is AbstractArrow -> {
                     isCancelled = true
-                    hit(victim, shooter, damage, if (entity is Trident) "Trident" else "Bow", 1.0, shooter.location)
-                    if (entity !is Trident) entity.remove()
+                    val trident = entity is Trident
+                    hit(victim, shooter, damage, if (trident) "Trident" else "Bow", if (trident) 1.0 else LootRules.ARROW_KNOCKBACK, shooter.location)
+                    if (!trident) entity.remove()
                 }
-                else -> if (damage > 0) hit(victim, shooter, damage, if (entity.type.name == "EGG") "Egg" else "Snowball", LootRules.PELLET_KNOCKBACK, shooter.location)
+                else -> if (damage > 0) hit(victim, shooter, damage, "Snowball", LootRules.PELLET_KNOCKBACK, shooter.location)
             }
         })
 
-        // Food is eaten as food is: the hunger bar is the game's own. A golden apple's extra hearts and healing are set here.
+        // Food is eaten as food is: the hunger bar is the game's own. The health a bite gives back, and a golden apple's extra hearts and healing, are set here.
         listeners.add(event<PlayerItemConsumeEvent>(priority = EventPriority.HIGH) {
             val loot = ChestLoot.of(item) ?: return@event
             if (!playing(player)) { isCancelled = true; return@event }
             val eater = player
-            if (loot == Loot.GOLDEN_APPLE || loot == Loot.ENCHANTED_GOLDEN_APPLE)
-                Bukkit.getScheduler().runTask(plugin, Runnable { if (eater.isOnline && playing(eater)) apple(eater, loot == Loot.ENCHANTED_GOLDEN_APPLE) })
-        })
-
-        // A fire lit with flint and steel burns for a few seconds, and whoever stands in it burns with it.
-        listeners.add(event<BlockIgniteEvent> {
-            val lighter = player ?: return@event
-            if (cause != BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL || !mine(lighter)) return@event
-            if (!playing(lighter) || block.world != world) { isCancelled = true; return@event }
-            fires[block] = Fire(lighter.uniqueId, ticks + FIRE_TICKS)
+            Bukkit.getScheduler().runTask(plugin, Runnable { if (eater.isOnline && playing(eater)) eaten(eater, loot) })
         })
 
         runnables.add(repeatingTask(1) { tick() })
@@ -492,12 +538,73 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         if (hand.amount <= 1) player.inventory.setItemInMainHand(ItemStack.empty()) else { hand.amount -= 1; player.inventory.setItemInMainHand(hand) }
     }
 
-    /** [by] hurts [victim] with something out of a chest. */
-    private fun hit(victim: Player, by: Player, damage: Double, source: String, knockback: Double, from: Location, type: BrawlDamageType = BrawlDamageType.Projectile, ignoreArmor: Boolean = false) {
+    /** [by] hurts [victim] with something out of a chest. False if it did them no harm (they cannot be hurt just now). */
+    private fun hit(victim: Player, by: Player, damage: Double, source: String, knockback: Double, from: Location, type: BrawlDamageType = BrawlDamageType.Projectile, ignoreArmor: Boolean = false): Boolean {
         val health = victim.health
         val event = BrawlDamageEvent(victim, Damager.DamagerLivingEntity(by), damage, damageType = type, sourceName = source, ignoreArmor = ignoreArmor, hitSound = true)
         event.callEvent()
+        tally(source, event.appliedDamage)
         if (event.appliedDamage > 0 && knockback > 0 && victim.isValid && playing(victim)) victim.doKnockback(knockback, damage, health, from.toVector(), null)
+        return event.appliedDamage > 0
+    }
+
+    /** Debug: what the things out of a chest did in this match, by what each is called: the hits that did harm, and how much. */
+    private val landed = LinkedHashMap<String, DoubleArray>()
+    private fun tally(source: String, harm: Double) {
+        if (harm > 0 && BotManager.debug) landed.getOrPut(source) { DoubleArray(2) }.let { it[0] += 1.0; it[1] += harm }
+    }
+    /** One line of it, the match so far: said every half minute and at the end, so that a test cut short has it too. */
+    private fun landedLine() {
+        if (landed.isNotEmpty()) log("landed: " + landed.entries.joinToString(", ") { "${it.key} ${it.value[0].toInt()} hits ${"%.1f".format(java.util.Locale.US, it.value[1])} health" })
+    }
+
+    // ------------------------------------------------------------------ what lasts
+
+    /** What [p] carries of the finds that last, looked at twice a second: in the inventory, worn or not, or on the cursor. */
+    private fun upgrades(p: Player) {
+        val now = HashSet<Loot>()
+        fun look(item: ItemStack?) {
+            if (item != null && item.type.name in UPGRADE_MATERIALS) ChestLoot.of(item)?.takeIf { it in LootRules.UPGRADES }?.let(now::add)
+        }
+        p.inventory.contents.forEach(::look)
+        look(p.itemOnCursor)
+        carry(p, now)
+    }
+
+    /**
+     * [p] carries [now] of the finds that last, and whatever of that is news is seen to: the kit's
+     * tools are the normal ones with a Recharge Clock and the mode's gold ones without (the user,
+     * 2026-12-08: "when the abilities normal speed upgrade happens make sure it isnt the gold tool
+     * anymore and instead the normal one"), and a Heart Charm's two hearts are on the bar or off it.
+     * The Clock's cooldowns and the Jump Charm's jump need nothing done: they are asked for
+     * ([LootUpgrades]) when an ability is used or a jump is made.
+     */
+    private fun carry(p: Player, now: Set<Loot>, quiet: Boolean = false) {
+        val before = LootUpgrades.set(p, now)
+        if (before == now) return
+        for (loot in LootRules.UPGRADES) {
+            val has = loot in now
+            if (has == (loot in before)) continue
+            when (loot) {
+                Loot.RECHARGE_CLOCK -> KitService.getKitForPlayer(p)?.modeTools(has)
+                Loot.HEART_CHARM -> hearts(p, has)
+                else -> {}
+            }
+            if (quiet) continue
+            tell(p, if (has) "${loot.title}: ${loot.text?.substringAfter(", ")}" else "You no longer carry the ${loot.title}.")
+            if (has) p.playSound(p.location, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1f, 1.2f)
+            log("${BotManager.displayNameOf(p)} ${if (has) "carries" else "no longer carries"} ${loot.id}")
+        }
+    }
+
+    /** A Heart Charm's two hearts on [p]'s bar, or off it. They come full the first time, and empty after that. */
+    private fun hearts(p: Player, on: Boolean) {
+        val attribute = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH) ?: return
+        attribute.modifiers.filter { it.key == HEARTS }.forEach(attribute::removeModifier)
+        if (on) {
+            attribute.addTransientModifier(org.bukkit.attribute.AttributeModifier(HEARTS, LootRules.CHARM_HEALTH, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER))
+            if (charmed.add(p.uniqueId) && p.health > 0) p.health = (p.health + LootRules.CHARM_HEALTH).coerceAtMost(attribute.value)
+        } else if (p.health > attribute.value) p.health = attribute.value
     }
 
     // ------------------------------------------------------------------ every tick
@@ -579,30 +686,25 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         }
         if (ticks % 5 != 0) return
         val standing = game.allPlayers().mapNotNull { it.player }.filter(::playing)
-        if (ticks % 10 == 0) standing.forEach(ChestLoot::stampTools)
+        if (ticks % 10 == 0) { standing.forEach(ChestLoot::stampTools); standing.forEach(::upgrades) }
         for (p in standing) {
             // Ground that will still be there: not an Ice Bridge, and not the edge of the world.
             if (p.isOnGround) {
                 val under = here.getBlockAt(floor(p.location.x).toInt(), floor(p.location.y - 0.2).toInt(), floor(p.location.z).toInt())
                 if (under.type.isSolid && under.type != Material.ICE) lastGround[p.uniqueId] = p.location.clone()
             }
-            // In a fire somebody lit.
-            val fire = fires[p.location.block] ?: fires[p.location.block.getRelative(0, -1, 0)]
-            if (fire != null) ignite(p, 3, Bukkit.getPlayer(fire.by)?.takeIf { it != p && it in enemies(p) })
-        }
-        if (fires.isNotEmpty()) fires.entries.removeIf { (block, fire) ->
-            val out = ticks >= fire.until || (block.type != Material.FIRE && block.type != Material.SOUL_FIRE)
-            if (out && (block.type == Material.FIRE || block.type == Material.SOUL_FIRE)) block.type = Material.AIR
-            out
         }
         // (A copy here too: the burn that kills the last but one ends the match.)
         if (ticks % 20 == 0) for ((id, burn) in burning.entries.toList()) {
             val victim = Bukkit.getPlayer(id)
             if (victim == null || !playing(victim) || ticks >= burn.until || victim.fireTicks <= 0) { victim?.takeIf { ticks >= burn.until }?.fireTicks = 0; burning.remove(id); continue }
             val by = burn.by?.let(Bukkit::getPlayer)?.takeIf { playing(it) }
-            BrawlDamageEvent(victim, by?.let { Damager.DamagerLivingEntity(it) } ?: Damager.System, LootRules.BURN_DAMAGE, damageType = BrawlDamageType.Projectile,
-                sourceName = "Fire", ignoreArmor = true).callEvent()
+            val burnt = BrawlDamageEvent(victim, by?.let { Damager.DamagerLivingEntity(it) } ?: Damager.System, LootRules.BURN_DAMAGE, damageType = BrawlDamageType.Projectile,
+                sourceName = "Fire", ignoreArmor = true)
+            burnt.callEvent()
+            tally("Fire", burnt.appliedDamage)
         }
+        if (ticks % 600 == 0) landedLine()
     }
 
     /** Sets [victim] alight for [seconds]; [by] is who gets the credit, if anybody. The kits of fire do not burn. */
@@ -614,8 +716,23 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         if (burn == null) burning[victim.uniqueId] = Burn(by?.uniqueId, until) else burn.until = maxOf(burn.until, until)
     }
 
+    /**
+     * [player] has eaten [loot]: the health a bite gives back at once ([LootRules.heals]), and a
+     * golden apple's hearts over the bar and healing. (The hunger is the eater's own business: the
+     * game's for a player, [ChestGame]'s for a bot.)
+     */
+    fun eaten(player: Player, loot: Loot) {
+        val max = player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+        val heal = LootRules.heals(loot.material, max)
+        if (heal > 0 && player.health > 0 && player.health < max) {
+            player.health = (player.health + heal).coerceAtMost(max)
+            player.world.spawnParticle(Particle.HEART, player.location.add(0.0, 1.9, 0.0), if (heal >= 6) 5 else 2, 0.3, 0.2, 0.3, 0.0)
+        }
+        if (loot == Loot.GOLDEN_APPLE || loot == Loot.ENCHANTED_GOLDEN_APPLE) apple(player, loot == Loot.ENCHANTED_GOLDEN_APPLE)
+    }
+
     /** A golden apple, eaten: hearts over the bar and a few seconds of healing, and no more than that for the enchanted one's four effects. */
-    fun apple(player: Player, enchanted: Boolean) {
+    private fun apple(player: Player, enchanted: Boolean) {
         listOf(PotionEffectType.ABSORPTION, PotionEffectType.REGENERATION, PotionEffectType.RESISTANCE, PotionEffectType.FIRE_RESISTANCE).forEach(player::removePotionEffect)
         val hearts = if (enchanted) LootRules.ENCHANTED_SHIELD else LootRules.APPLE_SHIELD
         val seconds = if (enchanted) LootRules.ENCHANTED_HEAL_SECONDS else LootRules.APPLE_HEAL_SECONDS
@@ -955,10 +1072,34 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
             for (enemy in enemies(player)) {
                 val share = LootRules.blast(enemy.location.add(0.0, 0.9, 0.0).distance(at), LootRules.FIREBALL_REACH)
                 if (share <= 0.0) continue
-                hit(enemy, player, LootRules.FIREBALL_DAMAGE * share, "Fireball", 1.2 * share, at, BrawlDamageType.Explosion)
-                if (playing(enemy)) ignite(enemy, 3, player)
+                hit(enemy, player, LootRules.FIREBALL_DAMAGE * share, "Fireball", LootRules.FIREBALL_KNOCKBACK * share, at, BrawlDamageType.Explosion)
+                if (playing(enemy)) ignite(enemy, LootRules.FIREBALL_BURNS, player)
             }
         }
+        return true
+    }
+
+    /**
+     * A bot shoots the bow or crossbow it carries along [aim]: the arrow a player's would be, with
+     * the bow drawn [BOT_DRAW] of the way. (A bot has no hand to draw one with, so the arrow is
+     * let fly for it; what it does to whoever it hits is the same.)
+     */
+    fun shoot(bot: Player, aim: Vector, bolt: Boolean): Boolean {
+        if (!playing(bot) || aim.lengthSquared() < 1e-6) return false
+        val arrow = runCatching { bot.launchProjectile(org.bukkit.entity.Arrow::class.java, aim.clone().normalize().multiply(if (bolt) BOLT_SPEED else ARROW_SPEED * BOT_DRAW)) }.getOrNull() ?: return false
+        arrow.persistentDataContainer.set(shot, PersistentDataType.DOUBLE, if (bolt) LootRules.BOLT_DAMAGE else LootRules.arrowDamage(BOT_DRAW))
+        arrow.pickupStatus = AbstractArrow.PickupStatus.DISALLOWED
+        bot.world.playSound(bot.location, if (bolt) Sound.ITEM_CROSSBOW_SHOOT else Sound.ENTITY_ARROW_SHOOT, 1f, 1f)
+        CombatLogService.abilityUsed(bot, if (bolt) "crossbow" else "bow")
+        return true
+    }
+
+    /** A bot throws one of its snowballs along [aim]. */
+    fun pelt(bot: Player, aim: Vector): Boolean {
+        if (!playing(bot) || aim.lengthSquared() < 1e-6) return false
+        val ball = runCatching { bot.launchProjectile(org.bukkit.entity.Snowball::class.java, aim.clone().normalize().multiply(PELLET_SPEED)) }.getOrNull() ?: return false
+        ball.persistentDataContainer.set(shot, PersistentDataType.DOUBLE, LootRules.PELLET_DAMAGE)
+        bot.world.playSound(bot.location, Sound.ENTITY_SNOWBALL_THROW, 0.6f, 0.9f)
         return true
     }
 
@@ -967,15 +1108,26 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         thrown.forEach { it.display.remove() }
         tnts.forEach { it.entity.remove() }
         thrown.clear(); tnts.clear(); laying.clear(); iced.clear(); holds.clear(); told.clear()
-        lastGround.clear(); lastUse.clear(); burning.clear(); fires.clear()
+        lastGround.clear(); lastUse.clear(); burning.clear()
+        landedLine(); landed.clear()
+        // Nobody carries anything that lasts past the match: the tools are the mode's again, the two hearts are off the bar.
+        game.allPlayers().mapNotNull { it.player }.forEach { carry(it, emptySet(), quiet = true) }
+        charmed.clear()
     }
 
     companion object {
-        /** Ticks a fire lit with flint and steel burns. */
-        const val FIRE_TICKS = 160
+        private val HEARTS = NamespacedKey("ssm", "loot_hearts")
+        /** What the finds that last are made of: nothing else in an inventory is looked at for them. */
+        private val UPGRADE_MATERIALS = LootRules.UPGRADES.map { it.material }.toSet()
         /** Kits that fire does nothing to (the same three the kits' own fire leaves alone). */
         val FIREPROOF = setOf("blaze", "magma_cube", "enderman")
         /** A fireball in the air, against an item in a frame: about a block across. */
         const val FIREBALL_SIZE = 2.2f
+        /** Blocks a tick: an arrow off a bow drawn all the way, a crossbow's, a thrown snowball (the game's own). */
+        const val ARROW_SPEED = 3.0
+        const val BOLT_SPEED = 3.15
+        const val PELLET_SPEED = 1.5
+        /** How far a bot draws a bow: not quite all the way, as somebody shooting in a hurry. */
+        const val BOT_DRAW = 0.8
     }
 }

@@ -32,7 +32,7 @@ class ChestRulesTest : StringSpec({
         LootRules.Loot.CHAINMAIL_HELMET.guideSlot shouldBe 10
         LootRules.Loot.BOW.guideSlot shouldBe 19
         LootRules.Loot.GOLDEN_APPLE.guideSlot shouldBe 28
-        LootRules.Loot.SHIELD.guideSlot shouldBe 37
+        LootRules.Loot.RECHARGE_CLOCK.guideSlot shouldBe 37
         LootRules.Loot.TRIDENT.guideSlot shouldBe 46
         LootRules.Loot.REVERSE_MAGNET.guideSlot shouldBe 53
         LootRules.Loot.entries.map { it.guideSlot }.toSet().size shouldBe 48
@@ -97,7 +97,7 @@ class ChestRulesTest : StringSpec({
         LootRules.inCone(LootRules.INFERNO_REACH + 1, 0.0, LootRules.INFERNO_REACH, LootRules.INFERNO_ARC) shouldBe false
         LootRules.inCone(0.8, 150.0, LootRules.TORNADO_REACH, LootRules.TORNADO_ARC) shouldBe true
         // A use is a part of what the one click was: thirty of them are more, one is less.
-        (LootRules.INFERNO_DAMAGE <= 1.0 && LootRules.TORNADO_LIFT < 1.0 && LootRules.REPEL_PUSH < 1.0) shouldBe true
+        (LootRules.INFERNO_DAMAGE <= 2.0 && LootRules.TORNADO_LIFT < 1.0 && LootRules.REPEL_PUSH < 1.0) shouldBe true
         LootRules.HELD.forEach { (it.text!!.startsWith("Hold right-click")) shouldBe true }
     }
 
@@ -114,13 +114,14 @@ class ChestRulesTest : StringSpec({
             setOf("IRON_SWORD", "DIAMOND_SWORD", "IRON_AXE", "DIAMOND_AXE", "IRON_PICKAXE", "DIAMOND_PICKAXE")
     }
 
-    "a weapon out of a chest hits as hard as it does, unless the fighter's own hit is harder; a shield halves what comes from in front" {
+    "a weapon out of a chest hits as hard as it does, unless the fighter's own hit is harder; a shield takes three quarters of what comes from in front" {
         LootRules.hit(5.0, "DIAMOND_SWORD") shouldBe 8.0
         LootRules.hit(7.0, "IRON_AXE") shouldBe 7.0
         LootRules.hit(6.0, "STICK") shouldBe 6.0
         (LootRules.weaponDamage("DIAMOND_SWORD") > LootRules.weaponDamage("IRON_SWORD")) shouldBe true
         (LootRules.arrowDamage(1.0) > LootRules.arrowDamage(0.2)) shouldBe true
-        LootRules.shielded(10.0, true, 20.0) shouldBe 5.0
+        LootRules.shielded(10.0, true, 20.0) shouldBe 2.5
+        LootRules.shielded(10.0, true, 89.0) shouldBe 2.5
         LootRules.shielded(10.0, true, 150.0) shouldBe 10.0
         LootRules.shielded(10.0, false, 0.0) shouldBe 10.0
         // A blast does all of its damage at the middle and none outside its reach.
@@ -133,6 +134,85 @@ class ChestRulesTest : StringSpec({
         LootRules.food("DIRT") shouldBe 0
     }
 
+    "the rework of 2026-12-08: the same picture of 48, without the three things nobody used and with three finds that last" {
+        // Raw porkchop, eggs and flint and steel are gone; what came in their place is carried, not used.
+        LootRules.Loot.entries.map { it.name }.none { it in setOf("RAW_PORKCHOP", "EGGS", "FLINT_AND_STEEL") } shouldBe true
+        LootRules.UPGRADES shouldBe setOf(LootRules.Loot.RECHARGE_CLOCK, LootRules.Loot.JUMP_CHARM, LootRules.Loot.HEART_CHARM)
+        LootRules.Loot.entries.filter { it.kind == LootRules.Kind.UPGRADE }.toSet() shouldBe LootRules.UPGRADES
+        LootRules.UPGRADES.forEach { (it.text!!.startsWith("While you carry it, ")) shouldBe true; it.about shouldBe 1 }
+        // (No two of them, and nothing else in a chest, are made of the same thing: that is how one is told in an inventory.)
+        LootRules.Loot.entries.map { it.material }.toSet().size shouldBe 48
+        // Where things went: cooked beef and the rod down to common, the shield and the Fireball down to uncommon.
+        listOf(LootRules.Loot.COOKED_BEEF, LootRules.Loot.FISHING_ROD, LootRules.Loot.SNOWBALLS, LootRules.Loot.RAW_BEEF).forEach { it.rarity shouldBe LootRules.Rarity.COMMON }
+        listOf(LootRules.Loot.SHIELD, LootRules.Loot.FIRE_CHARGE, LootRules.Loot.JUMP_CHARM).forEach { it.rarity shouldBe LootRules.Rarity.UNCOMMON }
+        listOf(LootRules.Loot.RECHARGE_CLOCK, LootRules.Loot.HEART_CHARM).forEach { it.rarity shouldBe LootRules.Rarity.RARE }
+        // The special items are still the bottom row, and armor and weapons are where they were.
+        LootRules.Loot.entries.takeLast(8).map { it.name } shouldBe
+            listOf("TRIDENT", "ICE_BRIDGE", "THROWABLE_TNT", "SAFE_TELEPORT", "INFERNO_STAFF", "POCKET_TORNADO", "MAGNET", "REVERSE_MAGNET")
+        LootRules.Loot.IRON_SWORD.guideSlot shouldBe 26
+        LootRules.Loot.DIAMOND_SWORD.guideSlot shouldBe 44
+        LootRules.Loot.DIAMOND_HELMET.guideSlot shouldBe 38
+        LootRules.Loot.IRON_HELMET.guideSlot shouldBe 30
+    }
+
+    "bigger stacks: sixteen snowballs give or take, three fireballs, two of a special item, and a bow has its arrows beside it" {
+        val balls = (0 until 200).map { LootRules.amount(LootRules.Loot.SNOWBALLS, Random(it)) }
+        (balls.min() >= 12 && balls.max() <= 20) shouldBe true
+        // The two or three of a special item are that many exactly, every time.
+        repeat(40) { seed ->
+            LootRules.amount(LootRules.Loot.FIRE_CHARGE, Random(seed)) shouldBe 3
+            LootRules.amount(LootRules.Loot.THROWABLE_TNT, Random(seed)) shouldBe 2
+            LootRules.amount(LootRules.Loot.SAFE_TELEPORT, Random(seed)) shouldBe 2
+            LootRules.amount(LootRules.Loot.ICE_BRIDGE, Random(seed)) shouldBe 2
+            LootRules.amount(LootRules.Loot.RECHARGE_CLOCK, Random(seed)) shouldBe 1
+        }
+        (0 until 60).map { LootRules.amount(LootRules.Loot.COOKED_BEEF, Random(it)) }.all { it in 3..5 } shouldBe true
+        LootRules.comesWith(LootRules.Loot.BOW) shouldBe LootRules.Loot.ARROWS
+        LootRules.comesWith(LootRules.Loot.CROSSBOW) shouldBe LootRules.Loot.ARROWS
+        LootRules.Loot.entries.filter { it != LootRules.Loot.BOW && it != LootRules.Loot.CROSSBOW }.all { LootRules.comesWith(it) == null } shouldBe true
+    }
+
+    "what is thrown and shot hits about twice as hard as it did, and shoves" {
+        // (Before: an arrow 2 to 6, a bolt 6, a fireball 5 within 3 blocks, a TNT 8 within 4.5, a snowball half a point.)
+        LootRules.arrowDamage(0.0) shouldBe 3.0
+        LootRules.arrowDamage(1.0) shouldBe 9.0
+        LootRules.BOLT_DAMAGE shouldBe 10.0
+        (LootRules.FIREBALL_DAMAGE >= 5.0 * 1.6 && LootRules.FIREBALL_REACH > 3.0) shouldBe true
+        (LootRules.TNT_DAMAGE >= 8.0 * 1.6 && LootRules.TNT_REACH > 4.5 && LootRules.TNT_KNOCKBACK > 2.2) shouldBe true
+        (LootRules.PELLET_DAMAGE >= 1.0 && LootRules.PELLET_KNOCKBACK >= 2.4) shouldBe true
+        LootRules.INFERNO_DAMAGE shouldBe 1.5
+        // A snowball's shove against a sword's: the shove goes by the logarithm of the damage (2 at the least) times this.
+        val snowball = kotlin.math.log10(2.0) * LootRules.PELLET_KNOCKBACK
+        val sword = kotlin.math.log10(7.0) * 1.0
+        (snowball >= sword) shouldBe true
+        // Weapons in the hand are what they were.
+        LootRules.weaponDamage("DIAMOND_SWORD") shouldBe 8.0
+        LootRules.weaponDamage("IRON_SWORD") shouldBe 7.0
+        LootRules.TRIDENT_THROWN shouldBe 7.0
+    }
+
+    "food heals: a heart for raw beef, two for cooked, three for a golden apple, all of it for an enchanted one" {
+        LootRules.heals("BEEF") shouldBe 2.0
+        LootRules.heals("COOKED_BEEF") shouldBe 4.0
+        LootRules.heals("GOLDEN_APPLE") shouldBe 6.0
+        LootRules.heals("ENCHANTED_GOLDEN_APPLE") shouldBe 20.0
+        // (All of it is all of what the eater has: a Heart Charm's two hearts too.)
+        LootRules.heals("ENCHANTED_GOLDEN_APPLE", 24.0) shouldBe 24.0
+        LootRules.heals("DIRT") shouldBe 0.0
+        LootRules.heals(null) shouldBe 0.0
+        // Everything that is food in a chest gives health back, and nothing else does.
+        LootRules.Loot.entries.forEach { (LootRules.heals(it.material) > 0) shouldBe (it.kind == LootRules.Kind.FOOD) }
+        LootRules.CHARM_HEALTH shouldBe 4.0
+    }
+
+    "the fishing rod yanks whoever it hooks most of the way over, harder the further off, and never without end" {
+        (LootRules.rodPull(4.0) < LootRules.rodPull(10.0) && LootRules.rodPull(10.0) < LootRules.rodPull(16.0)) shouldBe true
+        LootRules.rodPull(0.5) shouldBe 0.6
+        LootRules.rodPull(200.0) shouldBe 1.9
+        (LootRules.rodLift(4.0) > 0.3 && LootRules.rodLift(200.0) <= 0.6) shouldBe true
+        (LootRules.ROD_GAP_TICKS >= 60) shouldBe true
+    }
+
     "Skywars and Survival Games play every kit weaker; the normal game and Domination are as they were" {
         for (mode in listOf(OtherMode.SKYWARS, OtherMode.SURVIVAL_GAMES)) {
             mode.cooldownScale shouldBe 2.0
@@ -140,6 +220,9 @@ class ChestRulesTest : StringSpec({
             mode.knockbackScale shouldBe 0.8
             mode.chargeScale shouldBe 0.5
             mode.toolNotes.joinToString(" ").let { (("2x cooldown" in it) && ("-10% damage" in it) && ("-20% knockback" in it)) shouldBe true }
+            // With a Recharge Clock the tool says only what is still so: the damage and the knockback, not the cooldown.
+            mode.clockNotes shouldBe listOf("-10% damage, -20% knockback")
+            mode.toolNotes shouldBe listOf("2x cooldown, XP bar fills 2x slower") + mode.clockNotes
         }
         OtherMode.DOMINATION.let { listOf(it.cooldownScale, it.damageScale, it.knockbackScale, it.chargeScale) shouldBe listOf(1.0, 1.0, 1.0, 1.0); it.toolNotes shouldBe emptyList() }
         // The players picked in Game Settings are a share of the mode, and the menu says which.

@@ -1348,6 +1348,92 @@ class BotsCommand : KoinComponent {
         }
     }
 
+    @Execute(name = "reworktest")
+    @Description("Debug: in every Skywars or Survival Games match (best with idle bots) one fighter is given each reworked chest item in turn: the Recharge Clock (cooldown and how the tools look, with it and after it is gone), the Jump Charm, the Heart Charm, food and both apples eaten when hurt, a snowball, an arrow and a fishing rod's hook on another put in front of it; what each did is logged as [mode]")
+    fun reworkTest(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val rules = dev.betrix.superSmashMobsBrawl.minigames.LootRules
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        val upgrades = dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades
+        val art = dev.betrix.superSmashMobsBrawl.services.AbilityArt
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        for (game in minigameService.activeMinigames()) {
+            val mode = game.modeGame as? dev.betrix.superSmashMobsBrawl.minigames.ChestGame ?: continue
+            if (game.getState() != dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS) continue
+            val living = game.allPlayers().mapNotNull { it.player }.filter { it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) }
+            val user = living.getOrNull(0) ?: continue
+            val victim = living.getOrNull(1) ?: continue
+            val play = mode.testPlay()
+            val world = user.world
+            fun log(text: String) = plugin.logger.info("[mode] rework test, ${game.mode?.label}: $text")
+            val centre = world.worldBorder.center
+            val base = user.location.clone()
+            val way = org.bukkit.util.Vector(centre.x - base.x, 0.0, centre.z - base.z).let { if (it.lengthSquared() < 1.0) org.bukkit.util.Vector(1, 0, 0) else it.normalize() }
+            fun face() { val l = base.clone(); l.direction = way; user.teleport(l) }
+            fun maxOf(p: Player) = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+            fun put(far: Double) {
+                val x = base.x + way.x * far; val z = base.z + way.z * far
+                val y = world.getHighestBlockYAt(kotlin.math.floor(x).toInt(), kotlin.math.floor(z).toInt(), org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1.0
+                victim.teleport(org.bukkit.Location(world, x, y, z)); victim.velocity = org.bukkit.util.Vector(0, 0, 0); victim.fireTicks = 0
+                victim.health = maxOf(victim); victim.noDamageTicks = 0
+            }
+            fun flat(a: org.bukkit.Location, b: org.bukkit.Location) = kotlin.math.hypot(a.x - b.x, a.z - b.z)
+            fun aimAt(): org.bukkit.util.Vector = victim.location.add(0.0, 1.0, 0.0).toVector().subtract(user.eyeLocation.toVector()).normalize()
+            val spare = 20
+            fun carry(loot: dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot?) { user.inventory.setItem(spare, loot?.let { chestLoot.stack(it) }) }
+            fun tools(): String = (0..35).mapNotNull { user.inventory.getItem(it) }.filter { art.abilityOf(it) != null }
+                .joinToString("; ") { "${it.type.name.lowercase()} \"${it.itemMeta?.customName()?.let(plainText::serialize)}\" [${it.itemMeta?.lore()?.joinToString(" / ") { line -> plainText.serialize(line) }}]" }
+            fun state(): String {
+                val kit = kits.getKitForPlayer(user)
+                val ability = kit?.abilityIds()?.firstOrNull()?.let { kit.getAbility(it) }
+                return "carries ${upgrades.of(user).map { it.id }}; ${ability?.id} cooldown ${ability?.cooldownNow()} s; XP bar speed ${upgrades.chargeScale(user, game.mode)}, jump ${upgrades.jumpScale(user, game.mode)}; " +
+                    "health ${"%.1f".format(user.health)} of ${"%.1f".format(maxOf(user))}; tools ${kit?.modeLooks()}, not found by their ability: ${kit?.toolsUnknown()}"
+            }
+            var when_ = 0L
+            fun step(after: Long, what: () -> Unit) { when_ += after; org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable { runCatching(what).onFailure { log("FAILED: $it"); it.printStackTrace() } }, when_) }
+            var healthWas = 0.0; var farWas = 0.0
+            step(1) { face(); put(30.0); carry(null); user.health = maxOf(user)
+                log("${BotManager.displayNameOf(user)} (${kits.getKitForPlayer(user)?.id}) as the match has them: ${state()}")
+                log("the tools: ${tools()}")
+                carry(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.RECHARGE_CLOCK) }
+            step(15) { log("a Recharge Clock in the backpack: ${state()}"); log("the tools: ${tools()}"); carry(null) }
+            step(15) { log("the Clock gone again: ${state()}"); log("the tools: ${tools()}"); carry(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.JUMP_CHARM) }
+            step(15) { log("a Jump Charm: ${state()}"); user.health = 10.0; carry(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.HEART_CHARM) }
+            step(15) { log("a Heart Charm, found at 10.0 health: ${state()}"); carry(null) }
+            step(15) { log("the Heart Charm gone: ${state()}"); carry(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.HEART_CHARM) }
+            step(15) { log("the same Heart Charm picked up again (the two hearts come empty this time): ${state()}"); carry(null) }
+            // Food: what a bite gives back, and whether the game lets it be eaten with the bar full.
+            step(15) {
+                for (food in listOf(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.RAW_BEEF, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.COOKED_BEEF,
+                    dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.GOLDEN_APPLE, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.ENCHANTED_GOLDEN_APPLE)) {
+                    user.health = 5.0; user.absorptionAmount = 0.0
+                    val stack = chestLoot.stack(food)
+                    play.eaten(user, food)
+                    log("${food.id} eaten at 5.0 health: ${"%.1f".format(user.health)} health, ${"%.1f".format(user.absorptionAmount)} over the bar; eaten with the hunger bar full: " +
+                        "${stack.getData(io.papermc.paper.datacomponent.DataComponentTypes.FOOD)?.canAlwaysEat()}; tooltip ${stack.itemMeta?.lore()?.joinToString(" / ") { plainText.serialize(it) }}")
+                }
+                user.health = maxOf(user); user.clearActivePotionEffects()
+            }
+            step(10) { face(); put(6.0); healthWas = victim.health; farWas = flat(victim.location, base); log("a snowball at one 6 blocks off: thrown ${play.pelt(user, aimAt())}") }
+            step(25) { log("a second on: they lost ${"%.1f".format(healthWas - victim.health)} health and are ${"%.1f".format(flat(victim.location, base) - farWas)} blocks further off") }
+            step(5) { put(12.0); healthWas = victim.health; farWas = flat(victim.location, base); log("an arrow as a bot shoots one, at one 12 blocks off: shot ${play.shoot(user, aimAt(), false)}") }
+            step(25) { log("a second on: they lost ${"%.1f".format(healthWas - victim.health)} health and are ${"%.1f".format(flat(victim.location, base) - farWas)} blocks further off") }
+            step(5) { put(12.0); healthWas = victim.health; log("a crossbow's: shot ${play.shoot(user, aimAt(), true)}") }
+            step(25) { log("a second on: they lost ${"%.1f".format(healthWas - victim.health)} health") }
+            step(5) { put(10.0); healthWas = victim.health; farWas = flat(victim.location, base)
+                user.inventory.setItem(0, chestLoot.stack(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.FISHING_ROD)); user.inventory.heldItemSlot = 0
+                val hook = user.launchProjectile(org.bukkit.entity.FishHook::class.java, aimAt().multiply(1.6).add(org.bukkit.util.Vector(0.0, 0.12, 0.0)))
+                log("a fishing rod cast at one 10 blocks off: hook in the air ${hook.isValid}") }
+            step(30) { log("a second and a half on: they lost ${"%.1f".format(healthWas - victim.health)} health and are ${"%.1f".format(farWas - flat(victim.location, base))} blocks nearer (${"%.1f".format(flat(victim.location, base))} off); " +
+                "the rod can be cast again in ${user.getCooldown(org.bukkit.Material.FISHING_ROD)} ticks; hooks left in the world ${world.getEntitiesByClass(org.bukkit.entity.FishHook::class.java).size}")
+                user.inventory.setItem(0, null)
+                log("a shield up takes ${"%.1f".format(10.0 - rules.shielded(10.0, true, 20.0))} of a hit of 10 from in front; a chest's stacks: " +
+                    listOf("SNOWBALLS", "FIRE_CHARGE", "THROWABLE_TNT", "SAFE_TELEPORT", "ICE_BRIDGE", "COOKED_BEEF", "ARROWS").joinToString(", ") { name ->
+                        val loot = dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.valueOf(name); val got = List(40) { rules.amount(loot) }; "${loot.id} ${got.min()}-${got.max()}" } + "; rework test done") }
+        }
+    }
+
     @Execute(name = "villagertest")
     @Description("Debug: in every match that is on a fighter is made a Villager and changes art, in Skywars and Survival Games with found armor on and its dye moved; where its compass and dye are, what it wears and what that counts for are logged as [mode]")
     fun villagerTest(@Context sender: CommandSender) {

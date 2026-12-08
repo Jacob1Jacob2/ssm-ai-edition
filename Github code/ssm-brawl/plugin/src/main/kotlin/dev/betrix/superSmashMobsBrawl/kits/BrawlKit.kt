@@ -270,6 +270,12 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
     /** Ability Art was switched: every ability's own copy of its tool follows (see [BrawlAbility.redrawTool]). */
     fun redrawTools() = abilities.forEach { it.redrawTool() }
 
+    /** A Recharge Clock was found ([normal]) or is carried no longer: every ability's tool is the normal one, or the mode's gold one again (see [BrawlAbility.modeTool]). */
+    fun modeTools(normal: Boolean) = abilities.toList().forEach { it.modeTool(normal) }
+
+    /** Debug: how each ability's tool looks just now in Skywars and Survival Games ("gold" or "normal"). */
+    fun modeLooks(): List<String> = abilities.mapNotNull { a -> a.modeLook()?.let { "${a.id}=$it" } }
+
     /** Debug: the abilities whose tool, as they remember it, is not in the inventory. */
     fun toolsUnknown(): List<String> = abilities.filterNot { it.toolKnown() }.map { it.id }
 

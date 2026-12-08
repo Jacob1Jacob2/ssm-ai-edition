@@ -21,16 +21,24 @@ object ModeTools {
     fun tagged(name: Component, tag: String): Component =
         name.append(Component.text(" $tag", NamedTextColor.GOLD).decoration(TextDecoration.BOLD, false).decoration(TextDecoration.ITALIC, false))
 
-    /** An ability tool as [mode] has it: untouched in the normal game and in Domination. */
-    fun dress(mode: OtherMode?, item: ItemStack): ItemStack {
+    /**
+     * An ability tool as [mode] has it: untouched in the normal game and in Domination.
+     *
+     * [normal] is the tool of somebody carrying a Recharge Clock, whose abilities recharge as fast
+     * as in the normal game (the user, 2026-12-08: "make sure it isnt the gold tool anymore and
+     * instead the normal one"): made of what it was made of, under its own name, and of the mode's
+     * lines only the ones that are still so ([OtherMode.clockNotes]).
+     */
+    fun dress(mode: OtherMode?, item: ItemStack, normal: Boolean = false): ItemStack {
         val tag = mode?.toolTag ?: return item
-        val golden = gold(item.type)
+        val golden = if (normal) item.type else gold(item.type)
         val dressed = if (golden == item.type) item else item.withType(golden)
+        val notes = if (normal) mode.clockNotes else mode.toolNotes
         dressed.editMeta { meta ->
-            meta.customName()?.let { meta.customName(tagged(it, tag)) }
+            if (!normal) meta.customName()?.let { meta.customName(tagged(it, tag)) }
             // What the mode does to the kit, under the ability's own line (the user, 2026-12-01: "it should say this in the tooltip").
-            if (mode.toolNotes.isNotEmpty()) meta.lore((meta.lore() ?: emptyList()) +
-                mode.toolNotes.map { Component.text(it, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false) })
+            if (notes.isNotEmpty()) meta.lore((meta.lore() ?: emptyList()) +
+                notes.map { Component.text(it, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false) })
         }
         return dressed
     }

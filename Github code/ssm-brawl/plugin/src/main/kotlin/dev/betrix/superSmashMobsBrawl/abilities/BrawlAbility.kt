@@ -69,6 +69,57 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
         if (::hotbarItemStack.isInitialized) dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player, hotbarItemStack, id)
     }
 
+    /**
+     * The tool as Skywars and Survival Games have it, in gold, and the normal one: how it looks
+     * without a Recharge Clock and with one. Null where the mode leaves tools as they are.
+     */
+    private var modeLooks: Pair<ItemStack, ItemStack>? = null
+
+    /** Which of the two the tool is just now ("gold", "normal"), for a test to read; null where there is only the one. */
+    fun modeLook(): String? = modeLooks?.let { if (::hotbarItemStack.isInitialized && hotbarItemStack.type == it.second.type &&
+        hotbarItemStack.itemMeta?.customName() == it.second.itemMeta?.customName()) "normal" else "gold" }
+
+    /**
+     * Its player has found a Recharge Clock ([normal]) or no longer carries one: the tool is the
+     * normal one, or the mode's gold one again (the user, 2026-12-08: "when the abilities normal
+     * speed upgrade happens make sure it isnt the gold tool anymore and instead the normal one").
+     * It is changed where it lies, wherever that is: what it is made of, its name and its tooltip
+     * (the line about cooldowns goes, the one about damage and knockback stays: that is still so),
+     * and nothing else about it. The copy kept here changes with it, so that [teardown] still
+     * finds the tool it handed out, and so does one a Smash Crystal has put away.
+     */
+    fun modeTool(normal: Boolean) {
+        val looks = modeLooks ?: return
+        if (borrowed != null || !::hotbarItemStack.isInitialized) return
+        val look = if (normal) looks.second else looks.first
+        val name = look.itemMeta?.customName()
+        val lore = look.itemMeta?.lore()
+        // (Only the tool as one of its two looks: not while an Ability Upgrade has it in diamond, which puts back what it took.)
+        fun relook(item: ItemStack?): Boolean {
+            if (item == null || item.type.isAir || (item.type != looks.first.type && item.type != looks.second.type)) return false
+            val meta = item.itemMeta ?: return false
+            val data = meta.persistentDataContainer
+            if (data.get(abilityKey, PersistentDataType.STRING) != id || MysteryAbility.isBorrowed(item) ||
+                data.has(dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.KEY, PersistentDataType.STRING) ||
+                data.has(dev.betrix.superSmashMobsBrawl.smash.SmashItems.POWER, PersistentDataType.STRING)) return false
+            if (item.type == look.type && meta.customName() == name && meta.lore() == lore) return false
+            @Suppress("DEPRECATION")
+            if (item.type != look.type) item.type = look.type
+            item.editMeta { it.customName(name); it.lore(lore) }
+            dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player, item, id)
+            return true
+        }
+        relook(hotbarItemStack)
+        dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.redress { relook(it) }
+        val inventory = player.inventory
+        for (slot in 0 until inventory.size) {
+            val item = inventory.getItem(slot) ?: continue
+            if (relook(item)) inventory.setItem(slot, item)
+        }
+        val held = player.itemOnCursor
+        if (relook(held)) player.setItemOnCursor(held)
+    }
+
     /** Debug: is the tool, exactly as this ability remembers it, somewhere in the inventory (what [teardown] takes out)? */
     fun toolKnown(): Boolean = ::hotbarItemStack.isInitialized && player.inventory.contains(hotbarItemStack)
 
@@ -193,8 +244,18 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
         val lent = borrowed
         val made = if (lent != null) MysteryAbility.tool(lent, id) else (kitData?.id ?: "hub").let { kit -> dev.betrix.superSmashMobsBrawl.services.KitStatsService.dress(player, kit, id,
             dev.betrix.superSmashMobsBrawl.services.KitPresentation.abilityItem(kit, id)) }
-            // (Skywars and Survival Games: the tool in gold, with the mode's name at the end of its own.)
-            .let { dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(minigameService.getMinigameForPlayer(player)?.mode, it) }
+            // (Skywars and Survival Games: the tool in gold, with the mode's name at the end of its own.
+            // The normal tool is made beside it, for when its player finds a Recharge Clock: modeTool.)
+            .let { plain ->
+                val mode = minigameService.getMinigameForPlayer(player)?.mode
+                val clock = dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades.has(player, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.RECHARGE_CLOCK)
+                if (mode?.toolTag == null) plain else {
+                    val normal = dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(mode, plain.clone(), normal = true)
+                    val golden = dev.betrix.superSmashMobsBrawl.services.ModeTools.dress(mode, plain)
+                    modeLooks = golden.clone() to normal.clone()
+                    if (clock) normal else golden
+                }
+            }
         // (Last, once it is made of what it will be made of: drawn as its ability, if its player has that switched on.)
         hotbarItemStack = dev.betrix.superSmashMobsBrawl.services.AbilityArt.dress(player, made, id)
 
@@ -377,8 +438,9 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
      * an XP bar that fills by itself fills half as fast. Looked up once, when it is first asked for.
      */
     protected val matchMode: dev.betrix.superSmashMobsBrawl.services.OtherMode? by lazy { minigameService.getMinigameForPlayer(player)?.mode }
-    protected val modeCooldown: Double get() = matchMode?.cooldownScale ?: 1.0
-    protected val modeCharge: Double get() = matchMode?.chargeScale ?: 1.0
+    // (Not the mode's alone since 2026-12-08: somebody carrying a Recharge Clock has the kit's own. Asked every time, since a Clock comes and goes.)
+    protected val modeCooldown: Double get() = dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades.cooldownScale(player, matchMode)
+    protected val modeCharge: Double get() = dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades.chargeScale(player, matchMode)
 
     protected open val effectiveCooldown: Double
         get() {
@@ -388,6 +450,9 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
             val seconds = (dev.betrix.superSmashMobsBrawl.services.KitStatsService.cooldown(player, kitData?.id, id) ?: abilityData.cooldown.toDouble()) * modeCooldown
             return dev.betrix.superSmashMobsBrawl.smash.SmashService.session(player)?.cooldown(seconds) ?: seconds
         }
+
+    /** Debug: the cooldown in seconds as it is just now (the mode's, a Recharge Clock's, a crystal's). */
+    fun cooldownNow(): Double = effectiveCooldown
 
     fun activateFromSmash() { if(canActivate()) activate() }
     fun readyForBot(): Boolean = canActivate(false)

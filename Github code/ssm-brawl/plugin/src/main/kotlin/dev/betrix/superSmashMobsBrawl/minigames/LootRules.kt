@@ -13,11 +13,21 @@ import kotlin.random.Random
  * you see thats just around the amount you will get so it could be like 14 or whatever, and then
  * you get to the special items on the bottom". [Loot] is that picture, slot for slot: eight things
  * a row, two rows a rarity.
+ *
+ * Reworked 2026-12-08 (the user: "the items in skywars and survival games should be reworked
+ * because other than the armor upgrades and weapons they kinda suck"; in 123 kills of sixteen test
+ * matches 82 were hits by hand, 25 kit abilities, 13 the Inferno Staff, and one a Fireball out of 39
+ * thrown, none a TNT out of 24, none a bow, an egg, a snowball, a rod). They took all four parts
+ * offered: what is thrown and the special items hit about twice as hard and come in bigger stacks;
+ * food heals; three finds that last for as long as they are carried ([UPGRADES]); the rod, the
+ * shield, the bows, Safe Teleport and Ice Bridge reworked. Armor and weapons are as they were.
+ * Still eight a row and two rows a rarity: raw porkchop, eggs and flint and steel made way for the
+ * three new ones, and cooked beef and the rod came down a rarity, the shield and the Fireball too.
  */
 object LootRules {
     enum class Rarity(val label: String, val weight: Int) { COMMON("Common", 60), UNCOMMON("Uncommon", 30), RARE("Rare", 10) }
 
-    enum class Kind { BLOCK, ARMOR, WEAPON, TOOL, FOOD, THROWN, AMMO, SPECIAL, OTHER }
+    enum class Kind { BLOCK, ARMOR, WEAPON, TOOL, FOOD, THROWN, AMMO, SPECIAL, UPGRADE, OTHER }
 
     /**
      * One thing a chest may hold. [material] is the game's own name for what it is made of;
@@ -42,21 +52,21 @@ object LootRules {
         CHAINMAIL_LEGGINGS("CHAINMAIL_LEGGINGS", Rarity.COMMON, Kind.ARMOR),
         CHAINMAIL_BOOTS("CHAINMAIL_BOOTS", Rarity.COMMON, Kind.ARMOR),
         RAW_BEEF("BEEF", Rarity.COMMON, Kind.FOOD, 8),
-        RAW_PORKCHOP("PORKCHOP", Rarity.COMMON, Kind.FOOD, 8),
-        EGGS("EGG", Rarity.COMMON, Kind.THROWN, 8),
-        SNOWBALLS("SNOWBALL", Rarity.COMMON, Kind.THROWN, 8),
+        COOKED_BEEF("COOKED_BEEF", Rarity.COMMON, Kind.FOOD, 4),
+        SNOWBALLS("SNOWBALL", Rarity.COMMON, Kind.THROWN, 16),
+        FISHING_ROD("FISHING_ROD", Rarity.COMMON, Kind.OTHER),
         // Uncommon, first row
         BOW("BOW", Rarity.UNCOMMON, Kind.WEAPON),
         CROSSBOW("CROSSBOW", Rarity.UNCOMMON, Kind.WEAPON),
-        FISHING_ROD("FISHING_ROD", Rarity.UNCOMMON, Kind.OTHER),
-        FLINT_AND_STEEL("FLINT_AND_STEEL", Rarity.UNCOMMON, Kind.OTHER),
+        SHIELD("SHIELD", Rarity.UNCOMMON, Kind.OTHER),
+        JUMP_CHARM("RABBIT_FOOT", Rarity.UNCOMMON, Kind.UPGRADE, title = "Jump Charm", text = "While you carry it, your double jump is at full strength."),
         IRON_AXE("IRON_AXE", Rarity.UNCOMMON, Kind.WEAPON),
         IRON_PICKAXE("IRON_PICKAXE", Rarity.UNCOMMON, Kind.TOOL, skywarsOnly = true),
         ENDER_PEARLS("ENDER_PEARL", Rarity.UNCOMMON, Kind.THROWN, 8),
         IRON_SWORD("IRON_SWORD", Rarity.UNCOMMON, Kind.WEAPON),
         // Uncommon, second row
         GOLDEN_APPLE("GOLDEN_APPLE", Rarity.UNCOMMON, Kind.FOOD),
-        COOKED_BEEF("COOKED_BEEF", Rarity.UNCOMMON, Kind.FOOD, 8),
+        FIRE_CHARGE("FIRE_CHARGE", Rarity.UNCOMMON, Kind.THROWN, 3, title = "Fireball", text = "Click to throw a ball of fire."),
         IRON_HELMET("IRON_HELMET", Rarity.UNCOMMON, Kind.ARMOR),
         IRON_CHESTPLATE("IRON_CHESTPLATE", Rarity.UNCOMMON, Kind.ARMOR),
         IRON_LEGGINGS("IRON_LEGGINGS", Rarity.UNCOMMON, Kind.ARMOR),
@@ -64,19 +74,19 @@ object LootRules {
         DIAMOND_AXE("DIAMOND_AXE", Rarity.UNCOMMON, Kind.WEAPON),
         DIAMOND_PICKAXE("DIAMOND_PICKAXE", Rarity.UNCOMMON, Kind.TOOL, skywarsOnly = true),
         // Rare, first row
-        SHIELD("SHIELD", Rarity.RARE, Kind.OTHER),
+        RECHARGE_CLOCK("CLOCK", Rarity.RARE, Kind.UPGRADE, title = "Recharge Clock", text = "While you carry it, your abilities recharge at normal speed."),
         DIAMOND_HELMET("DIAMOND_HELMET", Rarity.RARE, Kind.ARMOR),
         DIAMOND_CHESTPLATE("DIAMOND_CHESTPLATE", Rarity.RARE, Kind.ARMOR),
         DIAMOND_LEGGINGS("DIAMOND_LEGGINGS", Rarity.RARE, Kind.ARMOR),
         DIAMOND_BOOTS("DIAMOND_BOOTS", Rarity.RARE, Kind.ARMOR),
         ENCHANTED_GOLDEN_APPLE("ENCHANTED_GOLDEN_APPLE", Rarity.RARE, Kind.FOOD),
-        FIRE_CHARGE("FIRE_CHARGE", Rarity.RARE, Kind.THROWN, title = "Fireball", text = "Click to throw a ball of fire."),
+        HEART_CHARM("HEART_POTTERY_SHERD", Rarity.RARE, Kind.UPGRADE, title = "Heart Charm", text = "While you carry it, you have 2 extra hearts."),
         DIAMOND_SWORD("DIAMOND_SWORD", Rarity.RARE, Kind.WEAPON),
         // Rare, second row: the special items
         TRIDENT("TRIDENT", Rarity.RARE, Kind.WEAPON),
-        ICE_BRIDGE("PACKED_ICE", Rarity.RARE, Kind.SPECIAL, title = "Ice Bridge", text = "Click to create an ice bridge in front of you."),
-        THROWABLE_TNT("TNT", Rarity.RARE, Kind.SPECIAL, title = "Throwable TNT", text = "Click to throw a TNT that explodes upon impact."),
-        SAFE_TELEPORT("NETHER_STAR", Rarity.RARE, Kind.SPECIAL, title = "Safe Teleport", text = "Click to teleport where you were last touching the ground."),
+        ICE_BRIDGE("PACKED_ICE", Rarity.RARE, Kind.SPECIAL, 2, title = "Ice Bridge", text = "Click to create an ice bridge in front of you."),
+        THROWABLE_TNT("TNT", Rarity.RARE, Kind.SPECIAL, 2, title = "Throwable TNT", text = "Click to throw a TNT that explodes upon impact."),
+        SAFE_TELEPORT("NETHER_STAR", Rarity.RARE, Kind.SPECIAL, 2, title = "Safe Teleport", text = "Click to teleport where you were last touching the ground."),
         INFERNO_STAFF("BLAZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Inferno Staff", text = "Hold right-click to shoot fire in front of you, setting players alight."),
         POCKET_TORNADO("BREEZE_ROD", Rarity.RARE, Kind.SPECIAL, title = "Pocket Tornado", text = "Hold right-click to blow a gust in front of you that launches enemies into the air."),
         MAGNET("IRON_HORSE_ARMOR", Rarity.RARE, Kind.SPECIAL, title = "Magnet",
@@ -105,9 +115,22 @@ object LootRules {
         return pool.filter { it.rarity == rarity }.random(random)
     }
 
-    /** How many of it a stack found in a chest holds: the picture's number, give or take a quarter ("it could be like 14 or whatever"). */
-    fun amount(loot: Loot, random: Random = Random.Default): Int =
-        if (loot.about <= 1) 1 else random.nextInt(loot.about * 3 / 4, loot.about * 5 / 4 + 1)
+    /**
+     * How many of it a stack found in a chest holds: the picture's number, give or take a quarter
+     * ("it could be like 14 or whatever"). The two or three of a special item are that many exactly.
+     */
+    fun amount(loot: Loot, random: Random = Random.Default): Int = when {
+        loot.about <= 1 -> 1
+        loot.about <= EXACT -> loot.about
+        else -> random.nextInt(loot.about * 3 / 4, loot.about * 5 / 4 + 1)
+    }
+    const val EXACT = 3
+
+    /**
+     * What else goes into a chest with [loot]: a bow or a crossbow has arrows beside it, so that
+     * the one found is one that can be shot (a bow with no arrows was most bows).
+     */
+    fun comesWith(loot: Loot): Loot? = if (loot == Loot.BOW || loot == Loot.CROSSBOW) Loot.ARROWS else null
 
     /**
      * How many things a chest holds, for the item interval picked in Game Settings (the user,
@@ -202,24 +225,61 @@ object LootRules {
     fun toolKind(material: String?): String? = material?.uppercase()?.substringAfterLast('_')?.takeIf { it in TOOL_KINDS }
     private val TOOL_KINDS = setOf("SWORD", "AXE", "PICKAXE")
 
-    /** An arrow from a bow drawn [force] of the way (0 to 1), a crossbow's bolt, a thrown trident, a fireball. */
-    fun arrowDamage(force: Double): Double = 2.0 + 4.0 * force.coerceIn(0.0, 1.0)
-    const val BOLT_DAMAGE = 6.0
+    /**
+     * An arrow from a bow drawn [force] of the way (0 to 1), a crossbow's bolt, a thrown trident, a
+     * fireball. (Until 2026-12-08 an arrow was 2 to 6 and a bolt 6, with a hit by hand's shove; a
+     * fireball 5 within 3 blocks, alight for 3 seconds. Nobody was killed by any of them.)
+     */
+    fun arrowDamage(force: Double): Double = 3.0 + 6.0 * force.coerceIn(0.0, 1.0)
+    const val BOLT_DAMAGE = 10.0
+    /** How hard an arrow shoves, against a hit by hand of the same damage. */
+    const val ARROW_KNOCKBACK = 1.6
     const val TRIDENT_THROWN = 7.0
-    const val FIREBALL_DAMAGE = 5.0
-    const val FIREBALL_REACH = 3.0
-    /** A snowball or an egg is a shove and a scratch, as it always was. */
-    const val PELLET_DAMAGE = 0.5
-    const val PELLET_KNOCKBACK = 1.2
+    const val FIREBALL_DAMAGE = 9.0
+    const val FIREBALL_REACH = 4.5
+    const val FIREBALL_KNOCKBACK = 2.4
+    const val FIREBALL_BURNS = 4
+    /**
+     * A snowball is a real shove and a little damage. (Half a point and a nudge until 2026-12-08,
+     * "as it always was": about as far as a sword's hit throws somebody now, and further the more
+     * hurt they are.)
+     */
+    const val PELLET_DAMAGE = 1.5
+    const val PELLET_KNOCKBACK = 3.0
+
+    /**
+     * The fishing rod: whoever the hook lands on is yanked to whoever cast it, most of the way and
+     * off the ground, and the rod is no use again for [ROD_GAP_TICKS]. (The hook was a small shove
+     * the other way until 2026-12-08.)
+     */
+    const val ROD_DAMAGE = 1.0
+    const val ROD_GAP_TICKS = 80
+    /** The yank on somebody [far] blocks off: along the ground, and up. */
+    fun rodPull(far: Double): Double = (0.45 + 0.085 * far).coerceIn(0.6, 1.9)
+    fun rodLift(far: Double): Double = (0.32 + 0.012 * far).coerceAtMost(0.6)
 
     // ------------------------------------------------------------------ food
 
     /** Hunger points a bite gives back (the game's own numbers); 0 for what is not eaten. */
     fun food(material: String?): Int = when (material?.uppercase()) {
-        "BEEF", "PORKCHOP" -> 3
+        "BEEF" -> 3
         "COOKED_BEEF" -> 8
         "GOLDEN_APPLE", "ENCHANTED_GOLDEN_APPLE" -> 4
         else -> 0
+    }
+
+    /**
+     * Health a bite gives back at once, of [max] (the user, 2026-12-08, took "every bite of food
+     * heals a heart or two as well as filling hunger; a golden apple heals 3 hearts at once, an
+     * enchanted one heals you fully"). Food did nothing for health before. It can be eaten with the
+     * hunger bar full, since that is no longer all it is for.
+     */
+    fun heals(material: String?, max: Double = 20.0): Double = when (material?.uppercase()) {
+        "BEEF" -> 2.0
+        "COOKED_BEEF" -> 4.0
+        "GOLDEN_APPLE" -> 6.0
+        "ENCHANTED_GOLDEN_APPLE" -> max
+        else -> 0.0
     }
 
     /** What a golden apple gives on top: hearts over the bar (in health points), and seconds of healing. An enchanted one, twice that and no more. */
@@ -228,12 +288,25 @@ object LootRules {
     const val ENCHANTED_SHIELD = 8.0
     const val ENCHANTED_HEAL_SECONDS = 10
 
+    // ------------------------------------------------------------------ what lasts
+
+    /**
+     * The three finds that are not used but carried (the user, 2026-12-08, took "new finds you keep
+     * until you die, like armor: abilities recharge at normal speed (not 2x slower), full-strength
+     * double jump, +2 hearts"). Each undoes one of the things these modes take off a kit, or adds
+     * to it, for as long as it is somewhere in the inventory; it lies where its owner fell like
+     * anything else out of a chest. One is as good as two.
+     */
+    val UPGRADES: Set<Loot> = setOf(Loot.RECHARGE_CLOCK, Loot.JUMP_CHARM, Loot.HEART_CHARM)
+    /** The Heart Charm's two hearts, in health points. */
+    const val CHARM_HEALTH = 4.0
+
     // ------------------------------------------------------------------ the shield and the special items
 
-    /** A shield held up takes this share of a hit from in front; from behind, none of it. */
-    const val SHIELD_BLOCKS = 0.5
+    /** A shield held up takes this share of a hit from in front; from behind, none of it. (Half, within 80 degrees, until 2026-12-08.) */
+    const val SHIELD_BLOCKS = 0.75
     /** In front is within this many degrees of where the fighter is looking. */
-    const val SHIELD_ARC = 80.0
+    const val SHIELD_ARC = 90.0
 
     fun shielded(damage: Double, blocking: Boolean, angle: Double): Double =
         if (blocking && angle <= SHIELD_ARC) damage * (1 - SHIELD_BLOCKS) else damage
@@ -245,9 +318,10 @@ object LootRules {
     /** Seconds a block of an Ice Bridge lasts. */
     const val ICE_SECONDS = 15
 
-    const val TNT_DAMAGE = 8.0
-    const val TNT_REACH = 4.5
-    const val TNT_KNOCKBACK = 2.2
+    /** (8 within 4.5 blocks and a shove of 2.2 until 2026-12-08: twenty-four were thrown in sixteen matches and nobody died of one.) */
+    const val TNT_DAMAGE = 14.0
+    const val TNT_REACH = 6.0
+    const val TNT_KNOCKBACK = 3.2
     /** How far from where it goes off a thrown TNT takes blocks out (for ten seconds, as every blast in this game does). */
     const val TNT_BREAKS = 2.6
 
@@ -273,9 +347,10 @@ object LootRules {
 
     /** The staff's fire: out to [INFERNO_REACH] in front, [INFERNO_ARC] degrees to each side, this much a use to whoever is in it, alight for [INFERNO_BURNS] seconds. */
     /** (Eight until the user, 2026-12-01: "make the fire staff reach 50% longer and make the torado staff the same and more effective".) */
+    /** (One a use until 2026-12-08. Half as much again and not twice: it was already the one chest item that killed, 13 of 123.) */
     const val INFERNO_REACH = 12.0
     const val INFERNO_ARC = 16.0
-    const val INFERNO_DAMAGE = 1.0
+    const val INFERNO_DAMAGE = 1.5
     const val INFERNO_BURNS = 3
     /** A burning fighter loses this much a second, whatever they wear. */
     const val BURN_DAMAGE = 1.0

@@ -250,6 +250,8 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (on) for (chest in all) repeat(LootRules.chestItems(true, interval, random)) {
             val loot = LootRules.roll(skywars, random)
             put(chest, ChestLoot.stack(loot, LootRules.amount(loot, random))); items++
+            // (A bow has its arrows beside it: one found is one that can be shot.)
+            LootRules.comesWith(loot)?.let { put(chest, ChestLoot.stack(it, LootRules.amount(it, random))) }
         }
         var blocks = 0
         if (skywars) {
@@ -295,16 +297,26 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
     private val ARMOR_SLOTS = listOf(org.bukkit.inventory.EquipmentSlot.HEAD, org.bukkit.inventory.EquipmentSlot.CHEST,
         org.bukkit.inventory.EquipmentSlot.LEGS, org.bukkit.inventory.EquipmentSlot.FEET)
 
-    /** Is this something [bot] would take if it found it: better armor than it has on, a better weapon, food, blocks where they are of use, a special item? */
+    /**
+     * Is this something [bot] would take if it found it: better armor than it has on, a better
+     * weapon, food, blocks where they are of use, a special item? Since 2026-12-08 also what a
+     * bot now uses as a player does: a bow if it has none and arrows for it, snowballs, and the
+     * finds that last, a Recharge Clock and a Heart Charm. Not a Jump Charm: a bot's jumps are
+     * worked out beforehand for the weaker jump these modes have, and it would overshoot them all.
+     * Not a rod or a shield, which it has no use for.
+     */
     private fun wants(bot: Player, item: ItemStack): Boolean {
         val loot = ChestLoot.of(item) ?: return skywars && isBuilding(item)
+        fun carried(which: (LootRules.Loot) -> Boolean) = bot.inventory.contents.sumOf { stack -> if (ChestLoot.of(stack)?.let(which) == true) stack!!.amount else 0 }
         return when (loot.kind) {
             LootRules.Kind.BLOCK -> skywars
             LootRules.Kind.ARMOR -> LootRules.armorSlot(loot.material).let { it >= 0 && LootRules.betterArmor(loot.material, bot.inventory.getItem(ARMOR_SLOTS[it]).type.name) }
-            LootRules.Kind.WEAPON -> LootRules.weaponDamage(loot.material) > ChestLoot.weaponDamage(bot)
+            LootRules.Kind.WEAPON -> if (loot in BOWS) carried { it in BOWS } == 0 else LootRules.weaponDamage(loot.material) > ChestLoot.weaponDamage(bot)
             LootRules.Kind.FOOD -> bot.inventory.contents.count { ChestLoot.of(it)?.kind == LootRules.Kind.FOOD } < 3
-            LootRules.Kind.THROWN -> loot == LootRules.Loot.FIRE_CHARGE
+            LootRules.Kind.THROWN -> loot == LootRules.Loot.FIRE_CHARGE || (loot == LootRules.Loot.SNOWBALLS && carried { it == loot } < 32)
+            LootRules.Kind.AMMO -> carried { it == loot } < 16
             LootRules.Kind.SPECIAL -> true
+            LootRules.Kind.UPGRADE -> loot != LootRules.Loot.JUMP_CHARM && carried { it == loot } == 0
             else -> false
         }
     }
@@ -804,10 +816,17 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
      */
     private fun useItems(bot: Player) {
         val id = bot.uniqueId
-        if (bot.foodLevel <= EAT_AT) slotOf(bot) { LootRules.food(it.material) > 0 && it.rarity == LootRules.Rarity.COMMON || it == LootRules.Loot.COOKED_BEEF }?.let { slot ->
+        val plain = { loot: LootRules.Loot -> loot == LootRules.Loot.RAW_BEEF || loot == LootRules.Loot.COOKED_BEEF }
+        /** A bite of what is in [slot]: the hunger it fills and the health it gives back. */
+        fun bite(slot: Int): LootRules.Loot {
             val loot = ChestLoot.of(bot.inventory.getItem(slot))!!
             spend(bot, slot)
             bot.foodLevel = (bot.foodLevel + LootRules.food(loot.material)).coerceAtMost(20)
+            play.eaten(bot, loot)
+            return loot
+        }
+        if (bot.foodLevel <= EAT_AT) slotOf(bot, plain)?.let { slot ->
+            val loot = bite(slot)
             world.playSound(bot.location, Sound.ENTITY_GENERIC_EAT, 0.8f, 1f)
             log("${BotManager.displayNameOf(bot)} ate ${loot.id}: ${bot.foodLevel} points")
             return
@@ -815,12 +834,19 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         if (steps - (usedAt[id] ?: -100) < USE_EVERY) return
         val max = bot.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
         if (bot.health < max * 0.45) slotOf(bot) { it == LootRules.Loot.GOLDEN_APPLE || it == LootRules.Loot.ENCHANTED_GOLDEN_APPLE }?.let { slot ->
-            val enchanted = ChestLoot.of(bot.inventory.getItem(slot)) == LootRules.Loot.ENCHANTED_GOLDEN_APPLE
-            spend(bot, slot); usedAt[id] = steps
-            bot.foodLevel = (bot.foodLevel + 4).coerceAtMost(20)
-            play.apple(bot, enchanted)
+            val before = bot.health
+            bite(slot); usedAt[id] = steps
             world.playSound(bot.location, Sound.ENTITY_PLAYER_BURP, 0.8f, 1f)
-            log("${BotManager.displayNameOf(bot)} ate a golden apple at ${"%.1f".format(bot.health)} health")
+            log("${BotManager.displayNameOf(bot)} ate a golden apple at ${"%.1f".format(before)} health")
+            return
+        }
+        // Hurt, with something to eat and nobody near enough to stop it: a bite for the health in it, as a player
+        // takes one (a bite every couple of seconds is what eating takes them, too).
+        if (bot.health < max * EAT_HURT && play.enemies(bot).none { it.location.distanceSquared(bot.location) < EAT_CLEAR * EAT_CLEAR }) slotOf(bot, plain)?.let { slot ->
+            val before = bot.health
+            val loot = bite(slot); usedAt[id] = steps
+            world.playSound(bot.location, Sound.ENTITY_GENERIC_EAT, 0.8f, 1f)
+            log("${BotManager.displayNameOf(bot)} ate ${loot.id} for its health: ${"%.1f".format(before)} to ${"%.1f".format(bot.health)}")
             return
         }
         fun use(loot: LootRules.Loot, aim: org.bukkit.util.Vector? = null, target: Player? = null): Boolean {
@@ -856,6 +882,33 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
             if (use(LootRules.Loot.THROWABLE_TNT, lob)) return
             if (use(LootRules.Loot.FIRE_CHARGE, foe.location.add(0.0, 1.0, 0.0).toVector().subtract(bot.eyeLocation.toVector()).normalize())) return
             if (far >= MAGNET_FROM && hold(LootRules.Loot.MAGNET)) return
+        }
+        if (!bot.hasLineOfSight(foe)) return
+        // What is shot and thrown by hand, since 2026-12-08 (a bot left every bow and snowball where it lay
+        // until then): at where they are now, a little high for the way it drops, and a little off as a hand is.
+        fun aim(speed: Double, gravity: Double): org.bukkit.util.Vector {
+            val time = far / speed
+            val to = foe.location.add(0.0, 1.0 + 0.5 * gravity * time * time, 0.0).toVector().subtract(bot.eyeLocation.toVector()).normalize()
+            val random = java.util.concurrent.ThreadLocalRandom.current()
+            return to.add(org.bukkit.util.Vector(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).multiply(AIM_OFF)).normalize()
+        }
+        if (far in SHOOT_FROM..SHOOT_FAR) {
+            val bow = slotOf(bot) { it in BOWS }
+            val arrows = slotOf(bot) { it == LootRules.Loot.ARROWS }
+            if (bow != null && arrows != null) {
+                val bolt = ChestLoot.of(bot.inventory.getItem(bow)) == LootRules.Loot.CROSSBOW
+                if (play.shoot(bot, aim(if (bolt) LootPlay.BOLT_SPEED else LootPlay.ARROW_SPEED * LootPlay.BOT_DRAW, 0.05), bolt)) {
+                    spend(bot, arrows); usedAt[id] = steps; bot.swingMainHand()
+                    log("${BotManager.displayNameOf(bot)} shot at ${BotManager.displayNameOf(foe)}, ${"%.1f".format(far)} blocks off")
+                    return
+                }
+            }
+        }
+        if (far in PELT_FROM..PELT_FAR) slotOf(bot) { it == LootRules.Loot.SNOWBALLS }?.let { slot ->
+            if (!play.pelt(bot, aim(LootPlay.PELLET_SPEED, 0.03))) return@let
+            // (A snowball takes no drawing back: the next one comes sooner than anything else a bot uses.)
+            spend(bot, slot); usedAt[id] = steps - USE_EVERY + PELT_EVERY; bot.swingMainHand()
+            log("${BotManager.displayNameOf(bot)} threw a snowball at ${BotManager.displayNameOf(foe)}, ${"%.1f".format(far)} blocks off")
         }
     }
 
@@ -1344,6 +1397,24 @@ class ChestGame(private val game: BrawlMinigame, override val mode: OtherMode) :
         const val THROW_FAR = 15.0
         const val MAGNET_FROM = 7.0
         private val CLOSE_ITEMS = listOf(LootRules.Loot.INFERNO_STAFF, LootRules.Loot.POCKET_TORNADO, LootRules.Loot.REVERSE_MAGNET)
+        private val BOWS = setOf(LootRules.Loot.BOW, LootRules.Loot.CROSSBOW)
+        /** A bot with a bow and arrows shoots at somebody this far off; with snowballs it throws them from this far. */
+        const val SHOOT_FROM = 6.0
+        const val SHOOT_FAR = 24.0
+        const val PELT_FROM = 2.5
+        const val PELT_FAR = 10.0
+        /** Steps between two snowballs. */
+        const val PELT_EVERY = 3
+        /**
+         * How far off a bot's shot is, as a share of the way to what it shoots at (a block in twenty,
+         * give or take). It was a block in forty: in four test matches bots landed 163 of 350 arrows,
+         * which is better than anybody shoots, and the bow made 10 of the 28 kills. At the distances
+         * they shot from, a block in twenty is about one arrow in four.
+         */
+        const val AIM_OFF = 0.05
+        /** Under this share of its health a bot eats for the health in the food, if nobody is within [EAT_CLEAR] blocks of it. */
+        const val EAT_HURT = 0.7
+        const val EAT_CLEAR = 7.0
         /** How a TNT flies: blocks a tick along where it was thrown, and what gravity takes off its rise every tick. */
         const val THROW_SPEED = 1.05
         const val THROW_GRAVITY = 0.045

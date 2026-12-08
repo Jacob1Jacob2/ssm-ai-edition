@@ -29,7 +29,9 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
      * Games, where every kit's is weaker ([dev.betrix.superSmashMobsBrawl.services.OtherMode.jumpScale]).
      * It is the mode's doing and the same for every kit: no kit's own numbers are changed.
      */
-    protected val modeJump: Double by lazy { minigameService.getMinigameForPlayer(player)?.mode?.jumpScale ?: 1.0 }
+    protected val modeJump: Double get() = dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades.jumpScale(player, jumpMode)
+    /** (Looked up once. The mode's alone until 2026-12-08: somebody carrying a Jump Charm has all of the push, so it is asked every jump.) */
+    private val jumpMode by lazy { minigameService.getMinigameForPlayer(player)?.mode }
 
     /** The jump itself, as the kit has it and then as the mode has it. */
     protected fun jumpNow() {
