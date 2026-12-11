@@ -221,10 +221,14 @@ class DefaultCombatManager(private val minigame: BrawlMinigame) :
                     else victimPlayer.playSound(victimPlayer.eyeLocation, Sound.ENTITY_PLAYER_HURT, 1f, 1f)
                 }
                 if (newHealth <= 0.0) {
-                    // Prevent vanilla death and route through our brawl death flow
-                    victimPlayer.health = 1.0
-                    BrawlDeathEvent.call(victimPlayer, DeathReason.Damage)
-                    return@event
+                    // (An Evoker's ready Totem of Undying takes the hit instead: they live on, and the
+                    // knockback below still lands.)
+                    if (!dev.betrix.superSmashMobsBrawl.passives.TotemOfUndyingPassive.saves(victimPlayer)) {
+                        // Prevent vanilla death and route through our brawl death flow
+                        victimPlayer.health = 1.0
+                        BrawlDeathEvent.call(victimPlayer, DeathReason.Damage)
+                        return@event
+                    }
                 } else {
                     victimPlayer.health = newHealth
                 }

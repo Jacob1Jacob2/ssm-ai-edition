@@ -28,6 +28,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
     private val blocks=TripleBlockToss(s)
     private val polar=PolarBearSmashes(s)
     private val dolphin=DolphinSmashes(s)
+    private val evoker=EvokerSmashes(s)
     fun releaseBlocks(p:SmashPower)=blocks.release(p)
     fun base(p:SmashPower,key:String,fallback:Double):Double = p.spec.ability?.let { data.getAbility(it)?.metadata?.get(key)?.content?.toDoubleOrNull() } ?: fallback
     fun cooldown(p:SmashPower):Int = when {
@@ -35,7 +36,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
         p.spec.key=="slime:1" -> 1
         p.spec.key=="pig:1" -> 10
         p.spec.key=="goat:1" -> 10
-        p.spec.kit in setOf("mooshroom","phantom","dolphin") -> 10
+        p.spec.kit in setOf("mooshroom","phantom","dolphin","evoker") -> 10
         p.spec.cooldownTicks>0 -> p.spec.cooldownTicks
         else -> 1
     }
@@ -44,6 +45,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
         if(p.spec.key=="pig:3")farm.pigmanBegin()
         if(p.spec.kit=="polar_bear") {polar.begin(p);return}
         if(p.spec.kit=="dolphin") {dolphin.begin(p);return}
+        if(p.spec.kit=="evoker") {evoker.begin(p);return}
         if(newKits.handles(p)){newKits.begin(p);return}
         if(p.spec.kind==SmashKind.BURST) burst(p)
         if(p.spec.key=="villager:1") {
@@ -58,6 +60,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
         if(p.spec.key=="pig:3")s.pigmanSpeed(false)
         if(p.spec.kit=="polar_bear") {polar.end(p);return}
         if(p.spec.kit=="dolphin") {dolphin.end(p);return}
+        if(p.spec.kit=="evoker") {evoker.end(p);return}
         creeper.end(p)
         if(p.spec.key=="magma_cube:2")wolfMagma.stopFlash(p,false)
         if(p.spec.key=="witch:2")witch.end()
@@ -73,6 +76,8 @@ class SmashMoves(val s:SmashSession):KoinComponent {
         undead.tick(p)
         // (The Dolphin's abilities and its whirlpool run themselves once begun; its Breach is fed a tick of fuel at a time.)
         if(p.spec.kit=="dolphin") {dolphin.tick(p);return}
+        // (The Evoker's blue and yellow ones are read by its Vex and its totem; its red one runs itself once begun.)
+        if(p.spec.kit=="evoker") {evoker.tick(p);return}
         if(newKits.handles(p)){newKits.tick(p);return}
         if(p.spec.key=="witch:2")witch.tick(p)
         if(p.spec.key=="magma_cube:2"){wolfMagma.flash(p);return}
@@ -158,6 +163,7 @@ class SmashMoves(val s:SmashSession):KoinComponent {
     fun click(p:SmashPower,left:Boolean):Boolean {
         if(p.spec.kit=="polar_bear")return polar.click(p)
         if(p.spec.kit=="dolphin")return dolphin.click(p)
+        if(p.spec.kit=="evoker")return evoker.click(p)
         if(newKits.handles(p))return newKits.click(p)
         elemental.click(p)?.let {return it}
         if(p.spec.kind==SmashKind.FORM)return forms.click(p)

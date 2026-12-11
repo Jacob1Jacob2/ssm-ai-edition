@@ -15,8 +15,10 @@ object KitMenuLayout {
         "magma_cube" to 13,"witch" to 14,"wither_skeleton" to 15,"zombie" to 16,
         "cow" to 19,"horse" to 20,"pig" to 21,"blaze" to 22,"chicken" to 23,
         // (The Dolphin is the last of the purple kits: it comes after the Polar Bear.)
-        "guardian" to 24,"mooshroom" to 25,"sheep" to 28,"villager" to 29,"phantom" to 30,"polar_bear" to 31,"dolphin" to 32)
-    val comingSoon=listOf(33,34,38,39,40,41)
+        // (The Evoker, a purple kit too, comes after it.)
+        "guardian" to 24,"mooshroom" to 25,"sheep" to 28,"villager" to 29,"phantom" to 30,"polar_bear" to 31,"dolphin" to 32,
+        "evoker" to 33)
+    val comingSoon=listOf(34,38,39,40,41)
 }
 
 object MenuIcons {
@@ -57,7 +59,7 @@ object MenuIcons {
         "snowman" to "snowball","zombie" to "rotten_flesh","cow" to "milk_bucket","horse" to "iron_horse_armor","pig" to "porkchop",
         "blaze" to "blaze_powder","chicken" to "egg","guardian" to "prismarine_shard","witch" to "potion","villager" to "emerald",
         "goat" to "goat_horn","mooshroom" to "red_mushroom","phantom" to "phantom_membrane","polar_bear" to "cod",
-        "dolphin" to "tube_coral")
+        "dolphin" to "tube_coral","evoker" to "totem_of_undying")
     val cornerIcons:Set<String> =flatCornerIcons.keys+setOf("sheep","wither_skeleton")
     fun kit(id:String,fallback:Material)=ItemStack.of(when(id) {
         "skeleton"->Material.BOW;"wolf"->Material.BONE;"spider"->Material.SPIDER_EYE;"sheep"->Material.PLAYER_HEAD;"polar_bear"->Material.COD;else->fallback

@@ -23,7 +23,7 @@ object SmashKitEffects {
             "enderman","wither_skeleton" -> world.spawnParticle(Particle.PORTAL,at,count,spread,spread,spread,.1)
             "snowman" -> world.spawnParticle(Particle.SNOWFLAKE,at,count,spread,spread,spread,.02)
             "guardian","dolphin" -> world.spawnParticle(Particle.SPLASH,at,count,spread,spread,spread,.03)
-            "witch" -> world.spawnParticle(Particle.WITCH,at,count,spread,spread,spread,.02)
+            "witch","evoker" -> world.spawnParticle(Particle.WITCH,at,count,spread,spread,spread,.02)
             "phantom" -> world.spawnParticle(Particle.SOUL_FIRE_FLAME,at,count,spread,spread,spread,.01)
             "mooshroom" -> world.spawnParticle(Particle.BLOCK,at,count,spread,spread,spread,.02,Material.RED_MUSHROOM_BLOCK.createBlockData())
             "pig" -> world.spawnParticle(Particle.ITEM,at,count,spread,spread,spread,.02,ItemStack.of(Material.COOKED_PORKCHOP))
@@ -52,6 +52,7 @@ object SmashKitEffects {
             "guardian" -> Sound.ENTITY_GUARDIAN_ATTACK to 1f
             "dolphin" -> Sound.ENTITY_DOLPHIN_ATTACK to 1f
             "witch" -> Sound.ENTITY_WITCH_THROW to 1f
+            "evoker" -> Sound.ENTITY_EVOKER_CAST_SPELL to 1.2f
             "wither_skeleton" -> Sound.ENTITY_WITHER_SHOOT to 1f
             "chicken","snowman" -> Sound.ENTITY_EGG_THROW to 1f
             "pig" -> Sound.ENTITY_PIG_AMBIENT to 1.3f

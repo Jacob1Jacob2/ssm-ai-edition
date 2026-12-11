@@ -126,6 +126,11 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     /** A Blink that would have come out over nothing is not lined up again at once. */
     private var blinkRestUntil = 0L
     private var blinkScanTick = -100L
+    // The same for an Evoker's Fang Step; and when it last pressed again to stop its book, or called its Vex back.
+    private var fangRestUntil = 0L
+    private var fangScanTick = -100L
+    private var tomePressTick = -100L
+    private var vexCallTick = -100L
     // Something a kit threw is coming at it ([DodgeTactics]): where it is stepping to and until
     // when, since when it has seen things coming, and when it last did.
     private var dodgeTo: Location? = null
@@ -1725,6 +1730,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         // A Dolphin with a coral in the air sets it off beside somebody; one that is under (a
         // Submerge) has only to look where it means to come out.
         if (tickDolphin(target?.takeIf { it.isOnline && it.world == player.world }, map)) return
+        // An Evoker stops its book beside somebody, and calls back a Vex left far off.
+        if (kitId == "evoker") tickEvoker()
         if(player.isFlying && kitId=="phantom" && !BotManager.oldKitPlay) {
             // Flown as the kit flies ([PhantomPlay]): at its own speed, over where the opponent will be
             // when a bomb comes down, out of reach of a hit from the ground; and back to ground it
@@ -3226,6 +3233,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
                     // (Nor taken off on a nearly empty tank, to come down again before getting anywhere.)
                     !(id=="phantom_flight" && !BotManager.oldKitPlay && player.exp < PhantomPlay.TAKE_OFF) &&
                     !(id=="slime_rocket" && player.exp<.2f) &&
+                    // (A Vex is not sent on a tank too low to get it anywhere.)
+                    !(id=="vex_servant" && !old && (vexServant()?.fuel ?: 0.0) < EvokerPlay.SEND_FUEL) &&
                     // (Waiting outside something that is winding up: nothing that would carry it at them and so back in.)
                     !(hint.moves > 0 && carriesIntoBlast(t.x - player.x, t.z - player.z, hint.moves)) &&
                     // What carries, throws or swaps its player is pressed only where that leaves them on the map.
@@ -3235,7 +3244,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val choice = AbilityPlanner.choose(
             options.map { id ->
                 // (A Blink is looked at for where it comes out, exactly: not for floor all the way there, which it has no need of.)
-                val hint = AbilityHints.of(id).let { if (!old && id == "blink") it.copy(moves = 0.0) else it }
+                // (The same goes for a Fang Step.)
+                val hint = AbilityHints.of(id).let { if (!old && (id == "blink" || id == "fang_step")) it.copy(moves = 0.0) else it }
                 AbilityOption(id, hint, dataService.getAbility(id)?.cooldown ?: 3.0)
             },
             situation, d, kitBehavior(),
@@ -3243,6 +3253,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         val aim: (() -> Location?)? = if (old) null else when (choice.id) {
             "guided_wither_skull" -> { -> skullAim(t) }
             "blink" -> { -> blinkAim(t) }
+            "fang_step" -> { -> fangAim(t) }
             else -> null
         }
         val speed = if (!old && choice.id == "guided_wither_skull") SkullPlay.speed(dist, SkullPlay.SHORTEST + 1) else choice.hint.speed
@@ -3269,6 +3280,7 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         }
         "magma_blast" -> recoilHasFloor(t)
         "blink" -> blinkAim(t) != null
+        "fang_step" -> fangAim(t) != null
         // A Submerge swims along the floor to whoever it is for: only with floor all the way, and a little beyond.
         "submerge" -> situation().groundAhead >= minOf(dist + SubmergePlay.BEYOND, 14.0)
         else -> true
@@ -3483,6 +3495,98 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         nms.setYHeadRot(yaw)
         nms.setXRot(pitch)
         return useAbility("blink", AbilityHints.of("blink"), false)
+    }
+
+    // -- Evoker
+
+    private fun fangStep() = kitAbility("fang_step") as? dev.betrix.superSmashMobsBrawl.abilities.FangStepAbility
+    private fun cursedTome() = kitAbility("cursed_tome") as? dev.betrix.superSmashMobsBrawl.abilities.CursedTomeAbility
+    private fun vexServant() = kitAbility("vex_servant") as? dev.betrix.superSmashMobsBrawl.abilities.VexServantAbility
+
+    /** Whether a body can stand where a Fang Step comes out: floor no more than [drop] blocks under, well above the void. (It only ever comes out where a body fits.) */
+    private fun fangStands(out: Location, drop: Int): Boolean =
+        out.y > (lastMap?.voidLevel ?: -1.0e9) + 3 && hasSolidBelow(out, drop)
+
+    /**
+     * Where to look to take a Fang Step through [t] ([EvokerPlay]): at the floor under them, or at
+     * them, if the way it goes passes their feet, gets past them and comes out over floor. Null if
+     * neither does.
+     */
+    private fun fangAim(t: Player): Location? {
+        if (tick < fangRestUntil) return null
+        val step = fangStep() ?: return null
+        val eye = player.eyeLocation
+        val here = player.location
+        val feet = t.location
+        val far = hypot(feet.x - here.x, feet.z - here.z)
+        val spots = listOfNotNull(floorUnder(feet, 3.0)?.let { Location(feet.world, feet.x, it.y - 0.3, feet.z) }, aimPointOf(t))
+        for (spot in spots) {
+            val look = spot.toVector().subtract(eye.toVector())
+            if (look.lengthSquared() < 1.0) continue
+            val out = step.comesOut(look)
+            // (A wall short of them stops it there, with the fangs on the near side.)
+            if (hypot(out.x - here.x, out.z - here.z) < far) continue
+            if (EvokerPlay.passes(here.x, here.z, out.x, out.z, feet.x, feet.z) <= EvokerPlay.PASSES &&
+                abs(out.y - feet.y) < 3.0 && fangStands(out, EvokerPlay.DROP)) return spot
+        }
+        return null
+    }
+
+    /** Falling: the look that brings a Fang Step out over floor, scored as a Blink's is ([BlinkPlay]), and the press. */
+    private fun fangHome(goal: Location): Boolean {
+        val step = fangStep() ?: return false
+        if (tick - fangScanTick < 4) return false
+        fangScanTick = tick
+        val eye = player.eyeLocation
+        val (toGoal, straight) = lookAngles(eye, goal.clone().add(0.0, 0.3, 0.0))
+        var best: Pair<Float, Float>? = null
+        var bestScore = Double.MAX_VALUE
+        fun consider(yaw: Float, pitch: Float) {
+            val out = step.comesOut(Location(eye.world, 0.0, 0.0, 0.0, yaw, pitch).direction)
+            if (out.y <= (lastMap?.voidLevel ?: -1.0e9) + 3) return
+            val score = BlinkPlay.landing(airUnder(out, BlinkPlay.FALL), hypot(out.x - goal.x, out.z - goal.z)) ?: return
+            if (score < bestScore) { bestScore = score; best = yaw to pitch }
+        }
+        consider(toGoal, straight)
+        for (side in BlinkPlay.YAWS) for (pitch in BlinkPlay.PITCHES) consider(toGoal + side.toFloat(), pitch.toFloat())
+        val (yaw, pitch) = best ?: return false
+        nms.setYRot(yaw)
+        nms.setYHeadRot(yaw)
+        nms.setXRot(pitch)
+        return useAbility("fang_step", AbilityHints.of("fang_step"), false)
+    }
+
+    /**
+     * An Evoker with its book in the air presses again as the book passes somebody it is not going to
+     * hit, so that it bursts beside them; one whose Vex is waiting far from the fight, with nobody
+     * near it, calls it back. Both in passing: the fight goes on.
+     */
+    private fun tickEvoker() {
+        if (BotManager.oldKitPlay) return
+        val here = player.location
+        cursedTome()?.let { tome ->
+            val at = tome.tomeOut() ?: return@let
+            val step = tome.tomeStep() ?: return@let
+            // (Not with a Vex being sent: changing the tool in hand would let it go.)
+            if (!tome.pausable || holdUntilTick >= 0 || tick - tomePressTick < 3 || at.world != here.world) return@let
+            val ahead = at.clone().add(step)
+            val nearest = opponents.filter { it.isOnline && it.world == at.world && it.gameMode == GameMode.SURVIVAL }
+                .minByOrNull { aimPointOf(it).distanceSquared(at) } ?: return@let
+            val mark = aimPointOf(nearest)
+            if (!EvokerPlay.pausesAt(mark.distance(at), mark.distance(ahead))) return@let
+            tomePressTick = tick
+            if (useAbility("cursed_tome", AbilityHints.of("cursed_tome"), false))
+                dbg("its book is %.1f blocks from ${nearest.name}: pressed again to stop it".format(mark.distance(at)))
+        }
+        vexServant()?.let { vex ->
+            if (vex.mode != dev.betrix.superSmashMobsBrawl.abilities.VexServantAbility.Mode.PARKED || tick - vexCallTick < 40) return@let
+            val at = vex.vexAt()?.takeIf { it.world == here.world } ?: return@let
+            if (at.distance(here) < EvokerPlay.CALL_BACK) return@let
+            if (opponents.any { it.isOnline && it.world == at.world && it.location.distance(at) < EvokerPlay.GUARDS }) return@let
+            vexCallTick = tick
+            vex.callBack()
+            dbg("its Vex is %.0f blocks off with nobody near it: called back".format(at.distance(here)))
+        }
     }
 
     // -- Cow, Magma Cube: the rides
@@ -3725,6 +3829,18 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
         if (key == "dolphin:1") {
             (KitService.getKitForPlayer(player)?.getAbility("rippling_tsunami") as? dev.betrix.superSmashMobsBrawl.abilities.RipplingTsunamiAbility)?.aloneNext = !waveRidesWell()
             return true
+        }
+        // (A Fang Rush goes twenty blocks the way it is looking: only where that comes out over floor,
+        // and, unless it is to get back, through somebody.)
+        if (key == "evoker:1") {
+            val step = fangStep() ?: return false
+            val out = step.comesOut(player.eyeLocation.direction, step.rushDistance)
+            if (!fangStands(out, if (recovering) BlinkPlay.FALL else EvokerPlay.DROP)) return false
+            if (recovering) return true
+            val t = target?.takeIf { it.isOnline && it.world == player.world } ?: return false
+            val here = player.location
+            return hypot(out.x - here.x, out.z - here.z) >= hypot(t.x - here.x, t.z - here.z) &&
+                EvokerPlay.passes(here.x, here.z, out.x, out.z, t.x, t.z) <= EvokerPlay.PASSES + 1.0
         }
         if (key != "dolphin:2") return true
         // (Under already, a click brings it up: only when it means to come up.)
@@ -4493,6 +4609,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             when (id) {
                 // A Blink is aimed, at wherever it comes out over floor (and not pressed when it comes out over none).
                 "blink" -> { if (goal != null && blinkHome(goal)) return true else continue }
+                // So is a Fang Step, which also ends the fall it is taken in.
+                "fang_step" -> { if (goal != null && fangHome(goal)) return true else continue }
                 // A Flame Dash goes level and sags: it is a way back only to ground below its rider.
                 "flame_dash" -> {
                     if (goal == null || !RidePlay.dashReaches(here.y - goal.y, hypot(goal.x - here.x, goal.z - here.z))) continue
@@ -4542,6 +4660,14 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             if (out == null || !blinkStands(out, if (recovering) BlinkPlay.FALL else BlinkPlay.DROP)) {
                 blinkRestUntil = tick + 10
                 dbg("a Blink from here would come out over nothing: not pressed")
+                return false
+            }
+        }
+        if (newPlay && id == "fang_step") {
+            val out = fangStep()?.comesOut(player.eyeLocation.direction)
+            if (out == null || !fangStands(out, if (recovering) BlinkPlay.FALL else EvokerPlay.DROP)) {
+                fangRestUntil = tick + 10
+                dbg("a Fang Step from here would come out over nothing: not pressed")
                 return false
             }
         }

@@ -80,7 +80,8 @@ class DolphinTest : StringSpec({
     "it comes right after the Polar Bear in the kit menu and the guide, and nothing shares a slot" {
         val order = KitMenuLayout.slots.entries.sortedBy { it.value }.map { it.key }
         // The last of the purple kits: the other four where they were before there was a Dolphin.
-        order.takeLast(5) shouldBe listOf("sheep", "villager", "phantom", "polar_bear", "dolphin")
+        // (The Evoker came after it on 2026-12-11.)
+        order.dropLast(1).takeLast(5) shouldBe listOf("sheep", "villager", "phantom", "polar_bear", "dolphin")
         order.indexOf("sheep") shouldBe order.indexOf("mooshroom") + 1
         listOf("sheep", "villager", "phantom", "polar_bear", "dolphin").map { KitMenuLayout.slots.getValue(it) } shouldBe listOf(28, 29, 30, 31, 32)
         KitMenuLayout.slots.values.toSet().size shouldBe KitMenuLayout.slots.size
@@ -88,7 +89,7 @@ class DolphinTest : StringSpec({
         // Never in the frame of the chest, nor on the buttons along its bottom.
         KitMenuLayout.slots.values.all { it % 9 in 1..7 && it < 45 } shouldBe true
         GuideMenus.kitOrder.indexOf("dolphin") shouldBe GuideMenus.kitOrder.indexOf("polar_bear") + 1
-        GuideMenus.kitOrder.last() shouldBe "dolphin"
+        GuideMenus.kitOrder.dropLast(1).last() shouldBe "dolphin"
         GuideMenus.kitOrder.toSet() shouldBe KitMenuLayout.slots.keys
         MenuIcons.flatCornerIcons["dolphin"] shouldBe "tube_coral"
     }

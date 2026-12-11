@@ -590,6 +590,32 @@ kits:
     helmet: chainmail_helmet
     chestplate: chainmail_chestplate
     boots: chainmail_boots
+# The user's own kit (2026-12-11), from their card: armour 3.5 (a chain helmet and chestplate, seven
+# points), damage 5.5, regeneration 0.3, knockback taken 165%.
+- id: evoker
+  userFacing: true
+  hurtSound: entity.evoker.hurt
+  selectionSound: entity.evoker.ambient
+  meleeDamage: 5.5
+  armor: 3.5
+  knockbackMultiplier: 1.65
+  disguiseId: evoker
+  displayItem: totem_of_undying
+  passives:
+  - id: double_jump
+  - id: totem_of_undying
+  - id: regeneration
+    overrides:
+      metadata:
+        healAmount: 0.3
+  - id: hunger
+  abilities:
+  - id: cursed_tome
+  - id: fang_step
+  - id: vex_servant
+  armorItems:
+    helmet: chainmail_helmet
+    chestplate: chainmail_chestplate
 - id: phantom
   userFacing: true
   hurtSound: entity.phantom.hurt

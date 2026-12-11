@@ -148,6 +148,7 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
                     "arctic_aura" -> ArcticAuraPassive(player)
                     "exp_charge" -> ExpChargePassive(player)
                     "overgrowth" -> OvergrowthPassive(player)
+                    "totem_of_undying" -> TotemOfUndyingPassive(player)
                     else -> {
                         logger.severe(
                             "No passive found with id ${it.id} reference on kit ${kitData.id}"
@@ -286,6 +287,9 @@ open class BrawlKit(val id: String, val player: Player) : KoinComponent {
         "coral_crunch" -> CoralCrunchAbility(player)
         "rippling_tsunami" -> RipplingTsunamiAbility(player)
         "submerge" -> SubmergeAbility(player)
+        "cursed_tome" -> CursedTomeAbility(player)
+        "fang_step" -> FangStepAbility(player)
+        "vex_servant" -> VexServantAbility(player)
         "fish_gun" -> PolarBearFishAbility(player)
         "cub_carrier" -> PolarBearCubAbility(player)
         "bitter_smash" -> BitterSmashAbility(player)

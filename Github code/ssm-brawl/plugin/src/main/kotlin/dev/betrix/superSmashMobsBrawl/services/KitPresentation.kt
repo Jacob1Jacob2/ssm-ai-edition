@@ -61,7 +61,7 @@ object KitPresentation : KoinComponent {
     const val CARD_PITCH = 2.0f
     const val CARD_VOLUME = 0.7f
     /** The abilities that run on the XP bar and have no cooldown to name (as BrawlAbility.usesEnergy has them). */
-    private val onTheBar = setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight")
+    private val onTheBar = setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight", "vex_servant")
 
     /**
      * A click with an ability's tool in the lobby says in chat what the ability does: between two

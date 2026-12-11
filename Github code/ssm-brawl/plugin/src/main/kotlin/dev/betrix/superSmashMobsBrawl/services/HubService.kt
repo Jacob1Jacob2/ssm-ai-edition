@@ -70,6 +70,8 @@ object HubService : KoinComponent {
                     PolarBearLobby.install(hub.world)
                     // The Dolphin's podium, next to the Mooshroom's (once for each lobby, a moment after it has loaded).
                     DolphinLobby.install(plugin, hub.world)
+                    // The Evoker's, after the Dolphin's.
+                    EvokerLobby.install(plugin, hub.world)
                     LobbyGuideService.initialize(plugin, hub.world)
                     LobbyLeaderboardService.initialize(plugin, hub.world)
                     daylight(hub.world)

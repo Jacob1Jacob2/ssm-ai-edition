@@ -29,12 +29,12 @@ class AbilityArtTest : StringSpec({
         val kits = yaml("/data/kits.yml").getMapList("kits").filter { it["userFacing"] != false && it["id"] in KitMenuLayout.slots }
         val ids = kits.flatMap { kit -> (kit["abilities"] as? List<*>).orEmpty().map { (it as Map<*, *>)["id"] as String } }.distinct()
         val items = yaml("/data/abilities.yml").getMapList("abilities").associate { it["id"] as String to it["hotbarItem"] as String }
-        kits.size shouldBe 26
-        ids.size shouldBe 60
+        kits.size shouldBe 27
+        ids.size shouldBe 63
         ids.filter { it !in tools } shouldBe emptyList()
         tools.keys.filter { it !in ids } shouldBe emptyList()
         ids.filter { tools[it] != AbilityArtRules.toolOf(items.getValue(it)) } shouldBe emptyList()
-        tools.values.groupingBy { it }.eachCount().toSortedMap() shouldBe sortedMapOf("axe" to 26, "bow" to 2, "hoe" to 1, "pickaxe" to 4, "shovel" to 15, "sword" to 12)
+        tools.values.groupingBy { it }.eachCount().toSortedMap() shouldBe sortedMapOf("axe" to 27, "bow" to 2, "hoe" to 1, "pickaxe" to 4, "shovel" to 16, "sword" to 13)
     }
 
     "a tool has its picture with each handle and in diamond, a bow its three pulls, and every picture is the size of the game's own" {
@@ -43,7 +43,7 @@ class AbilityArtTest : StringSpec({
             wanted.filter { "$ability$it" !in pictures } shouldBe emptyList()
         }
         pictures.keys.filter { AbilityArtRules.abilityOf(it) !in tools } shouldBe emptyList()
-        pictures.size shouldBe 58 * 6 + 2 * 4
+        pictures.size shouldBe 61 * 6 + 2 * 4
         pictures.filter { (_, png) -> ImageIO.read(ByteArrayInputStream(png)).let { it.width != 16 || it.height != 16 } }.keys shouldBe emptySet()
     }
 

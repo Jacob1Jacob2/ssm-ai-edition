@@ -1,6 +1,7 @@
 package dev.betrix.superSmashMobsBrawl.bots.combat
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -375,6 +376,49 @@ object SubmergePlay {
     fun surfacesAt(gap: Double, next: Double, under: Int): Boolean =
         under >= QUIET && (gap <= UNDER_THEM || (gap <= NEAR_THEM && next >= gap))
 }
+/**
+ * Evoker (the user's own kit, 2026-12-11).
+ *
+ * A Fang Step goes eleven blocks along the look and stops at a wall; the fangs come up along the way
+ * it went, each a tick after the one before from seven ticks on. So it is taken through somebody:
+ * looked at their feet it comes out past them, with fangs under them. It is worth pressing only where
+ * the way goes by them and comes out over floor.
+ *
+ * A Cursed Tome flies straight and hits the first body it meets; pressed again it stops and bursts
+ * half a second later on everybody within three blocks. So with one in the air the bot presses again
+ * as it passes somebody it is not going to hit.
+ *
+ * A Vex is sent at somebody for as long as the button is held, on the fuel the XP bar shows; let go
+ * it stays where it is. It is not sent on a tank too low to get anywhere, and one left far from the
+ * fight is called back (with the drop key).
+ */
+object EvokerPlay {
+    /** The way of a Fang Step must pass this near their feet for the fangs to come up under them. */
+    const val PASSES = 1.3
+    /** Coming out of a Fang Step, floor this close underneath is somewhere to stand. */
+    const val DROP = 4
+    /** Stopped this near them, the burst (three blocks) still has them when it goes off half a second later. */
+    const val PAUSE_NEAR = 2.2
+    /** Fuel under which a Vex is not sent: it would stop a few blocks out. */
+    const val SEND_FUEL = 0.4
+    /** A Vex left further than this from its bot, with nobody near it, is called back. */
+    const val CALL_BACK = 18.0
+    /** Somebody this near a Vex that is waiting is reason enough to leave it there. */
+    const val GUARDS = 4.0
+
+    /** The nearest the straight way across the ground from ([fromX], [fromZ]) to ([toX], [toZ]) comes to ([x], [z]). */
+    fun passes(fromX: Double, fromZ: Double, toX: Double, toZ: Double, x: Double, z: Double): Double {
+        val wx = toX - fromX
+        val wz = toZ - fromZ
+        val length = wx * wx + wz * wz
+        val along = if (length < 1e-9) 0.0 else (((x - fromX) * wx + (z - fromZ) * wz) / length).coerceIn(0.0, 1.0)
+        return hypot(fromX + wx * along - x, fromZ + wz * along - z)
+    }
+
+    /** Stop the book now? [gap] is how far it is from them, [next] how far it will be a tick from now: near them, once it has stopped getting nearer. */
+    fun pausesAt(gap: Double, next: Double): Boolean = gap <= PAUSE_NEAR && next >= gap
+}
+
 /** Enderman: Blink goes 16 blocks along the look, or to just short of the first block in the way. */
 object BlinkPlay {
     const val REACH = 16.0

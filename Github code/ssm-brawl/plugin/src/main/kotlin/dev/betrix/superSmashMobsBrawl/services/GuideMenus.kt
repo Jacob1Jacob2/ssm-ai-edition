@@ -19,7 +19,7 @@ object GuideMenus : KoinComponent {
     val kitOrder = listOf("skeleton", "iron_golem", "spider", "slime", "goat", "squid",
         "creeper", "enderman", "snowman", "wolf", "magma_cube", "witch", "wither_skeleton",
         "zombie", "cow", "horse", "pig", "blaze", "chicken", "guardian", "mooshroom",
-        "sheep", "villager", "phantom", "polar_bear", "dolphin")
+        "sheep", "villager", "phantom", "polar_bear", "dolphin", "evoker")
 
     private fun text(value: String, color: NamedTextColor = NamedTextColor.GRAY) =
         Component.text(value, color).decoration(TextDecoration.ITALIC, false)

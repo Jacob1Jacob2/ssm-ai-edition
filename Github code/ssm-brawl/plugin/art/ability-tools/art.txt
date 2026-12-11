@@ -292,3 +292,18 @@ put 13,1:F4FFFF 12,2:F4FFFF 11,3:F4FFFF 10,4:F4FFFF 9,5:F4FFFF 8,6:F4FFFF 7,7:F4
 @ submerge | pickaxe | Dolphin | Submerge
 map A:34485A B:6FC0FF C:9AB4C6 D:7F9CB0
 put 8,3:E8F4FA 13,8:E8F4FA
+
+# ---------------------------------------------------------------- Evoker
+# A purple book with a gold clasp across it.
+@ cursed_tome | axe | Evoker | Cursed Tome
+map A:2E0E48 B:E8D0FF C:8A3CC0 D:A860E0 G:5E2088
+put 8,4:E0B040 9,4:F0C850 10,4:E0B040
+
+# Two bone jaws, shut on the dark line between them, with the Evoker's purple about them.
+@ fang_step | shovel | Evoker | Fang Step
+map A:4A2A60 B:F4F0DC C:2A2420 D:C8C4AC
+
+# A Vex's pale blade, pink where it charges.
+@ vex_servant | sword | Evoker | Vex Servant
+map A:4A5890 B:F4F8FF C:A8BEEA
+put 14,1:E8A0FF 13,2:E8A0FF 12,3:E8A0FF

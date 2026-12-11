@@ -84,6 +84,7 @@ object LobbyBuildService : KoinComponent {
         "mooshroom" to EntityType.MOOSHROOM, "goat" to EntityType.GOAT,
         "phantom" to EntityType.PHANTOM, "polar_bear" to EntityType.POLAR_BEAR,
         "dolphin" to EntityType.DOLPHIN,
+        "evoker" to EntityType.EVOKER,
     )
     val futureKits = emptySet<String>()
 

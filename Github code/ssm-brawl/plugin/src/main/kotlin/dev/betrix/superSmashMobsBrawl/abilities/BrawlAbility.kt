@@ -49,7 +49,7 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
     protected var lastUsed: Long = 0
 
     private var lastCheckForCanActivate = true
-    val usesEnergy: Boolean get() = id in setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight")
+    val usesEnergy: Boolean get() = id in setOf("inferno", "blizzard", "bouncy_bacon", "baby_bacon_bomb", "phantom_flight", "vex_servant")
     var readyNoticeUntil: Long = 0
         private set
 

@@ -28,8 +28,11 @@ class Borrowed(val sourceKit: String, var uses: Int, val total: Int, val cooldow
 
 /** The rules of the Mystery Ability item, with nothing of the server in them. */
 object MysteryRules {
-    /** Abilities that only make sense inside their own kit. */
-    val EXCLUDED = setOf("villager_arts", "trade_scatter", "phantom_flight", "fish_gun")
+    /**
+     * Abilities that only make sense inside their own kit. (The Evoker's Vex runs on fuel on the XP
+     * bar and stays out for the whole life, as Phantom Flight does: nothing a few uses could count.)
+     */
+    val EXCLUDED = setOf("villager_arts", "trade_scatter", "phantom_flight", "fish_gun", "vex_servant")
 
     /** Seven casts; the two that spray many small shots per click count every shot instead. */
     fun uses(abilityId: String) = when (abilityId) { "blizzard" -> 50; "inferno" -> 75; else -> 7 }

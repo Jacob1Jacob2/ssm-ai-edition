@@ -23,6 +23,11 @@ object SmashDescriptions {
             "Send a full wave without charging it: twice as wide, with 20% more damage. You ride each one. Twelve waves with no recharge delay.",
             "Hold to swim under the ground 50% faster, on ten seconds of fuel; let go to leap out for 8 damage. Sneak to home in on enemies, for twice the fuel.",
             "Throw a kelp that grows into a huge whirlpool, pulling every enemy toward its center before flinging them all outward."),
+        "evoker" to listOf(
+            "Your XP bar turns blue: for this life your Vex flies 50% faster and uses half the fuel.",
+            "Fang Step teleports 20 blocks and leaves a row of fangs three wide that deal 7 damage. Twelve steps with no recharge delay.",
+            "Your XP bar turns yellow: for this life a totem refills your whole health. Full health no longer readies one; the bar fills in a minute instead.",
+            "Throw a giant totem that homes in on the nearest enemy and fires a stream of vexes at them for 6 seconds. They knock back harder the lower your target's health."),
         "phantom" to listOf(
             "Twelve membrane volleys that split into seven fragments and deal 20% more damage.",
             "Refills flight fuel and reduces flight drain by 40% for this life. Bombs still cost energy.",

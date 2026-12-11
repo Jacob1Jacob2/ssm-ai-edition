@@ -258,7 +258,7 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
             }
         }
         if(has("villager:3"))SmashLooks.cleric(player)
-        val xpPower=fuel ?: powers.values.lastOrNull {it.spec.key in setOf("wolf:0","enderman:0","slime:2","magma_cube:0","zombie:0","cow:0","pig:3","blaze:2","villager:1","polar_bear:3","phantom:1")}
+        val xpPower=fuel ?: powers.values.lastOrNull {it.spec.key in setOf("wolf:0","enderman:0","slime:2","magma_cube:0","zombie:0","cow:0","pig:3","blaze:2","villager:1","polar_bear:3","phantom:1","evoker:0","evoker:2")}
         if(xpPower==null)SmashXpColor.clear(player)
         else if(xpPower.spec.key=="phantom:1")SmashXpColor.darkGreen(player)
         else SmashXpColor.set(player,xpPower.spec.tier)

@@ -755,6 +755,39 @@ abilities:
   displayItem: heart_of_the_sea
   metadata:
     damage: 4.0
+# The Evoker (the user's own kit, 2026-12-11): the card's numbers.
+- id: cursed_tome
+  cooldown: 7.0
+  type: projectile
+  itemSlot: 0
+  usage: right_click
+  hotbarItem: iron_axe
+  displayItem: enchanted_book
+  metadata:
+    damage: 7.0
+    # The burst when it is paused: the card gives its reach, not its damage.
+    burstRadius: 3.0
+    burstDamage: 5.0
+- id: fang_step
+  cooldown: 7.0
+  type: recovery
+  itemSlot: 1
+  usage: right_click
+  hotbarItem: iron_shovel
+  displayItem: ender_pearl
+  metadata:
+    distance: 11.0
+    damage: 5.0
+- id: vex_servant
+  cooldown: 0.0
+  type: projectile
+  itemSlot: 2
+  usage: right_click
+  hotbarItem: iron_sword
+  displayItem: iron_sword
+  metadata:
+    damage: 5.0
+    knockback: 1.2
 - id: ravenous_membrane
   cooldown: 5.0
   type: projectile

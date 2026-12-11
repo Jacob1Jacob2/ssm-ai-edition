@@ -27,7 +27,7 @@ object SmashService : KoinComponent {
     fun existingArena(world:World)=arenas.values.firstOrNull {it.worldOrNull==world}
     fun arena(game:BrawlMinigame)=arenas.getOrPut(game) { SmashArena(game) }
     fun has(player:Player,key:String)=session(player)?.has(key)==true
-    fun ownsXp(player:Player)=session(player)?.powers?.values?.any {it.spec.fuelSeconds>0 || it.spec.key in setOf("enderman:0","zombie:0","polar_bear:3") || (it.spec.key=="slime:1" && it.active)}==true
+    fun ownsXp(player:Player)=session(player)?.powers?.values?.any {it.spec.fuelSeconds>0 || it.spec.key in setOf("enderman:0","zombie:0","polar_bear:3","evoker:2") || (it.spec.key=="slime:1" && it.active)}==true
     fun protectsCrystal(block:org.bukkit.block.Block)=existingArena(block.world)?.protectsCrystal(block)==true || previewDrops[block.world.uid]?.protects(block)==true
     fun hasStar(player:Player)=player.inventory.contents.any { it?.itemMeta?.persistentDataContainer?.has(SmashItems.STAR,PersistentDataType.INTEGER)==true }
     fun giveStar(player:Player,tier:SmashTier):Boolean {

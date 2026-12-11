@@ -145,3 +145,7 @@ passives:
 - id: ender_teleport
   displayItem: ender_pearl
   userFacing: true
+- id: totem_of_undying
+  displayItem: totem_of_undying
+  userFacing: true
+  metadata: {}

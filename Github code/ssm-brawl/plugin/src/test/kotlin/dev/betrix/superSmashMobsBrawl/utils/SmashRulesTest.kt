@@ -40,10 +40,10 @@ class SmashRulesTest:StringSpec({
         shouldThrow<IllegalArgumentException> {SmashTier.fromRoll(100)}
     }
     "every classic kit has four distinct powers" {
-        // (Twenty-five kits and the Dolphin.)
-        SmashCatalog.specs.size shouldBe 104
-        SmashCatalog.specs.map {it.key}.distinct().size shouldBe 104
-        SmashCatalog.specs.groupBy {it.kit}.size shouldBe 26
+        // (Twenty-five kits, the Dolphin and the Evoker.)
+        SmashCatalog.specs.size shouldBe 108
+        SmashCatalog.specs.map {it.key}.distinct().size shouldBe 108
+        SmashCatalog.specs.groupBy {it.kit}.size shouldBe 27
         SmashCatalog.specs.groupBy {it.kit}.values.forEach {powers->powers.map {it.tier}.toSet() shouldBe SmashTier.entries.toSet()}
     }
     "fuel remains until it is spent and uses expire only at zero" {

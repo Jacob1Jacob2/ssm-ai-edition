@@ -110,6 +110,13 @@ object AbilityHints {
             // (Held for as long as the distance asks for, which BotBrain works out by WavePlay; the range here is what a hold may be.)
             "rippling_tsunami" to AbilityHint(2.0, 12.0, holdTicks = 4..36, recovery = true, damage = 5.0, knockback = 1.5, speed = 0.8, moves = 8.0, grounded = true),
             "submerge" to AbilityHint(3.0, 12.0, recovery = true, damage = 4.0, knockback = 1.5, moves = 6.0),
+            // Evoker
+            // (A book flies straight, 36 ticks at 1.3 a tick; pressed again beside somebody it bursts, see EvokerPlay.)
+            "cursed_tome" to AbilityHint(4.0, 22.0, damage = 7.0, knockback = 1.5, speed = 1.3),
+            // (Taken through somebody: where it comes out and that its way goes by them is worked out for every step, see EvokerPlay.)
+            "fang_step" to AbilityHint(3.0, 10.0, recovery = true, damage = 5.0, knockback = 1.5, moves = 11.0),
+            // (Sent at them for as long as it is held; it goes on the XP bar's fuel, 0.55 a tick.)
+            "vex_servant" to AbilityHint(3.0, 22.0, holdTicks = 25..45, damage = 5.0, knockback = 1.2, speed = 0.55),
             // Phantom
             "ravenous_membrane" to AbilityHint(3.0,20.0, damage = 5.0, speed = 1.5),
             "phantom_flight" to AbilityHint(5.0,16.0,recovery=true, damage = 0.0),

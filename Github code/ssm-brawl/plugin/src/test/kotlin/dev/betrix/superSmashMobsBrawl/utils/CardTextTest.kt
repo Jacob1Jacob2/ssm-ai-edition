@@ -37,7 +37,7 @@ class CardTextTest : StringSpec({
         val swords = yaml("/data/abilities.yml").getMapList("abilities").filter { it["hotbarItem"] == "iron_sword" }.map { it["id"] as String }
         // Each of these goes by the button being held down: it fires, charges or steers for as long as it is.
         swords.sorted() shouldBe listOf("bitter_smash", "blizzard", "block_toss", "egg_blaster", "guided_wither_skull", "inferno",
-            "needler", "rippling_tsunami", "slime_rocket", "static_laser", "super_squid", "water_splash")
+            "needler", "rippling_tsunami", "slime_rocket", "static_laser", "super_squid", "vex_servant", "water_splash")
     }
 
     "every ability a player can pick has its long text, and all of it shows without opening the chat" {

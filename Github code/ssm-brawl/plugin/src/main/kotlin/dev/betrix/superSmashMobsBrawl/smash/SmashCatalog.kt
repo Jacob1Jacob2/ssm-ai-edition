@@ -117,6 +117,11 @@ object SmashCatalog {
         passive("phantom",1,"Efficient Wings")
         power("phantom",2,"Bombardier",SmashKind.PASSIVE)
         power("phantom",3,"Nightfall",SmashKind.FORM,seconds=20)
+        // The Evoker (the user's own kit, 2026-12-11): the names of the first three are mine, the red one's is the card's.
+        passive("evoker",0,"Swift Vex")
+        tool("evoker",1,"Fang Rush","fang_step",shovel,12)
+        passive("evoker",2,"Undying Charge")
+        power("evoker",3,"Totem of Dying",SmashKind.BURST,seconds=10)
     }
     fun get(kit: String, tier: SmashTier): SmashSpec = specs.first { it.kit == kit && it.tier == tier }
 }
