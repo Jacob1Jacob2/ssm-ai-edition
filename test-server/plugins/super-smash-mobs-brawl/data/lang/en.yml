@@ -104,6 +104,11 @@ kits:
     description: Catch cooked fish to build a fish barrage, throw cubs and dive into
       battle.
     color: '#ff00ff'
+  evoker:
+    name: Evoker
+    description: Curse foes with a book, step through them on fangs, send your Vex
+      and cheat death with a totem.
+    color: '#ff00ff'
 abilities:
   fish_gun:
     name: Fish Gun
@@ -316,6 +321,18 @@ abilities:
     description: 'Dive into the ground and glide where you look, hidden, for up to
       2.5 seconds. Click again to leap out, launching enemies up for 4 damage and
       waterlogging them: 50% more knockback until they land.'
+  cursed_tome:
+    name: Cursed Tome
+    description: Shoot a book; direct hits deal 7 damage, launch enemies up and slow
+      them. Right-click again to pause it, then it bursts in a 3 block radius.
+  fang_step:
+    name: Fang Step
+    description: Teleport 11 blocks forward, leaving fangs that deal 5 damage and
+      launch enemies up.
+  vex_servant:
+    name: Vex Servant
+    description: Hold block to guide a Vex, release to park it. It deals 5 damage
+      and 120% knockback on touch. Drop to call it back.
   ravenous_membrane:
     name: Ravenous Membrane
     description: Throw a membrane that splits into five on hit. Fragments bounce twice
@@ -330,6 +347,18 @@ abilities:
 # the whole card shows without opening the chat. An ability with no text here uses its description.
 # "cooldown" replaces the card's last line where the number in abilities.yml is not the whole story.
 cards:
+  cursed_tome:
+    text: 'Shoot a book. A direct hit deals 7 damage, launches the enemy up and slows
+      them for 2.5 seconds. Right-click again to stop it: half a second later it bursts,
+      hitting everyone within 3 blocks for 5 damage.'
+  fang_step:
+    text: Teleport up to 11 blocks where you look, stopping at walls. A line of fangs
+      follows you; each bites a moment later, dealing 5 damage and launching enemies
+      up.
+  vex_servant:
+    text: 'Hold block to send your Vex where you aim, through walls. It runs on the
+      XP bar: 5 seconds full, refilled in 8. Let go and it stays. Touching it deals
+      5 damage and 120% knockback. Drop to call it back.'
   sulphur_bomb:
     text: Throw a lump of sulphur that bursts on the first thing it touches. An enemy
       it hits takes 6.5 damage and heavy knockback.
@@ -715,6 +744,10 @@ passives:
     name: Overgrowth
     description: Gain 0.3 absorption HP per damage dealt, up to three hearts. The
       XP bar shows your absorption.
+  totem_of_undying:
+    name: Totem of Undying
+    description: Reach full health to ready a totem. A lethal hit is survived at 2
+      health with 4 absorption.
   flap:
     name: Flap
     description: Use your energy for extra jumps; recharge on the ground.
