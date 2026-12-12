@@ -29,7 +29,8 @@ import java.util.UUID
  *
  * With the yellow Smash Crystal (Undying Charge) a totem fills the whole health bar instead, and
  * since that would ready the next at once, full health no longer readies one: the XP bar does,
- * filling in a minute ("it takes a minute to get another totem").
+ * filling in 45 seconds (first "it takes a minute to get another totem"; made 45 seconds by the
+ * user's word, 2026-12-11).
  */
 class TotemOfUndyingPassive(player: Player) : BrawlPassive("totem_of_undying", player) {
     companion object {

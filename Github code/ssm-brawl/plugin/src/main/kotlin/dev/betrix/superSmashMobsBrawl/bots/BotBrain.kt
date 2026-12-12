@@ -130,7 +130,6 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
     private var fangRestUntil = 0L
     private var fangScanTick = -100L
     private var tomePressTick = -100L
-    private var vexCallTick = -100L
     // Something a kit threw is coming at it ([DodgeTactics]): where it is stepping to and until
     // when, since when it has seen things coming, and when it last did.
     private var dodgeTo: Location? = null
@@ -3558,8 +3557,8 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
 
     /**
      * An Evoker with its book in the air presses again as the book passes somebody it is not going to
-     * hit, so that it bursts beside them; one whose Vex is waiting far from the fight, with nobody
-     * near it, calls it back. Both in passing: the fight goes on.
+     * hit, so that it bursts beside them; in passing: the fight goes on. (Its Vex is never called
+     * back: a Vex left waiting is gone in three seconds by itself.)
      */
     private fun tickEvoker() {
         if (BotManager.oldKitPlay) return
@@ -3577,15 +3576,6 @@ class BotBrain(private val nms: BotPlayer, private val profile: BotManager.BotPr
             tomePressTick = tick
             if (useAbility("cursed_tome", AbilityHints.of("cursed_tome"), false))
                 dbg("its book is %.1f blocks from ${nearest.name}: pressed again to stop it".format(mark.distance(at)))
-        }
-        vexServant()?.let { vex ->
-            if (vex.mode != dev.betrix.superSmashMobsBrawl.abilities.VexServantAbility.Mode.PARKED || tick - vexCallTick < 40) return@let
-            val at = vex.vexAt()?.takeIf { it.world == here.world } ?: return@let
-            if (at.distance(here) < EvokerPlay.CALL_BACK) return@let
-            if (opponents.any { it.isOnline && it.world == at.world && it.location.distance(at) < EvokerPlay.GUARDS }) return@let
-            vexCallTick = tick
-            vex.callBack()
-            dbg("its Vex is %.0f blocks off with nobody near it: called back".format(at.distance(here)))
         }
     }
 

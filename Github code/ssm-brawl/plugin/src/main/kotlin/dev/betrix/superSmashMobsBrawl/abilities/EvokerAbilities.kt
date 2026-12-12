@@ -156,6 +156,12 @@ object EvokerRules {
     const val VEX_START = 0.1
     /** Ticks without a press after which a button that arrives as repeated presses counts as let go (they come every four or five). */
     const val VEX_HELD_GAP = 6
+    /**
+     * Ticks it is not guided after which it is gone, to be sent out again (the user, 2026-12-11:
+     * "when you dont use the control the vex for 3 seconds, it despawns and then you can summon it
+     * again").
+     */
+    const val VEX_IDLE = 60
     /** The blue Smash Crystal, Swift Vex: "makes the vex travel faster and use less fuel". */
     const val SWIFT_SPEED = 1.5
     const val SWIFT_DRAIN = 0.5
@@ -174,8 +180,8 @@ object EvokerRules {
     /** "A lethal hit is survived at 2 health with 4 absorption." */
     const val TOTEM_HEALTH = 2.0
     const val TOTEM_ABSORPTION = 4.0
-    /** The yellow Smash Crystal, Undying Charge: the XP bar fills in a minute, and a full bar is a totem. */
-    const val TOTEM_CHARGE_TICKS = 1200
+    /** The yellow Smash Crystal, Undying Charge: the XP bar fills in 45 seconds (the user's word, 2026-12-11; it was a minute), and a full bar is a totem. */
+    const val TOTEM_CHARGE_TICKS = 900
 
     /** "Reach full health to ready a totem." */
     fun totemReadies(health: Double, max: Double): Boolean = health >= max - 1e-6
@@ -496,19 +502,21 @@ class FangStepAbility(player: Player) : EvokerAbility("fang_step", player) {
  * on touch. Drop to call it back." And, by the user's word: "uses the XP bar as fuel whenever you
  * move it".
  *
- * The Vex is with its player from the start of each life, over their shoulder. Held block sends it
- * the way they look (at whatever their crosshair is on, through walls as a vex goes), on the fuel
- * the XP bar shows; let go, or out of fuel, it stays where it is. It touches whoever it passes
- * through or who comes to it, there or on its way; not while it waits over its player's shoulder.
- * The drop key brings it back there. Nothing can hurt it.
+ * Held block summons it over its player's shoulder and sends it the way they look (at whatever their
+ * crosshair is on, through walls as a vex goes), on the fuel the XP bar shows; let go, or out of
+ * fuel, it stays where it is. It touches whoever it passes through or who comes to it, there or on
+ * its way; not while it is over its player's shoulder. The drop key brings it back there. Nothing
+ * can hurt it. And by the user's word (2026-12-11): three seconds without being guided, wherever it
+ * is, it is gone ([EvokerRules.VEX_IDLE]), and held block summons it again. So there is none out at
+ * the start of a life.
  */
 class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
-    enum class Mode { BESIDE, GUIDED, PARKED, CALLED }
+    enum class Mode { GONE, BESIDE, GUIDED, PARKED, CALLED }
 
     private var vex: Vex? = null
     /** Where the Vex is (it is moved there every tick). */
     private var at: Vector? = null
-    var mode = Mode.BESIDE
+    var mode = Mode.GONE
         private set
     /** Its fuel, 0 to 1: what the XP bar shows. */
     var fuel = 1.0
@@ -516,6 +524,8 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
     private var pressedAt = -100
     private var clock = 0
     private var dryAt = -100
+    /** The last tick it was guided (or summoned): three seconds after, it is gone. */
+    private var guidedAt = -1000
     private val struck = HashMap<UUID, Int>()
 
     /** Where the Vex is, and whether it is being guided. Only read (by bots, and the tests). */
@@ -537,7 +547,7 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
     /** "Drop to call it back." */
     fun callBack() {
         val v = vex ?: return
-        if (mode == Mode.BESIDE || mode == Mode.CALLED) return
+        if (mode != Mode.GUIDED && mode != Mode.PARKED) return
         mode = Mode.CALLED
         v.isCharging = false
         v.world.playSound(v.location, Sound.ENTITY_VEX_AMBIENT, 1f, 1.4f)
@@ -556,7 +566,9 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
 
     override fun activate() {
         super.activate()
+        if (vex?.isValid != true) spawnVex()
         mode = Mode.GUIDED
+        guidedAt = Bukkit.getCurrentTick()
         vex?.isCharging = true
         cast(Spellcaster.Spell.SUMMON_VEX, 8)
         vex?.let { it.world.playSound(it.location, Sound.ENTITY_VEX_CHARGE, 1f, 1f) }
@@ -598,7 +610,17 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
         vex?.let { SmashVisuals.ids.remove(it.uniqueId); remove(it) }
         vex = null
         at = null
-        mode = Mode.BESIDE
+        mode = Mode.GONE
+    }
+
+    /** Three seconds unguided: it goes, in a puff, where it is. */
+    private fun vanish(v: Vex) {
+        val spot = v.location.add(0.0, .4, 0.0)
+        v.world.spawnParticle(Particle.WITCH, spot, 16, .25, .25, .25, .05)
+        v.world.spawnParticle(Particle.POOF, spot, 6, .15, .15, .15, .02)
+        v.world.playSound(spot, Sound.ENTITY_VEX_DEATH, .7f, 1.2f)
+        if (dev.betrix.superSmashMobsBrawl.bots.BotManager.debug) plugin.logger.info("[vex] ${player.name}'s Vex went after ${EvokerRules.VEX_IDLE} ticks unguided")
+        dismiss()
     }
 
     private fun tick() {
@@ -607,19 +629,23 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
             match.respawnManager.isRespawning(player)) { dismiss(); return }
         clock++
         val now = Bukkit.getCurrentTick()
-        val v = vex?.takeIf { it.isValid && it.world == player.world } ?: run { dismiss(); spawnVex() }
-        val here = at ?: v.location.toVector()
+        vex?.let { if (!it.isValid || it.world != player.world) dismiss() }
         val holding = isCorrectItemForAbility(player.inventory.itemInMainHand) &&
             (player.isHandRaised || now - pressedAt <= EvokerRules.VEX_HELD_GAP)
         if (holding && mode != Mode.GUIDED) {
             if (fuel >= EvokerRules.VEX_START) activate()
             else if (now - dryAt > 20) { dryAt = now; player.playSound(player.eyeLocation, Sound.ENTITY_VEX_HURT, .4f, 1.6f) }
-        } else if (!holding && mode == Mode.GUIDED) park(v)
+        } else if (!holding && mode == Mode.GUIDED) vex?.let { park(it) }
         if (mode == Mode.GUIDED) {
+            guidedAt = now
             fuel = (fuel - EvokerRules.vexDrain(swift)).coerceAtLeast(0.0)
-            if (fuel <= 0.0) park(v)
+            if (fuel <= 0.0) vex?.let { park(it) }
         } else fuel = (fuel + EvokerRules.VEX_REFILL * modeCharge).coerceAtMost(1.0)
         showFuel()
+        // None out: nothing to move until held block summons it.
+        val v = vex ?: return
+        if (mode != Mode.GUIDED && now - guidedAt >= EvokerRules.VEX_IDLE) { vanish(v); return }
+        val here = at ?: v.location.toVector()
         val world = player.world
         val next = when (mode) {
             Mode.GUIDED -> {
@@ -640,7 +666,7 @@ class VexServantAbility(player: Player) : EvokerAbility("vex_servant", player) {
                 val home = shoulder()
                 EvokerRules.vexStep(here, home, maxOf(0.3, here.distance(home) * 0.35))
             }
-            Mode.PARKED -> here
+            Mode.PARKED, Mode.GONE -> here
         }
         at = next
         // A small bob, so that it looks alive where it waits.

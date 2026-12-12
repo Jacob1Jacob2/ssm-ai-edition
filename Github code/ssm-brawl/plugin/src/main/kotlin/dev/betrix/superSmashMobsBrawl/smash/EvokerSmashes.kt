@@ -63,7 +63,7 @@ object TotemOfDyingRules {
  * - green, Fang Rush: "Turns the fang step into teleport 20 blocks further leaving fangs that are
  *   larger and deal more damage with no cooldown lasts 12 times";
  * - yellow, Undying Charge: the XP bar yellow, a totem fills the whole health bar, and the bar
- *   readies the next one in a minute (the Totem of Undying passive reads it);
+ *   readies the next one in 45 seconds (a minute at first; the Totem of Undying passive reads it);
  * - red, Totem of Dying: "Throw a giant totem that fires a stream of vexes at the nearest enemy.
  *   They knock back harder the lower your target's health." (thrown homing, by the user's word).
  */

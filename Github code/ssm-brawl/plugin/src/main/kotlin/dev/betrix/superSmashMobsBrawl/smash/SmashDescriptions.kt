@@ -26,7 +26,7 @@ object SmashDescriptions {
         "evoker" to listOf(
             "Your XP bar turns blue: for this life your Vex flies 50% faster and uses half the fuel.",
             "Fang Step teleports 20 blocks and leaves a row of fangs three wide that deal 7 damage. Twelve steps with no recharge delay.",
-            "Your XP bar turns yellow: for this life a totem refills your whole health. Full health no longer readies one; the bar fills in a minute instead.",
+            "Your XP bar turns yellow: for this life a totem refills your whole health. Full health no longer readies one; the bar fills in 45 seconds instead.",
             "Throw a giant totem that homes in on the nearest enemy and fires a stream of vexes at them for 6 seconds. They knock back harder the lower your target's health."),
         "phantom" to listOf(
             "Twelve membrane volleys that split into seven fragments and deal 20% more damage.",

@@ -356,9 +356,9 @@ cards:
       follows you; each bites a moment later, dealing 5 damage and launching enemies
       up.
   vex_servant:
-    text: 'Hold block to send your Vex where you aim, through walls. It runs on the
-      XP bar: 5 seconds full, refilled in 8. Let go and it stays. Touching it deals
-      5 damage and 120% knockback. Drop to call it back.'
+    text: 'Hold block to summon your Vex and send it where you aim, through walls.
+      It runs on the XP bar: 5 seconds full, refilled in 8. Unguided for 3 seconds,
+      it vanishes. Its touch deals 5 damage and 120% knockback.'
   sulphur_bomb:
     text: Throw a lump of sulphur that bursts on the first thing it touches. An enemy
       it hits takes 6.5 damage and heavy knockback.

@@ -2,6 +2,7 @@ package dev.betrix.superSmashMobsBrawl.kits
 
 import dev.betrix.superSmashMobsBrawl.abilities.EvokerRules
 import dev.betrix.superSmashMobsBrawl.abilities.MysteryRules
+import dev.betrix.superSmashMobsBrawl.abilities.VexServantAbility
 import dev.betrix.superSmashMobsBrawl.bots.AbilityHints
 import dev.betrix.superSmashMobsBrawl.bots.combat.EvokerPlay
 import dev.betrix.superSmashMobsBrawl.services.EvokerLobby
@@ -141,14 +142,17 @@ class EvokerTest : StringSpec({
         EvokerRules.vexStep(Vector(0, 0, 0), Vector(0.3, 0.0, 0.0), 0.55).x shouldBe (0.3 plusOrMinus 1e-9)
         // (Steered for as long as it is held and parked when let go: nothing a few borrowed uses could count.)
         ("vex_servant" in MysteryRules.EXCLUDED) shouldBe true
+        // "When you dont use the control the vex for 3 seconds, it despawns and then you can summon it again."
+        EvokerRules.VEX_IDLE shouldBe 3 * 20
+        VexServantAbility.Mode.entries.first() shouldBe VexServantAbility.Mode.GONE
     }
 
-    "the totem is readied at full health; the yellow crystal readies one a minute and fills the whole bar" {
+    "the totem is readied at full health; the yellow crystal readies one every 45 seconds and fills the whole bar" {
         EvokerRules.totemReadies(20.0, 20.0) shouldBe true
         EvokerRules.totemReadies(19.5, 20.0) shouldBe false
         EvokerRules.TOTEM_HEALTH shouldBe 2.0
         EvokerRules.TOTEM_ABSORPTION shouldBe 4.0
-        EvokerRules.TOTEM_CHARGE_TICKS shouldBe 60 * 20
+        EvokerRules.TOTEM_CHARGE_TICKS shouldBe 45 * 20
     }
 
     "its four Smash Crystals: blue and yellow last the life, green is twelve Fang Rushes, red is the Totem of Dying" {

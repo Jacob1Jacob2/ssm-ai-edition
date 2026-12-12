@@ -389,8 +389,9 @@ object SubmergePlay {
  * as it passes somebody it is not going to hit.
  *
  * A Vex is sent at somebody for as long as the button is held, on the fuel the XP bar shows; let go
- * it stays where it is. It is not sent on a tank too low to get anywhere, and one left far from the
- * fight is called back (with the drop key).
+ * it stays where it is, and three seconds later it is gone, to be sent out again from the bot's
+ * shoulder. It is not sent on a tank too low to get anywhere. (Nothing calls it back: one left far
+ * from the fight is gone in three seconds anyway.)
  */
 object EvokerPlay {
     /** The way of a Fang Step must pass this near their feet for the fangs to come up under them. */
@@ -401,10 +402,6 @@ object EvokerPlay {
     const val PAUSE_NEAR = 2.2
     /** Fuel under which a Vex is not sent: it would stop a few blocks out. */
     const val SEND_FUEL = 0.4
-    /** A Vex left further than this from its bot, with nobody near it, is called back. */
-    const val CALL_BACK = 18.0
-    /** Somebody this near a Vex that is waiting is reason enough to leave it there. */
-    const val GUARDS = 4.0
 
     /** The nearest the straight way across the ground from ([fromX], [fromZ]) to ([toX], [toZ]) comes to ([x], [z]). */
     fun passes(fromX: Double, fromZ: Double, toX: Double, toZ: Double, x: Double, z: Double): Double {
