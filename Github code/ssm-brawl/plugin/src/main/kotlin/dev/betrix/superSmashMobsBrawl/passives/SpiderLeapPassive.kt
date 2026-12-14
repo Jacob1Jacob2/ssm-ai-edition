@@ -42,6 +42,12 @@ class SpiderLeapPassive(player: Player) :
                     // Only allow flight if we have enough energy
                     player.allowFlight = canUseJump()
                 }
+                // (OP Mode: the leap is not spent, so the next one is there in the air a moment after the last.)
+                else if (endless && System.currentTimeMillis() - lastJumpTimeMs >= ENDLESS_GAP_MS && !player.allowFlight &&
+                    !dev.betrix.superSmashMobsBrawl.items.ItemService.frozen(player)) {
+                    canDoubleJump = true
+                    player.allowFlight = true
+                }
             }
         )
     }
@@ -85,7 +91,7 @@ class SpiderLeapPassive(player: Player) :
                 playDoubleJumpSound()
                 jumpNow()
 
-                canDoubleJump = false
+                if (!endless) canDoubleJump = false
                 lastJumpTimeMs = System.currentTimeMillis()
             }
         )

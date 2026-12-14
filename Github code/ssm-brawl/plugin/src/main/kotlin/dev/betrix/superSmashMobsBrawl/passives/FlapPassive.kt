@@ -80,7 +80,8 @@ class FlapPassive(player: Player) : EnergyDoubleJumpPassive("flap", player) {
 
     override fun canUseJump(): Boolean {
         val currentEnergy = player.exp * maxEnergy
-        return dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"chicken:0") || dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"chicken:1") || currentEnergy + 0.0001f >= minEnergyToFlap
+        // (OP Mode: a flap takes nothing off the bar, so there is always another.)
+        return endless || dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"chicken:0") || dev.betrix.superSmashMobsBrawl.smash.SmashService.has(player,"chicken:1") || currentEnergy + 0.0001f >= minEnergyToFlap
     }
 
     override fun kitLaunch(direction: org.bukkit.util.Vector): org.bukkit.util.Vector =
@@ -98,6 +99,8 @@ class FlapPassive(player: Player) : EnergyDoubleJumpPassive("flap", player) {
             true,
         )
 
+        // (OP Mode: the bar is left as it is.)
+        if (endless) return
         // Deduct energy (convert from percentage to actual value)
         val currentEnergyPercent = player.exp
         val energyPerFlapPercent = energyPerFlap / maxEnergy

@@ -146,6 +146,8 @@ abstract class BrawlAbility(val id: String, val player: Player) : Manageable(), 
     protected fun spendUse(): Boolean {
         val lent = borrowed ?: return true
         if (lent.uses <= 0) return false
+        // (OP Mode: a Mystery Ability's tool is used, and not used up.)
+        if (dev.betrix.superSmashMobsBrawl.services.OpMode.on(player)) return true
         lent.uses--
         for (slot in 0..8) {
             val item = player.inventory.getItem(slot) ?: continue

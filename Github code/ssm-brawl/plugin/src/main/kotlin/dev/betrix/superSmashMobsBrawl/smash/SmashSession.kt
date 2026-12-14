@@ -72,7 +72,8 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
      * for ([replaced]), and the hotbar for as long as a form lasts ([stash]). Anything put in a
      * slot one of those comes back to makes way for it ([makeRoom]); nothing is lost or copied.
      */
-    private val loose=!strictHotbar && arena.game.mode?.weakened==true
+    // (And anywhere for somebody with OP Mode on, whose backpack is full of crystals and items to fetch into the hotbar: theirs is their own to arrange too.)
+    private val loose=!strictHotbar && (arena.game.mode?.weakened==true || dev.betrix.superSmashMobsBrawl.services.OpMode.on(player))
     /** The hotbar as it was when a form began, put away until the form is over. */
     private var stash:Array<ItemStack?>?=null
     /** By a power's key: the slot and the kit's own tool that the power's tool is standing in for. */
@@ -87,7 +88,9 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
         replaced.values.forEach {look(it.second)}
     }
     private fun empty(slot:Int)=player.inventory.getItem(slot).let {it==null || it.type.isAir}
-    private fun free(item:ItemStack?)=dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.free(item)
+    /** What OP Mode handed out: it makes way like a thing out of a chest, and is simply gone (it is handed out again). */
+    private fun supply(item:ItemStack?)=dev.betrix.superSmashMobsBrawl.services.OpMode.isSupply(item)
+    private fun free(item:ItemStack?)=supply(item) || dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.free(item)
     /** Is the kit's tool for [ability] put away just now, with a crystal's tool in its place? (A found sword does not do that ability meanwhile.) */
     fun replaces(ability:String)=replaced.keys.any {powers[it]?.spec?.ability==ability}
     /**
@@ -97,7 +100,7 @@ class SmashSession(val player:Player,val kit:String,val arena:SmashArena) {
     private fun makeRoom(slot:Int) {
         val inv=player.inventory
         val there=inv.getItem(slot)?.takeIf {!it.type.isAir} ?: return
-        fun drop(item:ItemStack) {player.world.dropItemNaturally(player.location.add(0.0,0.5,0.0),item)}
+        fun drop(item:ItemStack) {if(!supply(item))player.world.dropItemNaturally(player.location.add(0.0,0.5,0.0),item)}
         val to=(0..35).firstOrNull {it!=slot && empty(it)}
         if(to!=null) {inv.setItem(to,there);inv.setItem(slot,null);return}
         if(free(there)) {drop(there);inv.setItem(slot,null);return}

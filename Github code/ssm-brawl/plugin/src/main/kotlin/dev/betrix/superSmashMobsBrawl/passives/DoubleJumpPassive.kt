@@ -33,8 +33,20 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
     /** (Looked up once. The mode's alone until 2026-12-08: somebody carrying a Jump Charm has all of the push, so it is asked every jump.) */
     private val jumpMode by lazy { minigameService.getMinigameForPlayer(player)?.mode }
 
+    /**
+     * OP Mode (a player's own switch in /settings): the air jump is not spent by being made, so
+     * there is another one after it, and another. Each is the kit's own jump, at the kit's own
+     * strength and the mode's: nothing about a jump is changed but how many there are.
+     */
+    protected val endless: Boolean get() = dev.betrix.superSmashMobsBrawl.services.OpMode.on(player)
+
+    /** Air jumps made with this kit, this life (for the test that counts them: `bots optest`). */
+    var jumpsMade = 0
+        private set
+
     /** The jump itself, as the kit has it and then as the mode has it. */
     protected fun jumpNow() {
+        jumpsMade++
         activate()
         if (modeJump != 1.0) player.velocity = player.velocity.multiply(modeJump)
     }
@@ -59,7 +71,10 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
 
         runnables.add(
             repeatingTask(1) {
-                if (System.currentTimeMillis() - lastJumpTimeMs < rechargeDelayMs) {
+                // (With OP Mode the next jump is there in the air, a moment after the last: the
+                // moment a Chicken's flaps have always had between them, which is known to work
+                // with a real game's jump key.)
+                if (System.currentTimeMillis() - lastJumpTimeMs < (if (endless) maxOf(rechargeDelayMs, ENDLESS_GAP_MS) else rechargeDelayMs)) {
                     return@repeatingTask
                 }
 
@@ -100,7 +115,7 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
                 playDoubleJumpSound()
                 jumpNow()
 
-                canDoubleJump = false
+                if (!endless) canDoubleJump = false
                 lastJumpTimeMs = System.currentTimeMillis()
             }
         )
@@ -161,6 +176,14 @@ open class DoubleJumpPassive(id: String = "double_jump", player: Player) :
     }
 
     fun rechargeNow() { canDoubleJump = true; lastJumpTimeMs = 0L; player.allowFlight = true }
+
+    /** Debug: is an air jump there to be made this moment? (`bots optest`) */
+    fun jumpReady(): Boolean = canDoubleJump && player.allowFlight
+
+    companion object {
+        /** OP Mode: how long after an air jump the next one is there, in milliseconds (a Chicken's flaps are as far apart). */
+        const val ENDLESS_GAP_MS = 100L
+    }
 
     override fun teardown() {
         super.teardown()

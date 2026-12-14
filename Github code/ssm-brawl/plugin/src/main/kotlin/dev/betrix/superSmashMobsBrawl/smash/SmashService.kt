@@ -136,6 +136,11 @@ object SmashService : KoinComponent {
             if(star!=null && action.isRightClick) {
                 isCancelled=true
                 if(star !in SmashTier.entries.indices)return@event
+                // OP Mode: the crystal is used and stays where it is. (Its power starts over with each use, no sooner than a second after the last: a held button clicks five times a second.)
+                if(OpMode.on(player)) {
+                    if(OpMode.crystalReady(player))activate(player,SmashTier.entries[star])
+                    return@event
+                }
                 // Remove the consumable before taking a clean inventory snapshot.
                 player.inventory.setItemInMainHand(org.bukkit.inventory.ItemStack.empty())
                 if(!activate(player,SmashTier.entries[star]))player.inventory.setItemInMainHand(held)

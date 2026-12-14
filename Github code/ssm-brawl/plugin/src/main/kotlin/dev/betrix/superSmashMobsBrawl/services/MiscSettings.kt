@@ -29,6 +29,8 @@ object MiscSettings {
         RESOURCE_PACK("resource-pack", true),
         /** This player's ability tools are drawn as their abilities, and so are the tools of the bots in a match they host (see [AbilityArt]). */
         ABILITY_ART("ability-art", true),
+        /** This player has every crystal and item, none of it used up, and an air jump that is not spent (see [OpMode]). */
+        OP_MODE("op-mode", false),
     }
 
     private val chosen = ConcurrentHashMap<Pair<UUID, Option>, Boolean>()
@@ -74,7 +76,7 @@ object MiscSettings {
     val JOIN_LINE: Component = Component.text("Settings> ", NamedTextColor.BLUE)
         .append(Component.text("Type ", NamedTextColor.GRAY))
         .append(Component.text("/settings", NamedTextColor.YELLOW))
-        .append(Component.text(" for Auto L, the resource pack and more.", NamedTextColor.GRAY))
+        .append(Component.text(" for Auto L, OP Mode, the resource pack and more.", NamedTextColor.GRAY))
 
     // ------------------------------------------------------------------ the menu
 
@@ -83,13 +85,15 @@ object MiscSettings {
     const val RESOURCE_PACK_SLOT = 13
     const val ABILITY_ART_SLOT = 15
     const val BOT_CHAT_SLOT = 17
+    /** (By itself in the middle of the bottom row: the row above is full.) */
+    const val OP_MODE_SLOT = 22
 
-    private fun button(material: Material, name: String, on: Boolean, about: String) = ItemStack.of(material).apply {
+    private fun button(material: Material, name: String, on: Boolean, vararg about: String) = ItemStack.of(material).apply {
         editMeta {
             it.displayName(Component.text("$name: ", NamedTextColor.YELLOW)
                 .append(Component.text(if (on) "On" else "Off", if (on) NamedTextColor.GREEN else NamedTextColor.RED))
                 .decoration(TextDecoration.ITALIC, false))
-            it.lore(listOf(about, "Click to turn ${if (on) "off" else "on"}").map { line -> Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false) })
+            it.lore((about.toList() + "Click to turn ${if (on) "off" else "on"}").map { line -> Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false) })
         }
         setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, on)
     }
@@ -128,6 +132,13 @@ object MiscSettings {
             }
             // (The server's, not this player's: who writes the bots' chat, and its word filter. See [BotChatMenu].)
             set(BOT_CHAT_SLOT, BotChatMenu.button(player)) { BotChatMenu.open(player) }
+            // (Anybody's to switch: the user, 2026-12-13. What it does is said in chat when it is clicked, not here.)
+            val op = on(id, Option.OP_MODE)
+            set(OP_MODE_SLOT, button(Material.NETHER_STAR, "OP Mode", op, "Every crystal and item, never used up,", "and endless double jumps")) {
+                set(id, Option.OP_MODE, !op); click(!op)
+                OpMode.switched(player, !op)
+                openMenu(player)
+            }
             // (It is opened with /settings now, from anywhere: there is no menu to go back to.)
             set(18, ItemStack.of(Material.REDSTONE_BLOCK).apply {
                 editMeta { it.displayName(Component.text("Close", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false)) }

@@ -87,7 +87,8 @@ object LobbyLeaderboardService {
 
     fun recordVictory(matchId: String, winners: List<OfflinePlayer>) {
         // A win with a Buffed kit (Change Kit Stats) is not a leaderboard win.
-        val fair = winners.filter { KitStatsService.countsForLeaderboard(it.uniqueId) }
+        // Nor is one by somebody who played the match with OP Mode on (the user, 2026-12-13).
+        val fair = winners.filter { KitStatsService.countsForLeaderboard(it.uniqueId) && OpMode.counts(it.uniqueId) }
         if (fair.isEmpty()) return
         val identities = fair.map { winner ->
             val bot = winner.player?.let(BotManager::profileOf)
@@ -109,7 +110,7 @@ object LobbyLeaderboardService {
     }
 
     fun recordKill(player: Player) {
-        if (!KitStatsService.countsForLeaderboard(player.uniqueId)) return
+        if (!KitStatsService.countsForLeaderboard(player.uniqueId) || !OpMode.counts(player.uniqueId)) return
         val bot = BotManager.profileOf(player)
         val identity = WinIdentity(player.uniqueId.toString(), bot?.name ?: player.name, bot != null,
             bot?.rank ?: if (player.name.equals("Jacob1Jacob2", true)) "god" else "none")

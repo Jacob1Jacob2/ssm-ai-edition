@@ -159,6 +159,8 @@ object ChestLoot : KoinComponent {
         val inventory = player.inventory
         val item = inventory.getItem(slot) ?: return 0
         val uses = of(item)?.let(LootRules::uses) ?: 0
+        // (OP Mode: used, and not used up.)
+        if (dev.betrix.superSmashMobsBrawl.services.OpMode.on(player)) return if (uses > 0) usesLeft(item) else item.amount
         if (uses > 0) {
             val left = usesLeft(item) - 1
             if (left <= 0) { inventory.setItem(slot, null); player.world.playSound(player.location, Sound.ENTITY_ITEM_BREAK, 0.8f, 1f); return 0 }
@@ -535,6 +537,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
     private fun spend(player: Player, held: ItemStack) {
         val hand = player.inventory.itemInMainHand
         if (ChestLoot.of(hand) != ChestLoot.of(held)) return
+        // (OP Mode: used, and not used up.)
+        if (dev.betrix.superSmashMobsBrawl.services.OpMode.on(player)) return
         if (hand.amount <= 1) player.inventory.setItemInMainHand(ItemStack.empty()) else { hand.amount -= 1; player.inventory.setItemInMainHand(hand) }
     }
 
@@ -568,6 +572,8 @@ class LootPlay(private val game: BrawlMinigame, private val skywars: Boolean, pr
         }
         p.inventory.contents.forEach(::look)
         look(p.itemOnCursor)
+        // (OP Mode has every chest item: the three that work while carried are simply carried.)
+        if (dev.betrix.superSmashMobsBrawl.services.OpMode.on(p)) now += LootRules.UPGRADES
         carry(p, now)
     }
 

@@ -432,14 +432,18 @@ class BotsCommand : KoinComponent {
             bot.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, slot,
             org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL))
         fun state() = "auto L ${dev.betrix.superSmashMobsBrawl.services.AutoL.on(bot.uniqueId)}, rage quits ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RAGE_QUITS)}, " +
-            "resource pack ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RESOURCE_PACK)}, ability art ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.ABILITY_ART)}"
+            "resource pack ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.RESOURCE_PACK)}, ability art ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.ABILITY_ART)}, " +
+            "op mode ${misc.on(bot.uniqueId, dev.betrix.superSmashMobsBrawl.services.MiscSettings.Option.OP_MODE)}"
         runCatching {
             dev.betrix.superSmashMobsBrawl.services.GameSetupService.openMenu(bot)
             log("opened '${title()}'; slot 50: ${describe(50)}; slot 51: ${describe(51)}; slot 52: ${describe(52)}")
             log("before anything is clicked: ${state()}")
             // (Misc Settings is a command now: slot 52 of Game Settings is an empty pane. "bots settingscmd" types /settings.)
             misc.openMenu(bot); log("opened as /settings does -> '${title()}', ${top().size} slots")
-            listOf(misc.AUTO_L_SLOT, misc.RAGE_QUITS_SLOT, misc.RESOURCE_PACK_SLOT, misc.ABILITY_ART_SLOT, misc.BOT_CHAT_SLOT, 18).forEach { log("slot $it: ${describe(it)}") }
+            listOf(misc.AUTO_L_SLOT, misc.RAGE_QUITS_SLOT, misc.RESOURCE_PACK_SLOT, misc.ABILITY_ART_SLOT, misc.BOT_CHAT_SLOT, misc.OP_MODE_SLOT, 18).forEach { log("slot $it: ${describe(it)}") }
+            // (OP Mode is anybody's to switch; for a bot the switch does nothing, on or off: OpMode.on.)
+            click(misc.OP_MODE_SLOT); log("click OP Mode -> ${state()}; slot ${misc.OP_MODE_SLOT}: ${describe(misc.OP_MODE_SLOT)}; on for this bot: ${dev.betrix.superSmashMobsBrawl.services.OpMode.on(bot)}")
+            click(misc.OP_MODE_SLOT); log("click OP Mode again -> ${state()}; slot ${misc.OP_MODE_SLOT}: ${describe(misc.OP_MODE_SLOT)}")
             click(misc.AUTO_L_SLOT); log("click Auto L -> ${state()}; slot ${misc.AUTO_L_SLOT}: ${describe(misc.AUTO_L_SLOT)}")
             click(misc.RAGE_QUITS_SLOT); log("click Bot Rage Quits -> ${state()}; slot ${misc.RAGE_QUITS_SLOT}: ${describe(misc.RAGE_QUITS_SLOT)}")
             click(misc.RESOURCE_PACK_SLOT); log("click Resource Pack -> ${state()}; slot ${misc.RESOURCE_PACK_SLOT}: ${describe(misc.RESOURCE_PACK_SLOT)}")
@@ -1165,6 +1169,311 @@ class BotsCommand : KoinComponent {
                 while (flaps < 10 && flap.flapNow()) { flaps++; log("flap $flaps -> ${bar()}") }
                 log("no more after $flaps flaps: ${bar()}")
             }.onFailure { log("failed: $it") }
+        }
+    }
+
+    @Execute(name = "optest")
+    @Description("Debug: in every match that is on, one bot stands in for a player with OP Mode 'on' (or 'off': the same things with the switch off). Every kind of air jump is pressed ten times without landing, each Smash Crystal and some items are used three times, the backpack's page is turned and its clicks tried; what was made, kept and used up is logged as [op]")
+    fun opTest(@Context sender: CommandSender, @Arg how: String) {
+        if (!allowed(sender)) return
+        val on = how.equals("on", true)
+        val kits = dev.betrix.superSmashMobsBrawl.services.KitService
+        val op = dev.betrix.superSmashMobsBrawl.services.OpMode
+        val smash = dev.betrix.superSmashMobsBrawl.smash.SmashService
+        val items = dev.betrix.superSmashMobsBrawl.items.ItemService
+        val chestLoot = dev.betrix.superSmashMobsBrawl.minigames.ChestLoot
+        val starKey = dev.betrix.superSmashMobsBrawl.smash.SmashItems.STAR
+        val integer = org.bukkit.persistence.PersistentDataType.INTEGER
+        val string = org.bukkit.persistence.PersistentDataType.STRING
+        val abilityKey = org.bukkit.NamespacedKey(plugin, "abilityId")
+        val inProgress = dev.betrix.superSmashMobsBrawl.minigames.MinigameState.IN_PROGRESS
+        BotManager.debug = true
+        for (game in minigameService.activeMinigames().filter { it.getState() == inProgress }) {
+            val fighter = game.allPlayers().mapNotNull { it.player }
+                .firstOrNull { BotManager.isBot(it) && it.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(it) } ?: continue
+            val id = fighter.uniqueId
+            val inv = fighter.inventory
+            val chest = game.mode?.weakened == true
+            val where = "${game.mode?.label ?: if (game.sandbox) "the sandbox" else "a normal match"}, OP Mode ${if (on) "on" else "off"}, ${BotManager.displayNameOf(fighter)}"
+            fun log(text: String) = plugin.logger.info("[op] test, $where: $text")
+            val firstKit = kits.getKitForPlayer(fighter)?.id ?: continue
+            val home = fighter.location.clone()
+            BotManager.brainOf(fighter)?.passive = true
+            if (on) op.testers += id else op.testers -= id
+            op.switched(fighter, on)
+
+            // One thing after another, so many ticks after the last; all of it stops if the match does.
+            var at = 0L
+            var over = false
+            fun then(wait: Long, run: () -> Unit) {
+                at += wait
+                org.bukkit.Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                    if (over) return@Runnable
+                    if (!fighter.isOnline || minigameService.getMinigameForPlayer(fighter) !== game || game.getState() != inProgress) {
+                        over = true; op.testers -= id
+                        log("stopped early: the match is over, or the fighter is out of it")
+                        return@Runnable
+                    }
+                    runCatching(run).onFailure { log("FAILED: $it"); it.printStackTrace() }
+                }, at)
+            }
+            // (Nothing the other bots do ends the test: the fighter is patched up every tick.)
+            object : org.bukkit.scheduler.BukkitRunnable() {
+                override fun run() {
+                    if (over || !fighter.isOnline) return cancel()
+                    if (fighter.gameMode != org.bukkit.GameMode.SURVIVAL) return
+                    fighter.health = fighter.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH)?.value ?: 20.0
+                    fighter.foodLevel = 20
+                }
+            }.runTaskTimer(plugin, 0L, 1L)
+
+            fun open(slot: Int) = inv.getItem(slot).let { it == null || it.type.isAir }
+            /** The thing in [from] is in the hand, as a number key puts it there; the hotbar slot it is in now. */
+            fun toHand(from: Int): Int? {
+                // (A full hotbar: it changes places with what is in the last slot, as a number key does.)
+                val hand = if (from <= 8) from else (0..8).firstOrNull(::open) ?: 8
+                if (hand != from) { val there = inv.getItem(hand); inv.setItem(hand, inv.getItem(from)); inv.setItem(from, there) }
+                inv.heldItemSlot = hand
+                return hand
+            }
+            fun putBack(hand: Int, from: Int) { if (hand != from && !open(hand) && open(from)) { inv.setItem(from, inv.getItem(hand)); inv.setItem(hand, null) } }
+            fun rightClick() = org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerInteractEvent(fighter, org.bukkit.event.block.Action.RIGHT_CLICK_AIR,
+                inv.itemInMainHand.takeIf { !it.type.isAir }, null, org.bukkit.block.BlockFace.SELF, org.bukkit.inventory.EquipmentSlot.HAND))
+            fun become(kit: String): dev.betrix.superSmashMobsBrawl.kits.BrawlKit? {
+                val def = dataService.getKit(kit) ?: return null
+                smash.clear(fighter)
+                kits.playerSelectKit(fighter, def)
+                (game.kitHandler as? dev.betrix.superSmashMobsBrawl.minigames.DefaultKitHandler)?.forget(fighter)
+                game.kitHandler.removeKitFromPlayer(fighter)
+                inv.clear()
+                game.kitHandler.assignKitToPlayer(fighter)
+                return kits.getKitForPlayer(fighter)?.also { it.startPassives() }
+            }
+            /** A crystal's power is over, as it is when its time or its uses are up (a form gives the hotbar back). */
+            fun endPowers() {
+                smash.session(fighter)?.let { s ->
+                    s.powers.values.toList().forEach { p -> s.moves.end(p); p.summons.toList().forEach { it.remove() }; s.powers.remove(p.spec.key) }
+                    s.rebuild()
+                }
+            }
+            /** The backpack is turned to the page [key] is on. */
+            fun find(key: String) { var turns = 0; while (op.held(fighter)[key] == null && turns++ < op.pagesOf(fighter)) op.turnNow(fighter) }
+
+            // ---- the air jump of every kind of kit: the jump key pressed ten times, 4 ticks apart, high over the map
+            val jumpKits = listOf("double_jump", "flap", "spider_leap", "goated_leap", "wolf_jump", "villager_jump").mapNotNull { passive ->
+                dataService.getAllKits().firstOrNull { it.userFacing && it.passives.any { p -> p.id == passive } }?.let { passive to it.id }
+            }
+            for ((passive, kitId) in jumpKits) {
+                var jump: dev.betrix.superSmashMobsBrawl.passives.DoubleJumpPassive? = null
+                var before = 0; var worst = 0.0; var refused = 0
+                then(8) {
+                    val kit = become(kitId) ?: return@then log("air jump $passive: no kit $kitId")
+                    jump = kit.jumpPassive() ?: return@then log("air jump $passive: $kitId has none")
+                    fighter.teleport(home.clone().add(0.0, 60.0, 0.0).also { it.y = it.y.coerceAtMost(fighter.world.maxHeight - 12.0) })
+                    fighter.velocity = org.bukkit.util.Vector()
+                    if (passive == "flap") fighter.exp = 1f
+                    before = jump!!.jumpsMade
+                }
+                repeat(10) {
+                    then(4) {
+                        val made = jump ?: return@then
+                        // (A real game's jump key does nothing in the air unless the server has allowed flight: that is how the game asks for an air jump.)
+                        if (!fighter.allowFlight) { refused++; return@then }
+                        val want = made.launchVelocity(fighter.location.direction)
+                        val count = made.jumpsMade
+                        org.bukkit.Bukkit.getPluginManager().callEvent(org.bukkit.event.player.PlayerToggleFlightEvent(fighter, true))
+                        if (made.jumpsMade > count) worst = maxOf(worst, fighter.velocity.distance(want)) else refused++
+                    }
+                }
+                then(2) {
+                    val made = jump ?: return@then
+                    log("air jump $passive (as $kitId): ${made.jumpsMade - before} of 10 presses made a jump without landing, $refused did nothing; " +
+                        "each jump off the kit's own by at most ${"%.3f".format(java.util.Locale.US, worst)}" + (if (passive == "flap") "; bar ${"%.0f".format(fighter.exp * 100)}%" else "") +
+                        "; ${"%.0f".format(fighter.location.y - home.y)} blocks over where it started")
+                    fighter.teleport(home); fighter.velocity = org.bukkit.util.Vector()
+                }
+            }
+
+            // ---- what is handed out
+            then(8) { become(firstKit); fighter.teleport(home) }
+            then(14) {
+                val held = op.held(fighter)
+                log("as $firstKit: ${held.size} things handed out, page ${op.pageOf(fighter) + 1} of ${op.pagesOf(fighter)}: ${held.entries.sortedBy { it.value }.joinToString { "${it.value} ${it.key}" }}; " +
+                    "hotbar ${(0..8).joinToString(" ") { inv.getItem(it)?.type?.name?.lowercase() ?: "-" }}; slot 35 ${inv.getItem(35)?.type?.name?.lowercase() ?: "-"}; " +
+                    "helmet ${inv.helmet?.type?.name?.lowercase() ?: "-"}; carried that lasts ${dev.betrix.superSmashMobsBrawl.minigames.LootUpgrades.of(fighter).map { it.id }}")
+            }
+            // The clicks a player makes in their own inventory: what may be picked up, and the book that turns the page.
+            then(4) {
+                fun allowedClick(raw: Int): Boolean {
+                    val click = org.bukkit.event.inventory.InventoryClickEvent(fighter.openInventory, org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER, raw,
+                        org.bukkit.event.inventory.ClickType.LEFT, org.bukkit.event.inventory.InventoryAction.PICKUP_ALL)
+                    org.bukkit.Bukkit.getPluginManager().callEvent(click)
+                    return !click.isCancelled
+                }
+                fun said(free: Boolean) = if (free) "can be picked up" else "is locked"
+                val handed = (9..34).firstOrNull { op.isSupply(inv.getItem(it)) }
+                val tool = (0..8).firstOrNull { inv.getItem(it)?.let { item -> chestLoot.of(item) == null && item.itemMeta?.persistentDataContainer?.has(abilityKey, string) == true } == true }
+                val page = op.pageOf(fighter)
+                val first = op.held(fighter).keys
+                val book = if (inv.getItem(35)?.type == org.bukkit.Material.BOOK) said(allowedClick(35)) else "is not there"
+                log("clicks in the inventory: a handed-out thing in the backpack ${handed?.let { said(allowedClick(it)) } ?: "(there is none)"}; " +
+                    "the kit's tool in the hotbar ${tool?.let { said(allowedClick(36 + it)) } ?: "(there is none)"}; the page book $book, and its click turned page ${page + 1} to ${op.pageOf(fighter) + 1} of ${op.pagesOf(fighter)}; " +
+                    "on that page ${op.held(fighter).keys.count { it !in first }} things that were not on the first")
+            }
+            // What is worn rather than held does not wear off (the normal game; with the switch on).
+            if (!chest && on) then(4) {
+                val tools = (0..8).mapNotNull { inv.getItem(it) }.filter { it.itemMeta?.persistentDataContainer?.has(abilityKey, string) == true }
+                val ids = tools.filter { it.type.name.startsWith("DIAMOND_") }.mapNotNull { it.itemMeta?.persistentDataContainer?.get(abilityKey, string) }
+                ids.forEach { ability -> repeat(6) { items.beginCast(fighter, ability) } }
+                repeat(6) { dev.betrix.superSmashMobsBrawl.items.DiamondHelmet.hit(fighter) }
+                log("upgrades after six casts with each tool and six hits taken: tools ${(0..8).mapNotNull { inv.getItem(it) }.filter { it.itemMeta?.persistentDataContainer?.has(abilityKey, string) == true }.map { it.type.name.lowercase() }}, " +
+                    "next cast ${ids.map { items.nextCastScale(fighter, it) }} times the kit's own, Armor Upgrade hits left ${dev.betrix.superSmashMobsBrawl.items.DiamondHelmet.hitsRemaining(fighter)}")
+            }
+
+            // ---- each Smash Crystal: in the hand, clicked, its power ended, clicked again, three times
+            for (tier in dev.betrix.superSmashMobsBrawl.smash.SmashTier.entries) {
+                var hand = -1; var from = -1; var used = 0; var again = "not tried"
+                fun stars() = (0 until inv.size).count { inv.getItem(it)?.itemMeta?.persistentDataContainer?.get(starKey, integer) == tier.ordinal }
+                fun spec() = kits.getKitForPlayer(fighter)?.id?.takeIf { kit -> dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.specs.any { it.kit == kit } }
+                    ?.let { dev.betrix.superSmashMobsBrawl.smash.SmashCatalog.get(it, tier) }
+                then(6) {
+                    endPowers()
+                    if (spec() == null) return@then log("crystal ${tier.name.lowercase()}: $firstKit has no crystals")
+                    // (With the switch off there is none in the inventory: one is given, as a crystal that is picked up.)
+                    if (!on) { smash.clear(fighter); smash.giveStar(fighter, tier) } else find("star:${tier.ordinal}")
+                    from =(0..35).firstOrNull { inv.getItem(it)?.itemMeta?.persistentDataContainer?.get(starKey, integer) == tier.ordinal } ?: -1
+                    if (from < 0) return@then log("crystal ${tier.name.lowercase()}: not in the inventory")
+                    hand = toHand(from) ?: return@then log("crystal ${tier.name.lowercase()}: no free slot in the hotbar")
+                }
+                repeat(3) { round ->
+                    then(if (round == 0) 2 else 24) {
+                        val power = spec() ?: return@then
+                        if (hand < 0) return@then
+                        endPowers()
+                        inv.heldItemSlot = hand
+                        rightClick()
+                        if (smash.has(fighter, power.key)) used++
+                    }
+                    // (A held button clicks again four ticks later: that is not the power started over.)
+                    if (round == 0 && on) then(4) {
+                        val power = spec() ?: return@then
+                        if (hand < 0 || smash.session(fighter)?.form() != null) return@then
+                        val running = smash.session(fighter)?.powers?.get(power.key)
+                        inv.heldItemSlot = hand
+                        rightClick()
+                        again = if (smash.session(fighter)?.powers?.get(power.key) === running) "did not start it over" else "started it over"
+                    }
+                }
+                then(24) {
+                    val power = spec() ?: return@then
+                    if (hand < 0) return@then
+                    endPowers()
+                    log("crystal ${tier.name.lowercase()} (${power.name}, ${power.kind.name.lowercase()}): $used of 3 clicks started its power; a click 4 ticks after the first $again; " +
+                        "of that crystal in the inventory afterwards: ${stars()}")
+                    if (on) putBack(hand, from)
+                }
+            }
+            then(4) { endPowers(); smash.clear(fighter) }
+
+            // ---- arena items (the normal game, the sandbox, Domination): in the hand and clicked three times
+            if (!chest) for (kind in listOf(dev.betrix.superSmashMobsBrawl.items.ArenaItem.SPEED, dev.betrix.superSmashMobsBrawl.items.ArenaItem.JETPACK,
+                dev.betrix.superSmashMobsBrawl.items.ArenaItem.FIRST_AID_KIT, dev.betrix.superSmashMobsBrawl.items.ArenaItem.FRAG_GRENADE)) {
+                var hand = -1; var from = -1; var before = 0
+                val after = ArrayList<String>()
+                then(10) {
+                    if (on) find("item:${kind.id}") else if (!items.give(fighter, kind)) log("item ${kind.id}: could not be given")
+                    from = (0..35).firstOrNull { items.kind(inv.getItem(it)) == kind } ?: -1
+                    if (from < 0) return@then log("item ${kind.id}: not in the inventory")
+                    hand = toHand(from) ?: return@then log("item ${kind.id}: no free slot in the hotbar")
+                    before = items.uses(inv.getItem(hand))
+                }
+                repeat(3) {
+                    then(12) {
+                        if (hand < 0) return@then
+                        inv.heldItemSlot = hand
+                        val had = items.kind(inv.itemInMainHand) == kind
+                        rightClick()
+                        after += if (!had) "nothing in the hand" else (if (items.coolingDown(fighter)) "used" else "not used") + ", " +
+                            (if (items.kind(inv.getItem(hand)) == kind) "${items.uses(inv.getItem(hand))} uses left" else "gone")
+                    }
+                }
+                then(2) {
+                    if (hand < 0) return@then
+                    log("item ${kind.id} ($before uses to begin with): three clicks -> $after; of it in the inventory afterwards: ${(0..35).count { items.kind(inv.getItem(it)) == kind }}")
+                    if (on) putBack(hand, from) else (0..35).forEach { if (items.kind(inv.getItem(it)) == kind) inv.setItem(it, null) }
+                }
+            }
+
+            // ---- chest items (Skywars and Survival Games): one that is thrown, one that is held, one that stacks
+            if (chest) for (thing in listOf(dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.THROWABLE_TNT, dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.INFERNO_STAFF,
+                dev.betrix.superSmashMobsBrawl.minigames.LootRules.Loot.SAFE_TELEPORT)) {
+                var hand = -1; var from = -1
+                val seen = ArrayList<String>()
+                fun left(slot: Int) = inv.getItem(slot)?.takeIf { chestLoot.of(it) == thing }?.let { if (chestLoot.usesLeft(it) > 0) "${chestLoot.usesLeft(it)} uses" else "x${it.amount}" } ?: "gone"
+                then(10) {
+                    if (on) find("loot:${thing.id}") else (9..34).firstOrNull(::open)?.let { inv.setItem(it, chestLoot.stack(thing, 2)) }
+                    from = (0..35).firstOrNull { chestLoot.of(inv.getItem(it)) == thing } ?: -1
+                    if (from < 0) return@then log("chest item ${thing.id}: not in the inventory")
+                    hand = toHand(from) ?: return@then log("chest item ${thing.id}: no free slot in the hotbar")
+                    seen += left(hand)
+                }
+                repeat(3) { then(12) { if (hand >= 0) { inv.heldItemSlot = hand; rightClick(); seen += left(hand) } } }
+                then(8) {
+                    if (hand < 0) return@then
+                    log("chest item ${thing.id}: to begin with, then after each of three clicks -> $seen")
+                    if (on) putBack(hand, from) else (0..35).forEach { if (chestLoot.of(inv.getItem(it)) == thing) inv.setItem(it, null) }
+                }
+            }
+            if (chest && on) {
+                var slot = -1
+                then(6) {
+                    find("loot:snowballs")
+                    slot = op.held(fighter)["loot:snowballs"] ?: return@then log("snowballs: not handed out")
+                    inv.getItem(slot)?.let { it.amount = 3; inv.setItem(slot, it) }
+                }
+                then(8) { if (slot >= 0) log("snowballs: 3 left in the stack, and 8 ticks later ${inv.getItem(slot)?.amount ?: 0}") }
+            }
+
+            // ---- a new life, and the end
+            if (on) {
+                var key = ""; var hand = -1
+                then(6) {
+                    // (Something fetched into the hotbar is there again after a death.)
+                    key = if (chest) "loot:diamond_sword" else "item:speed"
+                    find(key)
+                    val from = op.held(fighter)[key] ?: return@then log("a new life: $key is not handed out")
+                    hand = toHand(from) ?: return@then
+                }
+                then(8) { dev.betrix.superSmashMobsBrawl.events.BrawlDeathEvent.call(fighter, dev.betrix.superSmashMobsBrawl.events.DeathReason.Damage) }
+                then(2) { log("the tick after a death: ${(0 until inv.size).count { op.isSupply(inv.getItem(it)) }} handed-out things in the inventory, " +
+                    "${fighter.world.getEntitiesByClass(org.bukkit.entity.Item::class.java).count { op.isSupply(it.itemStack) }} lying in the world") }
+                // (Ten seconds on: a new life where the match has one, out of it where it has not.)
+                then(200) {
+                    val back = fighter.gameMode == org.bukkit.GameMode.SURVIVAL && !game.respawnManager.isRespawning(fighter)
+                    log("ten seconds after the death: ${if (back) "alive again" else "out of the match"}, ${op.held(fighter).size} things handed out on page ${op.pageOf(fighter) + 1}; " +
+                        "$key had been fetched into slot $hand, and there now: ${if (hand >= 0) op.held(fighter).entries.firstOrNull { it.value == hand }?.key ?: inv.getItem(hand)?.type?.name?.lowercase() ?: "nothing" else "-"}")
+                }
+            }
+            then(10) { log("counts for the lobby's boards: ${op.counts(id)}") }
+            then(2) { op.testers -= id }
+            then(8) {
+                log("with the switch off again: ${(0 until inv.size).count { op.isSupply(inv.getItem(it)) || inv.getItem(it)?.type == org.bukkit.Material.BOOK }} handed-out things left in the inventory; test over")
+                over = true
+                BotManager.brainOf(fighter)?.passive = false
+            }
+        }
+    }
+
+    @Execute(name = "opstate")
+    @Description("Debug: for every fighter that has something of OP Mode's in the inventory, what and where; logged as [op]")
+    fun opState(@Context sender: CommandSender) {
+        if (!allowed(sender)) return
+        val op = dev.betrix.superSmashMobsBrawl.services.OpMode
+        for (game in minigameService.activeMinigames()) for (fighter in game.allPlayers().mapNotNull { it.player }) {
+            val held = op.held(fighter)
+            if (!op.supplied(fighter) && fighter.inventory.contents.none { op.isSupply(it) }) continue
+            plugin.logger.info("[op] ${BotManager.displayNameOf(fighter)} in ${game.mode?.label ?: "a normal match"}: handed out ${op.supplied(fighter)}, page ${op.pageOf(fighter) + 1} of ${op.pagesOf(fighter)}, " +
+                "${held.size} things: ${held.entries.sortedBy { it.value }.joinToString { "${it.value} ${it.key}" }}; hotbar ${(0..8).joinToString(" ") { fighter.inventory.getItem(it)?.type?.name?.lowercase() ?: "-" }}")
         }
     }
 

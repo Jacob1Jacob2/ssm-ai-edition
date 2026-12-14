@@ -107,27 +107,65 @@ object ItemService : KoinComponent {
         return requested.takeIf { it in available } ?: available.firstOrNull()
     }
 
-    fun give(player: Player, requested: ArenaItem): Boolean {
+    /** The kit's tool in hotbar [slot] is the diamond one of [kind], good for [kind]'s uses. */
+    private fun upgrade(player: Player, slot: Int, kind: ArenaItem) {
+        val item = player.inventory.getItem(slot)!!
+        val id = item.itemMeta.persistentDataContainer.get(abilityKey, PersistentDataType.STRING)!!
+        val key = player.uniqueId to id
+        upgrades[key] = kind.uses to (upgrades[key]?.second ?: item.type)
+        item.type = kind.material
+        item.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)?.takeIf { it.namespace() == "ssm" && it.value().startsWith("ruby_") }?.let {
+            upgradeLooks.putIfAbsent(key, it)
+            item.resetData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)
+        }
+        item.editMeta { meta -> meta.setEnchantmentGlintOverride(false) }
+        ItemPresentation.durability(item, kind.uses, kind.uses)
+        player.inventory.setItem(slot, dev.betrix.superSmashMobsBrawl.utils.AbilityTools.prepare(item))
+    }
+
+    /**
+     * OP Mode: every tool of the kit's in [player]'s hotbar that an Ability Upgrade is for has one,
+     * without a word said. (Looked at again and again: a tool put back by a Smash Crystal, or a
+     * new life's, is upgraded like the first.)
+     */
+    fun upgradeTools(player: Player) {
+        for (slot in 0..8) {
+            val item = player.inventory.getItem(slot) ?: continue
+            val data = item.itemMeta?.persistentDataContainer ?: continue
+            val id = data.get(abilityKey, PersistentDataType.STRING) ?: continue
+            if (dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.isBorrowed(item) || kind(item) != null ||
+                data.has(dev.betrix.superSmashMobsBrawl.smash.SmashItems.POWER, PersistentDataType.STRING)) continue
+            val kind = when {
+                item.type.name.endsWith("_AXE") -> ArenaItem.DIAMOND_AXE
+                item.type.name.endsWith("_SWORD") -> ArenaItem.DIAMOND_SWORD
+                item.type.name.endsWith("_SHOVEL") -> ArenaItem.DIAMOND_SHOVEL
+                else -> continue
+            }
+            if (upgrades[player.uniqueId to id] == null || item.type != kind.material) upgrade(player, slot, kind)
+        }
+    }
+
+    /** OP Mode: [kind] as it is put in [player]'s hand by a pickup (the look their game draws it with). */
+    fun handed(player: Player, kind: ArenaItem): ItemStack = stack(kind).also { it.type = ItemPresentation.material(kind, player) }
+        .let { if (kind == ArenaItem.FLYING_CAR) ItemPresentation.steady(it, player) else it }
+
+    /** OP Mode: the arrow a Shotbow is drawn with is there for as long as [player] has the bow, and no longer. */
+    fun shotbowAmmo(player: Player) {
+        if (player.inventory.contents.any { kind(it) == ArenaItem.SHOTBOW } || kind(player.itemOnCursor) == ArenaItem.SHOTBOW) ensureShotbowAmmo(player)
+        else clearShotbowAmmo(player)
+    }
+
+    /** [quiet]: nothing is heard or said of it, and it is no pickup for a balance run (OP Mode's Armor Upgrade, put on again). */
+    fun give(player: Player, requested: ArenaItem, quiet: Boolean = false): Boolean {
         val kind = adapted(player, requested) ?: return false
         if (kind == ArenaItem.DIAMOND_HELMET) {
-            if (arena(player)?.players()?.contains(player) != true || !DiamondHelmet.equip(player)) return false
+            if (arena(player)?.players()?.contains(player) != true || !DiamondHelmet.equip(player, quiet)) return false
         } else if (kind.tool) {
             val suffix = kind.material.name.substringAfter("DIAMOND_")
             val slot = (0..8).firstOrNull { player.inventory.getItem(it)?.type?.name?.endsWith("_$suffix") == true &&
                 !dev.betrix.superSmashMobsBrawl.abilities.MysteryAbility.isBorrowed(player.inventory.getItem(it)) &&
                 player.inventory.getItem(it)?.itemMeta?.persistentDataContainer?.has(abilityKey, PersistentDataType.STRING) == true } ?: return false
-            val item = player.inventory.getItem(slot)!!
-            val id = item.itemMeta.persistentDataContainer.get(abilityKey, PersistentDataType.STRING)!!
-            val key = player.uniqueId to id
-            upgrades[key] = kind.uses to (upgrades[key]?.second ?: item.type)
-            item.type = kind.material
-            item.getData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)?.takeIf { it.namespace() == "ssm" && it.value().startsWith("ruby_") }?.let {
-                upgradeLooks.putIfAbsent(key, it)
-                item.resetData(io.papermc.paper.datacomponent.DataComponentTypes.ITEM_MODEL)
-            }
-            item.editMeta { meta -> meta.setEnchantmentGlintOverride(false) }
-            ItemPresentation.durability(item, kind.uses, kind.uses)
-            player.inventory.setItem(slot, dev.betrix.superSmashMobsBrawl.utils.AbilityTools.prepare(item))
+            upgrade(player, slot, kind)
         } else {
             // Check the whole inventory, including the offhand, not just the selected slot.
             // A Mystery Ability's copper tool is still that item, until its last use.
@@ -140,6 +178,7 @@ object ItemService : KoinComponent {
                 .let { if (kind == ArenaItem.FLYING_CAR) ItemPresentation.steady(it, player) else it })
             if (kind == ArenaItem.SHOTBOW) ensureShotbowAmmo(player)
         }
+        if (quiet) return true
         player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, .65f, 1f)
         player.sendMessage(Component.text("Item> ", NamedTextColor.BLUE).append(Component.text(kind.label, kind.rarity.color)))
         if (ItemStats.on) ItemStats.row(games.getMinigameForPlayer(player), "pickup", kind, player)
@@ -151,7 +190,8 @@ object ItemService : KoinComponent {
         val key = player.uniqueId to id
         val upgrade = upgrades[key]
         casts[key] = if (upgrade != null) 1.2 else 1.0
-        if (upgrade != null) {
+        // (OP Mode: an Ability Upgrade does not wear off.)
+        if (upgrade != null && !OpMode.on(player)) {
             if (upgrade.first > 1) {
                 upgrades[key] = upgrade.first - 1 to upgrade.second
                 for (slot in 0..8) {
@@ -348,6 +388,11 @@ object ItemService : KoinComponent {
         val kind = kind(item) ?: return false
         val count = uses(item)
         if (count < amount) return false
+        // (OP Mode: used, and not used up. The item stays as it is, in the slot it is in.)
+        if (OpMode.on(player)) {
+            if (ItemStats.on) ItemStats.row(games.getMinigameForPlayer(player), "use", kind, player, value = amount.toDouble())
+            return true
+        }
         player.inventory.setItem(slot, if (count == amount) null else stack(kind, count - amount).also { it.type = item.type })
         if (kind == ArenaItem.SHOTBOW && count == amount) clearShotbowAmmo(player)
         if (ItemStats.on) ItemStats.row(games.getMinigameForPlayer(player), "use", kind, player, value = amount.toDouble())
@@ -363,6 +408,8 @@ object ItemService : KoinComponent {
         val item = player.inventory.getItem(slot) ?: return 0
         val kind = kind(item)?.takeIf { it == ArenaItem.FLYING_CAR } ?: return 0
         val before = uses(item)
+        // (OP Mode: flying burns no fuel.)
+        if (delta < 0 && OpMode.on(player)) return before
         val now = (before + delta).coerceIn(0, kind.uses)
         if (now != before) player.inventory.setItem(slot, ItemPresentation.steady(stack(kind, now).also { it.type = item.type }, player))
         return now

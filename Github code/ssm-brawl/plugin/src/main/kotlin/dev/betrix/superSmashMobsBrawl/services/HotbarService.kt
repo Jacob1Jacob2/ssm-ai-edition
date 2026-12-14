@@ -27,7 +27,9 @@ object HotbarService : Manageable(), KoinComponent {
         // is on: what may not be moved there, an ability's tool, is seen to by the mode. See ChestLoot.)
         fun locked(player: Player) = !LobbyBuildService.isBuilding(player) &&
             (HubService.isPlayerInHub(player) || isHotbarControlled(player)) &&
-            !dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.freeInventory(player)
+            !dev.betrix.superSmashMobsBrawl.minigames.ChestLoot.freeInventory(player) &&
+            // (Somebody with OP Mode on has a backpack of crystals and items to fetch from: what may be moved there, and where to, is OpMode's to say.)
+            !OpMode.ownInventory(player)
         listeners.add(event<org.bukkit.event.inventory.InventoryClickEvent> {
             val player = whoClicked as? Player ?: return@event
             if (locked(player)) isCancelled = true

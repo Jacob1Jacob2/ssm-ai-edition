@@ -27,7 +27,7 @@ object DiamondHelmet {
 
     fun armorBonus(player: Player) = if (hitsRemaining(player) > 0) ARMOR_BARS else 0.0
 
-    fun equip(player: Player): Boolean {
+    fun equip(player: Player, quiet: Boolean = false): Boolean {
         val kit = KitService.getKitForPlayer(player) ?: return false
         if (active[player.uniqueId]?.kit !== kit) clear(player)
         val protection = active.getOrPut(player.uniqueId) { Protection(kit, player.inventory.helmet?.clone()) }
@@ -37,7 +37,7 @@ object DiamondHelmet {
         }
         protection.hits = ArenaItem.DIAMOND_HELMET.uses
         apply(player, protection)
-        player.playSound(player.location, Sound.ITEM_ARMOR_EQUIP_DIAMOND, .8f, 1f)
+        if (!quiet) player.playSound(player.location, Sound.ITEM_ARMOR_EQUIP_DIAMOND, .8f, 1f)
         return true
     }
 
@@ -71,6 +71,8 @@ object DiamondHelmet {
     fun hit(player: Player) {
         val protection = active[player.uniqueId] ?: return
         if (protection.kit !== KitService.getKitForPlayer(player)) { clear(player); return }
+        // (OP Mode: an Armor Upgrade does not wear off.)
+        if (dev.betrix.superSmashMobsBrawl.services.OpMode.on(player)) return
         if (--protection.hits > 0) {
             refresh(player)
             apply(player, protection)
